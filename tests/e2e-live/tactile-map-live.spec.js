@@ -129,7 +129,7 @@ test.describe('the Tactile Map Designer with the live services', () => {
     if (await title.count()) await expect(title).not.toHaveValue('NO MAP YET');
   });
 
-  test('the zip of a place map from live data: the University of Oregon symbols named, the key on its own plates with its label tape', async ({
+  test('the zip of a place map from live data: the University of Oregon symbols named, the key on its beds with its label tape', async ({
     page,
   }) => {
     await openTile(page, 'place');
@@ -154,12 +154,12 @@ test.describe('the Tactile Map Designer with the live services', () => {
     const download = await downloadPromise;
     const zip = await JSZip.loadAsync(readFileSync(await download.path()));
     const names = Object.keys(zip.files);
-    expect(names.some((name) => /^tactile_map_key(-1)?\.stl$/.test(name))).toBe(
-      true
-    );
+    expect(
+      names.some((name) => /^tactile_map_key-bed-\d+\.stl$/.test(name))
+    ).toBe(true);
     const readme = await zip.file('README.txt').async('string');
     expect(readme).toContain('\nKey\nSymbols: University of Oregon symbols.\n');
-    expect(readme).toMatch(/\nKey( 1)? plate, label tape top to bottom:\n/);
+    expect(readme).toMatch(/\nKey( \d+)? piece, label tape top to bottom:\n/);
     expect(readme).toContain(
       'Symbols: Lobben and Lawrence 2012, University of Oregon, GPL-3'
     );
