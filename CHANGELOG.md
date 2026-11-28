@@ -7,67 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.9.0] - 2026-11-28
+
 ### Added
 
 - A tactile map from a drawing has six station classes from my SeaTac key:
   Shoreline side, Paid fare zone, Platform edge, Turnstile, Escalator and
-  Ticket machine; a turnstile lies and an escalator points as drawn.
-- A third symbol set, SeaTac station symbols, draws the stairs and elevators
-  at the sizes of my station key.
+  Ticket machine. The SeaTac station symbols set draws stairs and elevators at
+  that key's sizes.
 
 ### Changed
 
-- A tactile map gives a stop or station mapped more than once at one spot one
-  number and one row in its key; the copies stay in the editor, off.
-- A place map of a large building's own name drafts as a small one does: the
-  30 m to its sidewalks and its door is measured from the building's outline.
-- A tactile map's Named places level numbers the transit stops and the named
-  public places a traveler uses, such as a library, a school or a clinic;
-  shops, cafes and offices come in with Everything in the data or All points.
+- A tactile map's Named places level numbers the transit stops and the public
+  places a traveler uses; on a place map, only those within 30 m of a path it
+  draws, and a building only when it holds one or the address. Shops and
+  offices come in with Everything in the data or All points.
+- A stop mapped more than once at one spot, or a place mapped as its building
+  and a point in it, has one number and one row in a tactile map's key; two
+  places of one name each keep their own number and are named plainly.
+- Over a neighborhood a place map's first two levels draw the streets passing
+  the address, and a large building's own name drafts a place map as a small
+  one does.
+- A tactile map's north arrow takes a column of its own rather than stand on
+  a symbol or a label, and a map from a drawing starts without one.
+- A tactile map's transit stop is an outlined rectangle 10 by 5 mm.
+- A tactile map's key prints on as few beds as its pieces fit, one file a bed,
+  and its zip of plates is about a quarter of its old size.
 - After an export the app says the file is ready and the browser saves it,
-  not that it was saved; the tactile map maker adds what to do when nothing
-  arrives, since a browser can hold a download behind its own prompt.
-- A tactile map from a drawing starts with no north cue, so the plate's arrow
-  no longer lands on a drawing that carries its own; Title and north adds one.
-- A tactile map's key and its braille name two places of one name plainly;
-  each has its own number, and only the editor's rows add "(2)".
-- Where a map's north arrow would stand on a symbol or a label, the arrow
-  gets a column of its own beside the map, and nothing moves for it.
-- A tactile map's zip of plates is compressed, about a quarter of its old
-  size; every file in it is the same as before.
-- A place map's Named places level numbers only the places and stops within
-  30 m of a path it draws, and over a neighborhood its first two levels draw
-  the streets passing the address rather than every street.
-- A tactile map's transit stop is an outlined rectangle 10 by 5 mm, a bus
-  seen from above, in place of the square holding a T.
-- A tactile map's key prints on as few beds as its pieces fit, one file a
-  bed, each row still a piece of its own; step 5 and the README say how
-  many beds and where each row is.
-- A place map's Named places numbers a building along the way only when it
-  holds a public place or the address; Every building numbers every named one.
+  not that it was saved.
 
 ### Fixed
 
-- A place mapped as its building and as a point in it, by one name, has one
-  number and one row in a tactile map's key, the building's.
 - Opening the Tactile Map Designer and changing nothing no longer leaves a
-  draft, so the next visit does not ask to restore one.
-- A file control that held a picture puts its conversion, crop and picture
-  settings away when a drawing or a DXF is chosen after it, or the file is
-  cleared.
-- Mark steep sidewalks on a tactile map with no sidewalk drawn, as at a
-  neighborhood's scale, says nothing was measured instead of that none is
-  steep.
-- A tactile map's count under What to show no longer counts the ground of an
-  earlier scale: after a new scale, side or plate it waits for the next draft.
-- On a tactile map from a drawing, a picture or drawing checked in the Map
-  file control is measured at the drawing's real width, not at a charm's,
-  so it is no longer called too thin to print.
-- A tactile map's ready sentence counts its warnings from the list step 5
-  shows, the key's notes and the numbers only the key holds included.
-- On a phone held upright the status line over the preview no longer covers
-  the Preview ready badge: a long line, such as one naming a downloaded file,
-  wraps in the room beside the badge.
+  draft to restore on the next visit.
+- A tactile map's count under What to show waits for the next draft after a
+  new scale, side or plate, and its ready sentence counts the warnings step 5
+  lists.
+- On a tactile map from a drawing, a picture or drawing in the Map file control
+  is measured at the drawing's real width, so it is no longer called too thin.
+- Mark steep sidewalks with no sidewalk drawn says nothing was measured.
+- A file control that held a picture puts its picture settings away when a
+  drawing or a DXF is chosen after it, or the file is cleared.
+- On a phone held upright a long status line over the preview wraps beside the
+  Preview ready badge instead of covering it.
 
 ## [5.8.0] - 2026-11-18
 
