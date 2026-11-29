@@ -150,14 +150,15 @@ function createHeap() {
  * @param {ReturnType<typeof buildWalkGraph>} graph
  * @param {string[]} starts - point keys
  * @param {string[]} goals - point keys
- * @param {{avoidSteps?: boolean}} [options]
+ * @param {{avoidSteps?: boolean, penalty?: Map<string, number>}} [options] -
+ *   penalty: a piece's cost multiplied, by its two points' keys "a>b"
  * @returns {{ lengthM: number, points: Array<{lat: number, lon: number}>, ways: Array<number|string>, steps: Array<number|string>, crossings: Array<number|string> }|null}
  */
 export function shortestWalk(
   graph,
   starts,
   goals,
-  { avoidSteps = false } = {}
+  { avoidSteps = false, penalty = null } = {}
 ) {
   const goalSet = new Set(goals.filter((k) => graph.points.has(k)));
   const cost = new Map();
@@ -178,7 +179,8 @@ export function shortestWalk(
     }
     for (const edge of graph.edges.get(u) || []) {
       const step =
-        edge.m * edge.factor + (avoidSteps && edge.steps ? AVOID_STEPS_M : 0);
+        edge.m * edge.factor * (penalty?.get(`${u}>${edge.to}`) ?? 1) +
+        (avoidSteps && edge.steps ? AVOID_STEPS_M : 0);
       const next = c + step;
       if (next < (cost.get(edge.to) ?? Infinity)) {
         cost.set(edge.to, next);
@@ -229,7 +231,7 @@ function insideRing(pt, ring) {
   return inside;
 }
 
-/** The distance from a point to a ring's outline, in meters. */
+/** The distance from a point to a ring's outline (or any line), in meters. */
 function toOutlineM(pt, ring) {
   let best = Infinity;
   for (let i = 1; i < ring.length; i += 1) {
@@ -394,6 +396,11 @@ function onJoinedNetwork(graph, from, to, start, end) {
  */
 export function walkBetween({ elements = [], from, to, avoidSteps = false }) {
   const graph = buildWalkGraph(elements);
+  return firstWalk(graph, elements, from, to, avoidSteps);
+}
+
+/** The shortest walk and where it starts and ends, or null. */
+function firstWalk(graph, elements, from, to, avoidSteps) {
   let start = placeCandidates(graph, elements, from, 'start');
   let end = placeCandidates(graph, elements, to, 'end');
   let walk = shortestWalk(graph, start.keys, end.keys, { avoidSteps });
@@ -407,4 +414,132 @@ export function walkBetween({ elements = [], from, to, avoidSteps = false }) {
   }
   if (!walk) return null;
   return { ...walk, from: start, to: end };
+}
+
+/** How many walks a person is offered between two places, at most. */
+export const OPTIONS_MAX = 3;
+/** How many times a walk's pieces cost more for each search after it. */
+export const OPTION_PENALTY = 1.6;
+/** How many searches look for another walk. */
+export const OPTION_ROUNDS = 6;
+/** Another walk shares less than this part of its length with each kept one... */
+export const OPTION_SHARE = 0.7;
+/** ...and is shorter than this many times the shortest. */
+export const OPTION_STRETCH = 1.5;
+/** How near a named street a walk's piece runs to count as along it. */
+export const ALONG_M = 25;
+
+/**
+ * Up to OPTIONS_MAX walks between two places, the shortest first: each
+ * search after the first makes the pieces of the walks found dearer, and a
+ * walk it finds is kept when it shares less than OPTION_SHARE of its length
+ * with every kept walk and is shorter than OPTION_STRETCH times the first.
+ * Each walk is named "via" a street, the way a list is read from the top:
+ * the first by the street it runs along farthest beyond the others, each
+ * after it by the street it runs along farthest beyond the walks above it,
+ * no name twice; a walk no street tells apart has none (null).
+ *
+ * @param {{ elements: object[], from: {lat: number, lon: number}, to: {lat: number, lon: number}, avoidSteps?: boolean, max?: number }} args
+ * @returns {Array<ReturnType<typeof walkBetween> & {via: string|null}>}
+ */
+export function walkOptions({
+  elements = [],
+  from,
+  to,
+  avoidSteps = false,
+  max = OPTIONS_MAX,
+}) {
+  const graph = buildWalkGraph(elements);
+  const first = firstWalk(graph, elements, from, to, avoidSteps);
+  if (!first) return [];
+  const kept = [{ walk: first, pieces: piecesOf(first) }];
+  const penalty = new Map();
+  const dearer = (pieces) => {
+    for (const piece of pieces.keys()) {
+      penalty.set(piece, (penalty.get(piece) ?? 1) * OPTION_PENALTY);
+    }
+  };
+  dearer(kept[0].pieces);
+  for (let round = 1; round < OPTION_ROUNDS && kept.length < max; round += 1) {
+    const walk = shortestWalk(graph, first.from.keys, first.to.keys, {
+      avoidSteps,
+      penalty,
+    });
+    if (!walk) break;
+    const pieces = piecesOf(walk);
+    dearer(pieces);
+    if (walk.lengthM >= first.lengthM * OPTION_STRETCH) continue;
+    // A walk that avoids steps offers no other walk with steps.
+    if (avoidSteps && walk.steps.length > 0) continue;
+    const apart = kept.every(
+      (k) => sharedM(pieces, k.pieces) < walk.lengthM * OPTION_SHARE
+    );
+    if (apart)
+      kept.push({ walk: { ...walk, from: first.from, to: first.to }, pieces });
+  }
+  kept.sort((a, b) => a.walk.lengthM - b.walk.lengthM);
+  const along = kept.map((k) => alongStreets(k.walk, elements));
+  const named = [];
+  for (let i = 0; i < kept.length; i += 1) named.push(viaName(along, i, named));
+  return kept.map((k, i) => ({ ...k.walk, via: named[i] }));
+}
+
+/** A walk's pieces by both their keys, "a>b" and "b>a", with their length. */
+function piecesOf(walk) {
+  const keys = walk.points.map((p) => pointKey(p.lat, p.lon));
+  const pieces = new Map();
+  for (let i = 1; i < keys.length; i += 1) {
+    const m = meters(walk.points[i - 1], walk.points[i]);
+    pieces.set(`${keys[i - 1]}>${keys[i]}`, m);
+    pieces.set(`${keys[i]}>${keys[i - 1]}`, m);
+  }
+  return pieces;
+}
+
+/** How far two walks run together, in meters. */
+function sharedM(a, b) {
+  let m = 0;
+  for (const [piece, len] of a) if (b.has(piece)) m += len;
+  // Each piece is held both ways round.
+  return m / 2;
+}
+
+/** How far a walk runs along each named street, by its pieces' middles. */
+function alongStreets(walk, elements) {
+  const named = elements.filter(
+    (e) => e.type === 'way' && e.tags?.highway && e.tags?.name && e.geometry
+  );
+  const along = new Map();
+  for (let i = 1; i < walk.points.length; i += 1) {
+    const a = walk.points[i - 1];
+    const b = walk.points[i];
+    const mid = { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 };
+    let best = null;
+    for (const w of named) {
+      // To the street's line, not its corners, which may lie far apart.
+      const d = toOutlineM(mid, w.geometry);
+      if (d < ALONG_M && (!best || d < best.d)) {
+        best = { d, name: w.tags.name };
+      }
+    }
+    if (best) along.set(best.name, (along.get(best.name) ?? 0) + meters(a, b));
+  }
+  return along;
+}
+
+/**
+ * The street a walk runs along farthest beyond the walks it is told apart
+ * from: the first from all the others, each after it from those above it,
+ * and never a name a walk above it already has.
+ */
+function viaName(along, i, taken) {
+  const apartFrom = i === 0 ? along.slice(1) : along.slice(0, i);
+  let best = null;
+  for (const [name, m] of along[i]) {
+    if (taken.includes(name)) continue;
+    const others = Math.max(0, ...apartFrom.map((a) => a.get(name) ?? 0));
+    const lead = m - others;
+    if (lead > 0 && (!best || lead > best.lead)) best = { name, lead };
+  }
+  return best?.name ?? null;
 }
