@@ -64,6 +64,11 @@ export const ADDRESS_STRINGS = Object.freeze({
   found: 'Places found',
   /** A11Y: a found place's name when it lacks the house number typed. */
   withoutNumber: (name, n) => `${name} (no number ${n} in the map data)`,
+  /** A11Y: a found place in the list: what it is, then its name. */
+  kindFirst: (what, name) =>
+    `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${name}`,
+  /** A11Y: a found place whose words read the same as another's. */
+  repeated: (words, n, of) => `${words} (${n} of ${of})`,
   /** A11Y: said after the list when no place found has the number typed. */
   numberMissing: (n) =>
     `No place numbered ${n} is in the map data, so the places found lack it. Search the building's name instead, or pick one and drag the destination onto the right building in the editor.`,
@@ -188,6 +193,9 @@ export const ADDRESS_STRINGS = Object.freeze({
   gettingRoute: (from, to) => `Getting map data around ${from} and ${to}...`,
   /** A11Y: the status line after a pull for two places. */
   gotRoute: (n, from, to) => `${n} map features around ${from} and ${to}.`,
+  /** A11Y: no walk joins the two places in the ground pulled; a wider pull follows. */
+  lookingWider: (from, to) =>
+    `Looking wider for a walk between ${from} and ${to}...`,
   /** A11Y: the status line after a pull. */
   got: (n, gw, gh, w, c, b, p) =>
     `${n} map features in ${gw} by ${gh} m: ${w} walkways, ${c} crossings, ${b} buildings, ${p} other points.`,
@@ -274,6 +282,34 @@ export const CUSTOM_START = 1500;
 /** Row 37's threshold: a pull heavier than this gets the size warning. */
 export const BIG_BYTES = 2 * 1024 * 1024;
 export const FILE_ACCEPT = '.osm,.geojson,.json,application/json,text/xml';
+/**
+ * How many times wider than the first a route's later pulls look, when no
+ * walk joins the two places in the ground pulled: the ways that join them
+ * can run outside the box around them.
+ */
+export const ROUTE_WIDER = Object.freeze([2, 4]);
+
+/**
+ * The words of found places in a list: what each is, then its name, then
+ * the number typed when it lacks it. Two that would still read the same
+ * are numbered, "1 of 2", so no two radios share a name.
+ *
+ * @param {Array<{name: string, what?: string, missingNumber?: string}>} places
+ * @returns {string[]}
+ */
+export function placeLabels(places) {
+  const S = ADDRESS_STRINGS;
+  const words = (places || []).map((p) => {
+    const name = p.what ? S.kindFirst(p.what, p.name) : p.name;
+    return p.missingNumber ? S.withoutNumber(name, p.missingNumber) : name;
+  });
+  return words.map((w, i) => {
+    const of = words.filter((x) => x === w).length;
+    if (of < 2) return w;
+    const n = words.slice(0, i + 1).filter((x) => x === w).length;
+    return S.repeated(w, n, of);
+  });
+}
 
 /**
  * The classes the draft builder may start on, in their order; `on` marks
@@ -341,6 +377,9 @@ function el(tag, className, text) {
  * @param {() => Promise<void>} [args.onDraft] - draft from the data kept and open the editor
  * @param {(on: boolean, gradePct: number) => void} [args.onSteep] - the switch moved
  * @param {() => void} [args.onChange] - a place, a destination or the data changed (the steps recheck their needs)
+ * @param {(args: {elements: object[], from: object, to: object}) => Promise<boolean>} [args.walkJoins] -
+ *   whether a walk joins the two places in the data; without it a route's
+ *   data is pulled once
  * @returns {{ el: HTMLElement, refs: object, parts: object, setMode: (mode: string) => void, getPlace: () => object|null, getDest: () => object|null, getData: () => object|null, avoidSteps: () => boolean, steepWanted: () => {on: boolean, gradePct: number}, destroy: () => void }}
  */
 export function createAddressSection({
@@ -358,6 +397,7 @@ export function createAddressSection({
   onChange = () => {},
   plateSize = () => ({ w: 480, h: 360 }),
   planJourneys = null,
+  walkJoins = null,
 }) {
   const S = ADDRESS_STRINGS;
   // A holder for the parts until the panel's steps take them.
@@ -378,7 +418,10 @@ export function createAddressSection({
   input.id = 'tactileMapAddress';
   input.className = 'braille-panel-number tactile-map-address-input';
   input.setAttribute('autocomplete', 'off');
-  input.setAttribute('aria-describedby', 'tactileMapAddressHelp');
+  input.setAttribute(
+    'aria-describedby',
+    'tactileMapAddressHelp tactileMapAddressNote'
+  );
   input.enterKeyHint = 'search';
   const button = el(
     'button',
@@ -390,6 +433,14 @@ export function createAddressSection({
   row.appendChild(input);
   row.appendChild(button);
   section.appendChild(row);
+
+  // A search's own outcome, under its field where the person looks (the
+  // status box stands in a later step). Shown, not live: the announcer says
+  // the same sentence once.
+  const note = el('p', 'braille-panel-help tactile-map-search-note');
+  note.id = 'tactileMapAddressNote';
+  note.hidden = true;
+  section.appendChild(note);
 
   const results = el('fieldset', 'braille-panel-choice tactile-map-results');
   results.id = 'tactileMapResults';
@@ -411,7 +462,7 @@ export function createAddressSection({
   toInput.id = 'tactileMapTo';
   toInput.className = 'braille-panel-number tactile-map-address-input';
   toInput.setAttribute('autocomplete', 'off');
-  toInput.setAttribute('aria-describedby', 'tactileMapToHelp');
+  toInput.setAttribute('aria-describedby', 'tactileMapToHelp tactileMapToNote');
   toInput.enterKeyHint = 'search';
   const toButton = el(
     'button',
@@ -423,6 +474,10 @@ export function createAddressSection({
   toRow.appendChild(toInput);
   toRow.appendChild(toButton);
   section.appendChild(toRow);
+  const toNote = el('p', 'braille-panel-help tactile-map-search-note');
+  toNote.id = 'tactileMapToNote';
+  toNote.hidden = true;
+  section.appendChild(toNote);
   const toResults = el('fieldset', 'braille-panel-choice tactile-map-results');
   toResults.id = 'tactileMapToResults';
   toResults.hidden = true;
@@ -849,8 +904,8 @@ export function createAddressSection({
 
   /** The groups the panel's steps lay out. */
   const parts = {
-    where: [label, help, row, results],
-    to: [toLabel, toHelp, toRow, toResults],
+    where: [label, help, row, note, results],
+    to: [toLabel, toHelp, toRow, toNote, toResults],
     scale: [scaleChoice, orientationChoice],
     travel: [travelChoice, transitBox],
     steps: [stepsChoice],
@@ -911,6 +966,7 @@ export function createAddressSection({
 
   function showList(list, places, { name, prefix, onPick }) {
     clearList(list);
+    const labels = placeLabels(places);
     places.forEach((p, i) => {
       const line = el('div', 'braille-panel-toggle-row');
       const radio = document.createElement('input');
@@ -921,11 +977,7 @@ export function createAddressSection({
       radio.addEventListener('change', () => {
         if (radio.checked) onPick(p);
       });
-      const text = el(
-        'label',
-        '',
-        p.missingNumber ? S.withoutNumber(p.name, p.missingNumber) : p.name
-      );
+      const text = el('label', '', labels[i]);
       text.htmlFor = radio.id;
       line.appendChild(radio);
       line.appendChild(text);
@@ -940,6 +992,7 @@ export function createAddressSection({
     field: input,
     press: button,
     list: results,
+    note,
     name: 'tactileMapPlace',
     prefix: 'tactileMapPlace',
     onPick: (p) => {
@@ -952,6 +1005,7 @@ export function createAddressSection({
     field: toInput,
     press: toButton,
     list: toResults,
+    note: toNote,
     name: 'tactileMapToPlace',
     prefix: 'tactileMapToPlace',
     onPick: (p) => {
@@ -961,24 +1015,36 @@ export function createAddressSection({
     onNone: () => setDest(null),
   };
 
+  /** A search's outcome under its own field; empty hides the line. */
+  function tell(which, text) {
+    which.note.textContent = text || '';
+    which.note.hidden = !text;
+    // On a short screen the line can fall below the Customizer's edge.
+    if (text) which.note.scrollIntoView?.({ block: 'nearest' });
+  }
+
   async function search(which = FROM) {
     if (running) return;
     const q = which.field.value.trim();
     if (!q) {
+      tell(which, S.empty);
       say(S.empty, true);
       which.field.focus();
       return;
     }
     running = true;
     which.press.disabled = true;
+    tell(which, S.searching(q));
     say(S.searching(q));
     try {
       const places = await searchPlaces(q);
       if (!places || places.length === 0) {
         clearList(which.list);
         which.onNone();
+        tell(which, S.none(q));
         say(S.none(q), true);
       } else {
+        tell(which, '');
         showList(which.list, places, which);
         if (places.every((p) => p.missingNumber)) {
           // No place has the number typed: what to do instead, said after
@@ -986,9 +1052,9 @@ export function createAddressSection({
           // "Searching...") and shown under the places, since the status
           // box stands in a later step.
           const sentence = S.numberMissing(places[0].missingNumber);
-          const note = el('p', 'braille-panel-help', sentence);
-          note.id = `${which.prefix}NumberNote`;
-          which.list.appendChild(note);
+          const numberNote = el('p', 'braille-panel-help', sentence);
+          numberNote.id = `${which.prefix}NumberNote`;
+          which.list.appendChild(numberNote);
           say(sentence);
         } else {
           // The places are said as focus reaches them; a "Searching..." still
@@ -998,9 +1064,14 @@ export function createAddressSection({
       }
     } catch (error) {
       clearList(which.list);
-      if (error?.code === 'rate') say(S.rate, true);
-      else if (error?.code === 'empty') say(S.empty, true);
-      else say(S.noAnswer, true);
+      const failed =
+        error?.code === 'rate'
+          ? S.rate
+          : error?.code === 'empty'
+            ? S.empty
+            : S.noAnswer;
+      tell(which, failed);
+      say(failed, true);
     } finally {
       running = false;
       which.press.disabled = false;
@@ -1008,13 +1079,13 @@ export function createAddressSection({
   }
 
   /** The box around both places, with room for the walk between them. */
-  function boxAround(a, b) {
+  function boxAround(a, b, wider = 1) {
     const lat = (a.lat + b.lat) / 2;
     const apartM = Math.hypot(
       (a.lat - b.lat) * 110540,
       (a.lon - b.lon) * 111320 * Math.cos((lat * Math.PI) / 180)
     );
-    const marginM = Math.max(150, apartM / 4);
+    const marginM = Math.max(150, apartM / 4) * wider;
     const dLat = marginM / 110540;
     const dLon = marginM / (111320 * Math.cos((lat * Math.PI) / 180));
     return {
@@ -1321,51 +1392,57 @@ export function createAddressSection({
     const to = ends ? ends.to : null;
     const scale = currentScale();
     const g = ground();
-    const where = to
-      ? { box: boxAround(at, to) }
-      : { box: groundBox(at, scale.ratio, plateSize()) };
     say(
       to ? S.gettingRoute(short(at), short(to)) : S.getting(g.w, g.h, at.name)
     );
-    try {
-      const { elements, bytes, host } = await pullArea({
-        ...where,
-        onWait: sayWait,
-      });
-      keep({
-        elements,
-        center: to
-          ? { lat: (at.lat + to.lat) / 2, lon: (at.lon + to.lon) / 2 }
-          : { lat: at.lat, lon: at.lon },
-        // How far the ground reaches from the place, for the height tiles.
-        radiusM: to ? null : Math.max(g.w, g.h) / 2,
-        scale: to ? null : scale,
-        box: where.box,
-        source: 'overpass',
-        place: at,
-        // The typed words: the destination is named by them, so the map
-        // says the address the person asked for.
-        query: input.value.trim(),
-        to,
-        travel: ends
-          ? {
-              ...getTravel(),
-              stopName: ends.stopName,
-              words: journey?.words || null,
-            }
-          : null,
-        landmarks: ticked(),
-        bytes,
-        host,
-        key,
-      });
-      // The draft's sentence follows at once and is the one said.
-      say(countsSentence(elements, g, at, to), false, { quiet: true });
-      return true;
-    } catch (error) {
-      say(error?.code === 'busy' ? S.busy : S.noData, true);
-      return false;
+    const widths = to && walkJoins ? [1, ...ROUTE_WIDER] : [1];
+    let where;
+    let answer;
+    for (const [i, wider] of widths.entries()) {
+      where = to
+        ? { box: boxAround(at, to, wider) }
+        : { box: groundBox(at, scale.ratio, plateSize()) };
+      if (i > 0) say(S.lookingWider(short(at), short(to)));
+      try {
+        answer = await pullArea({ ...where, onWait: sayWait });
+      } catch (error) {
+        say(error?.code === 'busy' ? S.busy : S.noData, true);
+        return false;
+      }
+      if (i === widths.length - 1) break;
+      if (await walkJoins({ elements: answer.elements, from: at, to })) break;
     }
+    const { elements, bytes, host } = answer;
+    keep({
+      elements,
+      center: to
+        ? { lat: (at.lat + to.lat) / 2, lon: (at.lon + to.lon) / 2 }
+        : { lat: at.lat, lon: at.lon },
+      // How far the ground reaches from the place, for the height tiles.
+      radiusM: to ? null : Math.max(g.w, g.h) / 2,
+      scale: to ? null : scale,
+      box: where.box,
+      source: 'overpass',
+      place: at,
+      // The typed words: the destination is named by them, so the map
+      // says the address the person asked for.
+      query: input.value.trim(),
+      to,
+      travel: ends
+        ? {
+            ...getTravel(),
+            stopName: ends.stopName,
+            words: journey?.words || null,
+          }
+        : null,
+      landmarks: ticked(),
+      bytes,
+      host,
+      key,
+    });
+    // The draft's sentence follows at once and is the one said.
+    say(countsSentence(elements, g, at, to), false, { quiet: true });
+    return true;
   }
 
   /** Make the map: the data (unless already here), the draft, the editor. */
@@ -1384,6 +1461,10 @@ export function createAddressSection({
       }
       if (osm) osm = { ...osm, landmarks: ticked() };
       await onDraft?.();
+    } catch (error) {
+      // A fault of this code, said where the person looks, not hidden as a
+      // failed download.
+      say(error?.message || String(error), true);
     } finally {
       making = false;
       make.disabled = false;

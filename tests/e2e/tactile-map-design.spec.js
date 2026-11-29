@@ -473,10 +473,11 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     test.setTimeout(240_000);
     await routeMapServices(page);
     // Nominatim's answer of 2026-11-10 for "1701 NE Columbia Rd, Seattle,
-    // WA 98195": no place with that number, two pieces of the street.
-    const street = (lat, lon) => ({
+    // WA 98195": no place with that number, two pieces of the street, a
+    // service road and the street itself.
+    const street = (type, lat, lon) => ({
       category: 'highway',
-      type: 'service',
+      type,
       lat,
       lon,
       importance: 0.1,
@@ -489,8 +490,8 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' },
         body: JSON.stringify([
-          street('47.6487089', '-122.3075435'),
-          street('47.6498576', '-122.3097091'),
+          street('service', '47.6487089', '-122.3075435'),
+          street('unclassified', '47.6498576', '-122.3097091'),
         ]),
       })
     );
@@ -504,9 +505,10 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     );
     const first = page.locator('#tactileMapResults input[type="radio"]').first();
     await expect(first).toBeFocused({ timeout: 15000 });
+    // Each says what it is, so the two read differently.
     await expect(page.locator('#tactileMapResults label')).toHaveText([
-      /^Northeast Columbia Road, .* \(no number 1701 in the map data\)$/,
-      /^Northeast Columbia Road, .* \(no number 1701 in the map data\)$/,
+      /^Service road: Northeast Columbia Road, .* \(no number 1701 in the map data\)$/,
+      /^Street: Northeast Columbia Road, .* \(no number 1701 in the map data\)$/,
     ]);
     const missing =
       "No place numbered 1701 is in the map data, so the places found lack it. Search the building's name instead, or pick one and drag the destination onto the right building in the editor.";

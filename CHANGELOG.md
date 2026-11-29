@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A route map looks wider for a walk when none joins its two places in the
+  ground around them, so the University of Washington station now reaches
+  Northeast Columbia Road; and a crossing meets a street that passes through
+  a building.
+- A tactile map's address search says what it found under its own field, and
+  each place found says what it is ("Station:", "Street:", "Service road:"), so
+  two places of one name read differently.
+
 ## [5.9.0] - 2026-11-28
 
 ### Added

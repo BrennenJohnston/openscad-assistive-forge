@@ -391,6 +391,66 @@ describe('ways that cross on one level meet where they cross', () => {
     expect(joinCrossings([ground(), flat])).toBe(1);
   });
 
+  it('meets a building passage, which runs through a building at ground level', () => {
+    const crossing = shape({ highway: 'footway', footway: 'crossing' }, [
+      [50, 0],
+      [50, 100],
+    ]);
+    const passage = shape(
+      { highway: 'service', tunnel: 'building_passage' },
+      [
+        [0, 50],
+        [100, 50],
+      ]
+    );
+    expect(joinCrossings([crossing, passage])).toBe(1);
+    expect(passage.points[1]).toEqual([50, 50]);
+    expect(crossing.points[1]).toEqual([50, 50]);
+  });
+
+  it('meets Northeast Columbia Road where the road passes through a building, as the map data joins them', async () => {
+    // A real tile (zoom 15, x 5251, y 11438; map data from OpenStreetMap
+    // contributors, ODbL): the road is a building passage there, and the
+    // tile dropped the point a crossing shares with it.
+    const bytes = readFileSync(
+      'tests/fixtures/tactile-map/sourdough-15-5251-11438.mvt'
+    );
+    const fetch = vi.fn(async (url) => {
+      const hit = url === urlOf(15, 5251, 11438);
+      const b = hit ? bytes : new Uint8Array(0);
+      return {
+        ok: true,
+        status: hit ? 200 : 204,
+        arrayBuffer: async () =>
+          b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength),
+      };
+    });
+    const { elements } = await pullTiles({
+      box: { south: 47.648, west: -122.3076, north: 47.649, east: -122.3064 },
+      fetch,
+    });
+    const keys = (e) => e.geometry.map((p) => pointKey(p.lat, p.lon));
+    const road = new Set(
+      elements
+        .filter(
+          (e) => e.type === 'way' && e.tags.name === 'Northeast Columbia Road'
+        )
+        .flatMap(keys)
+    );
+    const crossing = elements.find(
+      (e) =>
+        e.type === 'way' &&
+        e.tags.footway === 'crossing' &&
+        e.geometry.some(
+          (p) =>
+            Math.abs(p.lat - 47.6484879) < 1e-5 &&
+            Math.abs(p.lon + 122.3069957) < 1.5e-5
+        )
+    );
+    expect(crossing).toBeDefined();
+    expect(keys(crossing).some((k) => road.has(k))).toBe(true);
+  });
+
   it('adds nothing where two ways only touch at a point they share or an end', () => {
     const a = shape({ highway: 'footway' }, [
       [0, 0],
