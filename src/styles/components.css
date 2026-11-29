@@ -19850,6 +19850,10 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   font-size: var(--font-size-sm);
 }
 
+.map-review-route-label-hit {
+  fill: transparent;
+}
+
 .map-review-route-label-box {
   fill: var(--map-review-ground);
   stroke: var(--map-review-route-other);

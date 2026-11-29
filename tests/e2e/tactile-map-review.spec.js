@@ -567,6 +567,51 @@ test.describe('the review map on a phone, 412 x 915', () => {
     );
     await expect(place).toHaveAttribute('aria-pressed', 'false');
   });
+
+  test("a finger on a route's label chooses it, each label a finger's target", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    const toggle = page.locator('#mobileDrawerToggle');
+    const drawer = async (open) => {
+      if (((await toggle.getAttribute('aria-expanded')) === 'true') !== open) {
+        await toggle.tap();
+      }
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+    };
+    await drawer(true);
+    await pickStation(page);
+    await drawer(false);
+    await page.locator('.map-review [data-action="zoom-out"]').tap();
+    await page.locator('[data-action="tool-place-destination"]').tap();
+    const at = await clientOf(page, CLINIC);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /Destination: in Center on Human Development and Disability Clinic\.$/
+    );
+    await drawer(true);
+    await page.locator('#tactileMapSteps-next').tap();
+    const radios = page.locator('#tactileMapRouteList input[type="radio"]');
+    await expect(radios.first()).toBeChecked({ timeout: 30_000 });
+    await drawer(false);
+    const labels = page.locator('.map-review-route-label:not([display])');
+    await expect(labels.first()).toBeVisible();
+    for (const box of await labels.evaluateAll((nodes) =>
+      nodes.map((n) => n.getBoundingClientRect().toJSON())
+    )) {
+      expect(box.height).toBeGreaterThanOrEqual(43.5);
+      expect(box.width).toBeGreaterThanOrEqual(43.5);
+    }
+    const other = page.locator(
+      '.map-review-route-label:not([display]):not(.is-chosen)'
+    );
+    const pick = Number(await other.first().getAttribute('data-route'));
+    const box = await other.first().boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(radios.nth(pick)).toBeChecked();
+  });
 });
 
 test.describe('the review map held sideways, 667 x 375', () => {

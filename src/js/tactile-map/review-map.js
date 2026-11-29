@@ -787,6 +787,14 @@ export function createReviewMap({
       text.textContent = label;
       const w = textWidthPx(label, LABEL_PX) + 16;
       g.append(
+        // The target a finger needs: 44 px tall, as the dots' are.
+        svgEl('rect', {
+          class: 'map-review-route-label-hit',
+          x: -Math.max(w, 44) / 2,
+          y: -22,
+          width: Math.max(w, 44),
+          height: 44,
+        }),
         svgEl('rect', {
           class: 'map-review-route-label-box',
           x: -w / 2,
@@ -820,9 +828,11 @@ export function createReviewMap({
       const [sx, sy] = screen(d.point);
       return [sx - 22, sy - 34, sx + 22, sy + 22];
     });
+    // Each label's 44 px target, so no two targets lie over each other.
     const boxAt = (r, p) => {
       const [sx, sy] = screen(p);
-      return [sx - r.w / 2, sy - 16, sx + r.w / 2, sy + 16];
+      const half = Math.max(r.w, 44) / 2;
+      return [sx - half, sy - 22, sx + half, sy + 22];
     };
     const inside = (b) =>
       b[0] >= 0 &&
