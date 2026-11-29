@@ -211,6 +211,8 @@ const shortName = (place, fallback) =>
  *   tier's switches (detail-levels.js): the places, stops and buildings
  *   they want are the ones kept beside the route; without them, the ticks
  * @param {number} [args.symbolSizeMm] - the symbol set's size, for the spacing
+ * @param {object|null} [args.walk] - the walk the person chose among the
+ *   options (walk-graph.js walkOptions); without it, the shortest walk
  * @returns {{ plan: object|null, walk: object|null, counts: object|null }}
  */
 export function draftRoutePlan({
@@ -224,8 +226,9 @@ export function draftRoutePlan({
   toStop = null,
   switches = null,
   symbolSizeMm = DEFAULT_SETTINGS.symbolSizeMm,
+  walk: chosen = null,
 } = {}) {
-  const walk = walkBetween({ elements, from, to, avoidSteps });
+  const walk = chosen ?? walkBetween({ elements, from, to, avoidSteps });
   if (!walk || walk.points.length < 2) {
     return { plan: null, walk: null, counts: null };
   }

@@ -21,6 +21,7 @@ import {
   ROUTE_GAP_MM,
 } from '../../src/js/tactile-map/plan-from-route.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
+import { walkOptions } from '../../src/js/tactile-map/walk-graph.js';
 import {
   buildLevelRings,
   settingsForSet,
@@ -265,6 +266,23 @@ describe('a route map draft', () => {
     }
     const { warnings } = buildLevelRings(plan);
     expect(warnings).toEqual([]);
+  });
+
+  it('draws the walk the person chose among the options, not the shortest', () => {
+    const options = walkOptions({ elements: ELEMENTS, from: HUB, to: GATES });
+    const chosen = options[2];
+    const { plan, walk } = draftRoutePlan({
+      elements: ELEMENTS,
+      from: HUB,
+      to: GATES,
+      size: SIZE,
+      walk: chosen,
+    });
+    expect(walk).toBe(chosen);
+    const route = plan.features.find((f) => f.class === 'route');
+    const metres = lengthOf(route.points) / plan.meta.geo.mmPerM;
+    expect(metres).toBeCloseTo(chosen.lengthM, 0);
+    expect(Math.abs(metres - options[0].lengthM)).toBeGreaterThan(10);
   });
 
   it('names the plan after the two places', () => {
