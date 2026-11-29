@@ -385,6 +385,94 @@ test.describe('the review map, 1280 x 720', () => {
     await expect(page.locator('#mapReviewSurface')).toBeVisible();
   });
 
+  test('offers the walks in the second step, chosen in the list or on the map, and the draft follows the one chosen', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 180_000,
+    });
+    await pickStation(page);
+    await page.locator('[data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    await goToStep(page, 2);
+    await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
+      'Step 2 of 5: Choose the route'
+    );
+    const radios = page.locator('#tactileMapRouteList input[type="radio"]');
+    await expect(radios.first()).toBeChecked({ timeout: 30_000 });
+    const count = await radios.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(page.locator('#tactileMapRoutesStatus')).toHaveText(
+      new RegExp(`^${count} routes on foot\\. Chosen: via `)
+    );
+    await expect(page.locator('.map-review-route')).toHaveCount(count);
+    await expect(page.locator('.map-review-route--chosen')).toHaveCount(1);
+
+    // By keys: End reaches the route of the highest number with a label on
+    // the map (the first is chosen at the start), Enter chooses it.
+    const shown = async () =>
+      (
+        await page
+          .locator('.map-review-route-label:not([display])')
+          .evaluateAll((nodes) => nodes.map((n) => Number(n.dataset.route)))
+      ).sort((a, b) => a - b);
+    const last = (await shown()).at(-1);
+    expect(last).toBeGreaterThan(0);
+    await page.locator('.map-review-picture').focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(radios.nth(last)).toBeChecked();
+
+    // A click on another route's label on the map chooses it in the list.
+    const other = page.locator(
+      '.map-review-route-label:not([display]):not(.is-chosen)'
+    );
+    const pick = Number(await other.first().getAttribute('data-route'));
+    const box = await other.first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(radios.nth(pick)).toBeChecked();
+    await expect(
+      page.locator(`.map-review-route-label[data-route="${pick}"]`)
+    ).toHaveClass(/is-chosen/);
+
+    // A route that is not the shortest, so the draft's length tells which
+    // walk it drew: chosen in the list when the map's click took the first.
+    let drawn = pick;
+    if (drawn === 0) {
+      await radios.nth(last).check();
+      drawn = last;
+    }
+    await expect(
+      page.locator(`.map-review-route-label[data-route="${drawn}"]`)
+    ).toHaveClass(/is-chosen/);
+    const metresOf = async (i) =>
+      (
+        await page
+          .locator(`label[for="tactileMapRoute-${i + 1}"]`)
+          .textContent()
+      ).match(/: (\d+) m,/)[1];
+    const metres = await metresOf(drawn);
+    expect(metres).not.toBe(await metresOf(0));
+
+    // The chosen walk alone after the routes step, and the draft draws it.
+    await goToStep(page, 3);
+    await expect(page.locator('.map-review-route')).toHaveCount(1);
+    await goToStep(page, 4);
+    await page.locator('#tactileMapMake').click();
+    await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
+      new RegExp(
+        `^Route map ready: a ${metres} m walk from University of Washington`
+      ),
+      { timeout: 60_000 }
+    );
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);
