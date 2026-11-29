@@ -32,6 +32,7 @@ import {
   zoomedView,
 } from '../drawing-editor/navigation.js';
 import { EDITOR_STRINGS } from '../drawing-editor/strings.js';
+import { createFootWatch } from '../drawing-editor/messages-bar-foot.js';
 import {
   TILES_ATTRIBUTION_URL,
   UNITS,
@@ -277,6 +278,15 @@ export function createReviewMap({
   viewRow.appendChild(zoom);
   toolbar.appendChild(viewRow);
   root.appendChild(toolbar);
+  // Held sideways the buttons are one row that scrolls: a button the focus
+  // reaches comes wholly into the row, ring and all, as Chrome leaves one
+  // that shows only a sliver where it is.
+  toolbar.addEventListener('focusin', (event) => {
+    event.target.closest?.('button')?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  });
 
   // ── The picture ────────────────────────────────────────────────────────
   const stage = el('div', 'map-review-stage');
@@ -333,6 +343,8 @@ export function createReviewMap({
   where.hidden = true;
   root.appendChild(where);
   host.appendChild(root);
+  // The map and its credit end above the collapsed messages bar.
+  const footWatch = createFootWatch(root);
 
   // ── State ──────────────────────────────────────────────────────────────
   let origin = null;
@@ -540,6 +552,21 @@ export function createReviewMap({
   const labelPx = () =>
     parseFloat(getComputedStyle(labelLayer).fontSize) || LABEL_PX;
 
+  /** The credit and a shown note, as boxes in the picture's own pixels. */
+  function overPicture() {
+    const pic = svg.getBoundingClientRect();
+    return [credit, note]
+      .filter((n) => !n.hidden)
+      .map((n) => n.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => [
+        r.left - pic.left,
+        r.top - pic.top,
+        r.right - pic.left,
+        r.bottom - pic.top,
+      ]);
+  }
+
   function drawLabels() {
     const scale = scaleNow();
     if (!view || !(scale > 0)) return;
@@ -556,6 +583,8 @@ export function createReviewMap({
         y: d.point[1],
         r: 22,
       })),
+      // Nor under the credit or a note, which stand over the picture.
+      blocked: overPicture(),
     })) {
       const text = svgEl('text', {
         class: `map-review-label map-review-label--${l.cls}`,
@@ -919,6 +948,9 @@ export function createReviewMap({
       // The 3D view's pills fade while the map owns the area, as they do
       // for the drawing editor: they speak of the model behind it.
       host.closest('.preview-canvas-section')?.classList.add('has-map-review');
+      requestAnimationFrame(() => {
+        if (shown) footWatch.watch();
+      });
       if (view) setView(view);
       else if (dots.size) fit();
     },
@@ -929,6 +961,7 @@ export function createReviewMap({
       host
         .closest('.preview-canvas-section')
         ?.classList.remove('has-map-review');
+      footWatch.unwatch();
     },
     isShown: () => shown,
     /** A dot from a search, with the words that name it; null takes it off. */
@@ -976,6 +1009,7 @@ export function createReviewMap({
       toggleWatch.disconnect();
       clearTimeout(labelTimer);
       clearTimeout(whereLater);
+      footWatch.unwatch();
       root.remove();
     },
   };

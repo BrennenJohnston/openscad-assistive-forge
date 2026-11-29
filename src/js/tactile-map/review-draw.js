@@ -298,33 +298,151 @@ const RANK = Object.freeze({
 /** How far a run of pieces may turn and still carry a name straight along it. */
 const STRAIGHT_RAD = (20 * Math.PI) / 180;
 
+/** A compass word shortened as street maps print it, first or last in a name. */
+const COMPASS_SHORT = Object.freeze({
+  North: 'N',
+  South: 'S',
+  East: 'E',
+  West: 'W',
+  Northeast: 'NE',
+  Northwest: 'NW',
+  Southeast: 'SE',
+  Southwest: 'SW',
+});
+
+/** A street's type word shortened, last in its name or before a compass word. */
+const TYPE_SHORT = Object.freeze({
+  Avenue: 'Ave',
+  Boulevard: 'Blvd',
+  Court: 'Ct',
+  Drive: 'Dr',
+  Lane: 'Ln',
+  Parkway: 'Pkwy',
+  Place: 'Pl',
+  Road: 'Rd',
+  Street: 'St',
+});
+
+/**
+ * A street's name as the picture draws it, in the short forms street maps
+ * print: "Montlake Boulevard Northeast" is "Montlake Blvd NE". Only a compass
+ * word first or last and the type word at the end are shortened, so a word
+ * that is part of the name itself stays whole. Everything said or listed
+ * keeps the full name.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export function shortStreetName(name) {
+  const words = String(name).split(' ');
+  if (words.length < 2) return name;
+  const last = words.length - 1;
+  if (COMPASS_SHORT[words[0]]) words[0] = COMPASS_SHORT[words[0]];
+  let type = last;
+  if (COMPASS_SHORT[words[last]]) {
+    words[last] = COMPASS_SHORT[words[last]];
+    type = last - 1;
+  }
+  if (type > 0 && TYPE_SHORT[words[type]])
+    words[type] = TYPE_SHORT[words[type]];
+  return words.join(' ');
+}
+
+/** How many of a street's longest straight runs are offered for its name. */
+const RUNS_TRIED = 3;
+
+/** How near two ends of one street's pieces are to count as one point. */
+const JOIN_UNITS = 1;
+
+/**
+ * One street's pieces joined end to end where their ends meet: the map data
+ * splits a street at every junction and bridge, so no single piece is as
+ * long as its name.
+ *
+ * @param {Array<Array<[number, number]>>} pieces
+ * @returns {Array<Array<[number, number]>>}
+ */
+export function joinPieces(pieces) {
+  const left = pieces.filter((p) => p.length > 1).map((p) => [...p]);
+  const near = (a, b) =>
+    Math.abs(a[0] - b[0]) <= JOIN_UNITS && Math.abs(a[1] - b[1]) <= JOIN_UNITS;
+  const lines = [];
+  while (left.length) {
+    let line = left.pop();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (let i = 0; i < left.length; i += 1) {
+        const p = left[i];
+        const head = line[0];
+        const tail = line[line.length - 1];
+        if (near(tail, p[0])) line = line.concat(p.slice(1));
+        else if (near(tail, p[p.length - 1])) {
+          line = line.concat(p.slice(0, -1).reverse());
+        } else if (near(head, p[p.length - 1])) line = p.concat(line.slice(1));
+        else if (near(head, p[0]))
+          line = [...p].reverse().concat(line.slice(1));
+        else continue;
+        left.splice(i, 1);
+        grew = true;
+        break;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** One street's lines, its pieces joined: the streets of a drawing by name. */
+function streetLines(streets) {
+  const byName = new Map();
+  for (const s of streets) {
+    const key = `${s.cls}:${s.name}`;
+    if (!byName.has(key)) byName.set(key, { ...s, pieces: [] });
+    byName.get(key).pieces.push(s.points);
+  }
+  const out = [];
+  for (const s of byName.values()) {
+    for (const points of joinPieces(s.pieces)) {
+      out.push({ name: s.name, cls: s.cls, points });
+    }
+  }
+  return out;
+}
+
 /** A label's width on screen, from its letters: a sans-serif's average. */
 export const textWidthPx = (text, fontPx) => text.length * fontPx * 0.56;
 
 /**
  * The names that fit the view at this zoom, without two overlapping:
- * a street's name along its longest straight piece, turned to read upright,
- * when the piece is longer than the name; an area's in its middle when its
- * box holds the name; a station's beside it. Each name once a view.
+ * a street's name along one of its longest nearly straight runs, turned to
+ * read upright, when the run is longer than the name; an area's in its
+ * middle when its box holds the name; a station's beside it. Each name once
+ * a view.
  *
  * @param {ReturnType<typeof tileDrawing>[]} drawings
- * @param {{view: {x: number, y: number, w: number, h: number}, scale: number, fontPx?: number, max?: number, avoid?: Array<{x: number, y: number, r: number}>}} at -
+ * @param {{view: {x: number, y: number, w: number, h: number}, scale: number, fontPx?: number, max?: number, avoid?: Array<{x: number, y: number, r: number}>, blocked?: Array<[number, number, number, number]>}} at -
  *   the view in world units and pixels per world unit, and places no name
- *   may cover (the map's dots: world units, a radius in pixels)
+ *   may cover: the map's dots (world units, a radius in pixels) and boxes
+ *   over the picture (its credit: left, top, right, bottom in pixels from
+ *   the view's corner)
  * @returns {Array<{text: string, x: number, y: number, angle: number, cls: string}>}
  */
 export function chooseLabels(
   drawings,
-  { view, scale, fontPx = 13, max = 60, avoid = [] }
+  { view, scale, fontPx = 13, max = 60, avoid = [], blocked = [] }
 ) {
   const inView = (x, y) =>
     x >= view.x && x <= view.x + view.w && y >= view.y && y <= view.y + view.h;
+  // A station's name starts clear of a dot that may stand on its point.
+  const clearPx = Math.max(fontPx, ...avoid.map((o) => o.r)) + 6;
   const candidates = [];
   for (const d of drawings) {
-    for (const s of d.streets) {
-      // The longest run of nearly straight pieces: a gently curving street
-      // is drawn in many short pieces, none as long as its name.
-      let best = null;
+    for (const s of streetLines(d.streets)) {
+      // Runs of nearly straight pieces: a gently curving street is drawn in
+      // many short pieces, none as long as its name. The longest few, each
+      // offered at its middle and a quarter from either end, so a dot on the
+      // street does not cost it its name.
+      const runs = [];
       const pts = s.points;
       for (let i = 0; i + 1 < pts.length; i += 1) {
         const start = Math.atan2(
@@ -342,25 +460,28 @@ export function chooseLabels(
         }
         const [ax, ay] = pts[i];
         const [bx, by] = pts[j];
-        const len = Math.hypot(bx - ax, by - ay);
-        const mx = (ax + bx) / 2;
-        const my = (ay + by) / 2;
-        if (!inView(mx, my)) continue;
-        if (!best || len > best.len) best = { len, ax, ay, bx, by, mx, my };
+        runs.push({ len: Math.hypot(bx - ax, by - ay), ax, ay, bx, by });
       }
-      if (!best) continue;
-      let angle =
-        (Math.atan2(best.by - best.ay, best.bx - best.ax) * 180) / Math.PI;
-      if (angle > 90) angle -= 180;
-      if (angle < -90) angle += 180;
-      candidates.push({
-        text: s.name,
-        x: best.mx,
-        y: best.my,
-        angle,
-        cls: s.cls,
-        room: best.len * scale,
-      });
+      runs.sort((a, b) => b.len - a.len);
+      for (const run of runs.slice(0, RUNS_TRIED)) {
+        let angle =
+          (Math.atan2(run.by - run.ay, run.bx - run.ax) * 180) / Math.PI;
+        if (angle > 90) angle -= 180;
+        if (angle < -90) angle += 180;
+        for (const t of [0.5, 0.25, 0.75]) {
+          const x = run.ax + (run.bx - run.ax) * t;
+          const y = run.ay + (run.by - run.ay) * t;
+          if (!inView(x, y)) continue;
+          candidates.push({
+            text: shortStreetName(s.name),
+            x,
+            y,
+            angle,
+            cls: s.cls,
+            room: 2 * Math.min(t, 1 - t) * run.len * scale,
+          });
+        }
+      }
     }
     for (const a of d.areas) {
       const [x0, y0, x1, y1] = a.box;
@@ -379,16 +500,25 @@ export function chooseLabels(
     }
     for (const p of d.points) {
       if (p.cls !== 'station' || !p.name || !inView(p.x, p.y)) continue;
-      // Beside its point, to the right, so the point stays in sight.
-      const shift = (textWidthPx(p.name, fontPx) / 2 + fontPx) / scale;
-      candidates.push({
-        text: p.name,
-        x: p.x + shift,
-        y: p.y,
-        angle: 0,
-        cls: 'station',
-        room: Infinity,
-      });
+      // Beside its point, so the point stays in sight: to the right, to the
+      // left, then under it or over it where neither side has room.
+      const across = (textWidthPx(p.name, fontPx) / 2 + clearPx) / scale;
+      const down = (fontPx / 2 + clearPx) / scale;
+      for (const [dx, dy] of [
+        [across, 0],
+        [-across, 0],
+        [0, down],
+        [0, -down],
+      ]) {
+        candidates.push({
+          text: p.name,
+          x: p.x + dx,
+          y: p.y + dy,
+          angle: 0,
+          cls: 'station',
+          room: Infinity,
+        });
+      }
     }
   }
   candidates.sort(
@@ -400,6 +530,7 @@ export function chooseLabels(
     const sy = (y - view.y) * scale;
     return [sx - r, sy - r, sx + r, sy + r];
   });
+  boxes.push(...blocked);
   const seen = new Set();
   const pad = 4;
   for (const c of candidates) {

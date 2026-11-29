@@ -61,6 +61,7 @@ import { readDrawingBox } from '../image-crop.js';
 import { createCommandStack } from './undo.js';
 import { createRegionCanvas, TOOLS } from './canvas.js';
 import { centerInScroller, NAVIGATION_TOOLS } from './navigation.js';
+import { createFootWatch } from './messages-bar-foot.js';
 import { MAP_CLASSES } from '../tactile-map/map-classes.js';
 import { fitRoute, routeLengthM } from '../tactile-map/route.js';
 
@@ -907,43 +908,9 @@ export function createDrawingEditor({
   }
 
   // ── Clear of the messages bar ───────────────────────────────────────────
-  // On the charm host the collapsed OpenSCAD Messages bar lies over the foot
-  // of the preview the editor stands in: 21 px of the shapes panel's last
-  // row, and of the picture, under it. The editor keeps a band at its foot as
-  // tall as the bar's overlap while the bar is over it (--drawing-editor-foot,
-  // read by the stylesheet), so the panel and the picture pane end above it.
-  // Measured from the bar's own box, so a bar that is not there, or not over
-  // this editor (the standalone door), costs nothing.
-  let footObserver = null;
-  function syncFoot() {
-    const bar = document.querySelector('#echoDrawer .echo-drawer-toggle');
-    let foot = 0;
-    if (bar && typeof bar.getBoundingClientRect === 'function') {
-      const b = bar.getBoundingClientRect();
-      const r = root.getBoundingClientRect();
-      const over =
-        b.height > 0 &&
-        b.left < r.right &&
-        b.right > r.left &&
-        b.top < r.bottom &&
-        b.bottom > r.top;
-      if (over) foot = Math.round(Math.min(b.height, r.bottom - b.top));
-    }
-    root.style.setProperty('--drawing-editor-foot', `${foot}px`);
-  }
-  function watchFoot() {
-    syncFoot();
-    if (footObserver || typeof ResizeObserver !== 'function') return;
-    footObserver = new ResizeObserver(() => syncFoot());
-    const drawer = document.getElementById('echoDrawer');
-    if (drawer) footObserver.observe(drawer);
-    footObserver.observe(root);
-  }
-  function unwatchFoot() {
-    if (!footObserver) return;
-    footObserver.disconnect();
-    footObserver = null;
-  }
+  // 21 px of the shapes panel's last row, and of the picture, would lie under
+  // the collapsed OpenSCAD Messages bar on the charm host.
+  const footWatch = createFootWatch(root);
   // The map purpose's column name, above the list the menus sit in.
   const classHeading = document.createElement('p');
   classHeading.className = 'drawing-editor-class-heading';
@@ -1212,7 +1179,7 @@ export function createDrawingEditor({
     if (shortScreen) shareWidth(true);
     requestAnimationFrame(() => {
       statusOnScreen = !surfaceEl.hidden;
-      watchFoot();
+      footWatch.watch();
     });
   }
 
@@ -1220,7 +1187,7 @@ export function createDrawingEditor({
     surfaceEl.hidden = true;
     surfaceEl.classList.add('hidden');
     statusOnScreen = false;
-    unwatchFoot();
+    footWatch.unwatch();
     if (saidThisTurn && typeof announce === 'function') announce(saidThisTurn);
     saidThisTurn = null;
   }

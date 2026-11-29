@@ -19715,9 +19715,12 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   cursor: crosshair;
 }
 
+/* The stage clips what overflows it (its rounded corners): drawn outside the
+   picture, as the shared focus rule draws it, the ring would be cut away, so
+   it is drawn just inside, at its full width, as a disclosure's header does. */
+.map-review-picture:focus,
 .map-review-picture:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+  outline-offset: calc(-1 * var(--focus-ring-width, 3px)) !important;
 }
 
 .map-review-green {
@@ -19914,11 +19917,17 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     padding-bottom: calc(var(--space-2xs) + var(--drawing-editor-foot, 0px));
   }
 
+  /* The row scrolls, and a scrolling box cuts away what is drawn outside
+     it: room on every side for a button's focus ring, kept as well when the
+     focus scrolls a button to the row's edge. */
   .map-review-toolbar {
     flex-direction: row;
     flex-shrink: 0;
     overflow-x: auto;
-    padding-bottom: var(--space-2xs);
+    padding: calc(var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px));
+    scroll-padding-inline: calc(
+      var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px)
+    );
   }
 
   .map-review-toolbar .drawing-editor-toolbar-row,

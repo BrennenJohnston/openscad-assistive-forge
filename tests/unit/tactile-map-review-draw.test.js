@@ -11,12 +11,18 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decodeTile } from '../../src/js/tactile-map/vector-tile.js';
-import { UNITS, toUnits } from '../../src/js/tactile-map/osm-tiles.js';
+import {
+  UNITS,
+  metersPerUnit,
+  toUnits,
+} from '../../src/js/tactile-map/osm-tiles.js';
 import {
   AREA_CLASSES,
   LINE_CLASSES,
   chooseLabels,
   classify,
+  joinPieces,
+  shortStreetName,
   nameAt,
   namesMatching,
   textWidthPx,
@@ -148,7 +154,7 @@ describe('the names that fit the view', () => {
     // About 1 px a world unit: a tile of 825 m is 4,096 px across.
     const labels = chooseLabels([DRAWING], { view: whole, scale: 1 });
     const texts = labels.map((l) => l.text);
-    expect(texts).toContain('Northeast Columbia Road');
+    expect(texts).toContain('NE Columbia Rd');
     expect(new Set(texts).size).toBe(texts.length);
     for (const l of labels) {
       expect(l.angle).toBeGreaterThanOrEqual(-90);
@@ -180,7 +186,7 @@ describe('the names that fit the view', () => {
         expect(l.x + half).toBeLessThanOrEqual(UNITS);
       }
     }
-    const first = labels.find((l) => l.text === 'Northeast Columbia Road');
+    const first = labels.find((l) => l.text === 'NE Columbia Rd');
     const moved = chooseLabels([DRAWING], {
       view: whole,
       scale,
@@ -194,8 +200,156 @@ describe('the names that fit the view', () => {
     }
   });
 
+  // The desktop's map: 900 m across a picture 690 px wide, the University
+  // of Washington station in its middle.
+  const station = DRAWING.points.find(
+    (p) => p.cls === 'station' && p.name === 'University of Washington'
+  );
+  const deskW = 900 / metersPerUnit(47.65);
+  const desk = {
+    x: station.x - deskW / 2,
+    y: station.y - (deskW * 0.584) / 2,
+    w: deskW,
+    h: deskW * 0.584,
+  };
+  const deskScale = 690 / deskW;
+
+  it('names a street the map data splits into many short ways', () => {
+    // Montlake Boulevard Northeast comes as many ways, none as long as its
+    // name; joined where their ends meet, it has room.
+    const texts = chooseLabels([DRAWING], { view: desk, scale: deskScale }).map(
+      (l) => l.text
+    );
+    expect(texts).toContain('Montlake Blvd NE');
+  });
+
+  it("puts a station's name beside it, clear of a dot that stands on it", () => {
+    const labels = chooseLabels([DRAWING], {
+      view: desk,
+      scale: deskScale,
+      avoid: [{ x: station.x, y: station.y, r: 22 }],
+    });
+    const name = labels.find((l) => l.text === 'University of Washington');
+    expect(name).toBeDefined();
+    const leftEnd =
+      (name.x - station.x) * deskScale - textWidthPx(name.text, 13) / 2;
+    expect(leftEnd).toBeGreaterThan(22);
+  });
+
+  it("puts a station's name on its left where the right has no room", () => {
+    // The station 100 px from the picture's right edge, nothing else named.
+    const near = { ...desk, x: station.x - 590 / deskScale };
+    const alone = { ...DRAWING, streets: [], areas: [], points: [station] };
+    const labels = chooseLabels([alone], {
+      view: near,
+      scale: deskScale,
+      avoid: [{ x: station.x, y: station.y, r: 22 }],
+    });
+    const name = labels.find((l) => l.text === 'University of Washington');
+    expect(name).toBeDefined();
+    expect(name.x).toBeLessThan(station.x);
+  });
+
+  it("puts a station's name under it where neither side has room", () => {
+    // A phone's map, 370 px wide, the station in its middle.
+    const w = 370 / deskScale;
+    const narrow = { x: station.x - w / 2, y: desk.y, w, h: desk.h };
+    const alone = { ...DRAWING, streets: [], areas: [], points: [station] };
+    const labels = chooseLabels([alone], {
+      view: narrow,
+      scale: deskScale,
+      avoid: [{ x: station.x, y: station.y, r: 22 }],
+    });
+    const name = labels.find((l) => l.text === 'University of Washington');
+    expect(name).toBeDefined();
+    expect(name.x).toBeCloseTo(station.x, 5);
+    expect((name.y - station.y) * deskScale - 13 / 2).toBeGreaterThan(22);
+  });
+
+  it('keeps every name off a box over the picture, such as its credit', () => {
+    const free = chooseLabels([DRAWING], { view: desk, scale: deskScale });
+    const street = free.find((l) => l.text === 'Montlake Blvd NE');
+    expect(street).toBeDefined();
+    // A box in the picture's pixels over where the name stood.
+    const sx = (street.x - desk.x) * deskScale;
+    const sy = (street.y - desk.y) * deskScale;
+    const box = [sx - 30, sy - 30, sx + 30, sy + 30];
+    const held = chooseLabels([DRAWING], {
+      view: desk,
+      scale: deskScale,
+      blocked: [box],
+    });
+    for (const l of held) {
+      const lx = (l.x - desk.x) * deskScale;
+      const ly = (l.y - desk.y) * deskScale;
+      const half = textWidthPx(l.text, 13) / 2;
+      const r = (l.angle * Math.PI) / 180;
+      const hw = Math.abs(Math.cos(r)) * half + Math.abs(Math.sin(r)) * 6.5;
+      const hh = Math.abs(Math.sin(r)) * half + Math.abs(Math.cos(r)) * 6.5;
+      const clear =
+        lx + hw <= box[0] ||
+        lx - hw >= box[2] ||
+        ly + hh <= box[1] ||
+        ly - hh >= box[3];
+      expect(clear, `${l.text} clear of the box`).toBe(true);
+    }
+  });
+
   it('measures a name by its letters', () => {
     expect(textWidthPx('Station', 10)).toBeCloseTo(7 * 10 * 0.56);
+  });
+});
+
+describe("a street's name on the picture", () => {
+  it('prints the short forms street maps print', () => {
+    expect(shortStreetName('Montlake Boulevard Northeast')).toBe(
+      'Montlake Blvd NE'
+    );
+    expect(shortStreetName('Northeast Pacific Street')).toBe('NE Pacific St');
+    expect(shortStreetName('East Montlake Place East')).toBe('E Montlake Pl E');
+    expect(shortStreetName('Walla Walla Road Northeast')).toBe(
+      'Walla Walla Rd NE'
+    );
+  });
+
+  it('keeps whole a word that is part of the name itself', () => {
+    expect(shortStreetName('Court Street')).toBe('Court St');
+    expect(shortStreetName('Pike Place Market')).toBe('Pike Place Market');
+    expect(shortStreetName('Montlake Cut')).toBe('Montlake Cut');
+    expect(shortStreetName('Burke-Gilman Trail')).toBe('Burke-Gilman Trail');
+    expect(shortStreetName('Broadway')).toBe('Broadway');
+    expect(shortStreetName('East')).toBe('East');
+  });
+});
+
+describe("a street's pieces", () => {
+  it('joins pieces end to end where their ends meet, either way round, and leaves a piece apart alone', () => {
+    const lines = joinPieces([
+      [
+        [0, 0],
+        [10, 0],
+      ],
+      [
+        [20, 0],
+        [10, 0],
+      ],
+      [
+        [20, 0],
+        [30, 5],
+      ],
+      [
+        [100, 100],
+        [110, 100],
+      ],
+    ]);
+    expect(lines).toHaveLength(2);
+    const long = lines.find((l) => l.length === 4);
+    expect([long, [...long].reverse()]).toContainEqual([
+      [0, 0],
+      [10, 0],
+      [20, 0],
+      [30, 5],
+    ]);
   });
 });
 

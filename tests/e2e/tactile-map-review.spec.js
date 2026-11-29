@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { goToStep } from './helpers/map-steps.js';
+import { fingerDrag } from './helpers/finger.js';
 
 const TILES = Object.fromEntries(
   [
@@ -310,6 +311,52 @@ test.describe('the review map, 1280 x 720', () => {
     );
   });
 
+  test('shows its focus ring on the picture, inside the stage that clips it', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    await page.getByRole('button', { name: 'Pan right' }).focus();
+    await page.keyboard.press('Tab');
+    const picture = page.locator('.map-review-picture');
+    await expect(picture).toBeFocused();
+    const ring = await picture.evaluate(
+      (el) => getComputedStyle(el).outlineColor
+    );
+    const png = await page.locator('.map-review-stage').screenshot();
+    // Read from the pixels: the band just inside the stage's left edge, under
+    // its 1 px border, is the ring's color down its whole height.
+    const share = await page.evaluate(
+      async ({ b64, ring }) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bmp = await createImageBitmap(
+          new Blob([bytes], { type: 'image/png' })
+        );
+        const cv = new OffscreenCanvas(bmp.width, bmp.height);
+        const cx = cv.getContext('2d');
+        cx.drawImage(bmp, 0, 0);
+        const { data, width, height } = cx.getImageData(
+          0,
+          0,
+          bmp.width,
+          bmp.height
+        );
+        const want = ring.match(/\d+/g).slice(0, 3).map(Number);
+        let hit = 0;
+        let all = 0;
+        for (let y = 8; y < height - 8; y += 1) {
+          const i = (y * width + 2) * 4;
+          all += 1;
+          if (want.every((v, k) => Math.abs(data[i + k] - v) <= 24)) hit += 1;
+        }
+        return hit / all;
+      },
+      { b64: png.toString('base64'), ring }
+    );
+    expect(share).toBeGreaterThan(0.95);
+  });
+
   test("gives the 3D view's place to the drawing editor and takes it back on going back to the first step", async ({
     page,
   }) => {
@@ -352,6 +399,88 @@ test.describe('the review map, 1280 x 720', () => {
   });
 });
 
+test.describe('the review map on a phone, 412 x 915', () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true });
+
+  test('a finger places the destination, drags a dot and pans the map, and the view buttons are a finger wide (S9)', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'a touch through CDP, Chromium only');
+    await routeServices(page);
+    await openRouteMap(page);
+    const toggle = page.locator('#mobileDrawerToggle');
+    if (!(await page.locator('#tactileMapAddress').isVisible())) {
+      await toggle.tap();
+    }
+    await pickStation(page);
+    if ((await toggle.getAttribute('aria-expanded')) === 'true') {
+      await toggle.tap();
+    }
+    const picture = page.locator('.map-review-picture');
+    await expect(picture).toBeInViewport();
+
+    const buttons = page.locator('.map-review .drawing-editor-zoom button');
+    await expect(buttons).toHaveCount(7);
+    for (let i = 0; i < 7; i += 1) {
+      const box = await buttons.nth(i).boundingBox();
+      expect
+        .soft(box.width, `view button ${i} wide enough`)
+        .toBeGreaterThanOrEqual(43.5);
+      expect
+        .soft(box.height, `view button ${i} tall enough`)
+        .toBeGreaterThanOrEqual(43.5);
+    }
+
+    // A finger's drag on a dot moves it.
+    const dot = page.locator('.map-review-dot--start');
+    const before = await dot.boundingBox();
+    await fingerDrag(
+      page,
+      { x: before.x + before.width / 2, y: before.y + before.height / 2 },
+      { x: 40, y: 30 }
+    );
+    await expect
+      .poll(async () => (await dot.boundingBox()).x)
+      .toBeGreaterThan(before.x + 30);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /^Start: (beside|in|near) /
+    );
+
+    // A finger's drag on empty ground pans, and the next tap still lands.
+    const frame = await picture.boundingBox();
+    const startView = await viewOf(page);
+    await fingerDrag(
+      page,
+      { x: frame.x + 40, y: frame.y + frame.height - 60 },
+      { x: 60, y: -30 }
+    );
+    await expect
+      .poll(async () => (await viewOf(page)).x)
+      .toBeLessThan(startView.x);
+    await page.locator('.map-review [data-action="zoom-out"]').tap();
+    await expect
+      .poll(async () => (await viewOf(page)).w)
+      .toBeGreaterThan(startView.w);
+
+    // A finger's tap with Place the destination puts the dot where it lands.
+    const place = page.locator('[data-action="tool-place-destination"]');
+    await place.tap();
+    await expect(place).toHaveAttribute('aria-pressed', 'true');
+    const at = await clientOf(page, CLINIC);
+    const shown = await picture.boundingBox();
+    expect(at.x).toBeGreaterThan(shown.x);
+    expect(at.x).toBeLessThan(shown.x + shown.width);
+    expect(at.y).toBeGreaterThan(shown.y);
+    expect(at.y).toBeLessThan(shown.y + shown.height);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /Destination: in Center on Human Development and Disability Clinic\.$/
+    );
+    await expect(place).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 test.describe('the review map held sideways, 667 x 375', () => {
   test.use({ viewport: { width: 667, height: 375 }, hasTouch: true });
 
@@ -371,6 +500,58 @@ test.describe('the review map held sideways, 667 x 375', () => {
           .height / innerHeight
     );
     expect(share).toBeGreaterThanOrEqual(0.4);
+    // The row scrolls, so it cuts away what is drawn outside it: each
+    // button leaves room in it for its focus ring.
+    const room = await page.evaluate(() => {
+      const row = document
+        .querySelector('.map-review-toolbar')
+        .getBoundingClientRect();
+      const first = document.querySelector('.map-review-toolbar .btn');
+      first.focus();
+      const style = getComputedStyle(first);
+      const ring =
+        parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      const b = first.getBoundingClientRect();
+      first.blur();
+      return { above: b.top - row.top, below: row.bottom - b.bottom, ring };
+    });
+    expect(room.ring).toBeGreaterThan(0);
+    expect(room.above).toBeGreaterThanOrEqual(room.ring - 0.5);
+    expect(room.below).toBeGreaterThanOrEqual(room.ring - 0.5);
+    // A button out of sight at the right, scrolled to the row's edge as Tab
+    // reaches it (not to the row's end, where the row's own padding is),
+    // keeps the room too.
+    const steps = await page.evaluate(() => {
+      const row = document.querySelector('.map-review-toolbar');
+      row.scrollLeft = 0;
+      const r = row.getBoundingClientRect();
+      const buttons = [...row.querySelectorAll('.btn')];
+      buttons[0].focus();
+      return buttons
+        .slice(0, -1)
+        .findIndex((b) => b.getBoundingClientRect().right > r.right);
+    });
+    expect(steps).toBeGreaterThan(0);
+    for (let i = 0; i < steps; i += 1) await page.keyboard.press('Tab');
+    const end = await page.evaluate(() => {
+      const row = document.querySelector('.map-review-toolbar');
+      const r = row.getBoundingClientRect();
+      const b = document.activeElement.getBoundingClientRect();
+      return { right: r.right - b.right, scrolled: row.scrollLeft };
+    });
+    expect(end.scrolled).toBeGreaterThan(0);
+    expect(end.right).toBeGreaterThanOrEqual(room.ring - 0.5);
+    // The map and its credit end above the collapsed messages bar, which
+    // comes with the first render's message, after the map.
+    const barToggle = page.locator('#echoDrawer .echo-drawer-toggle');
+    await expect(barToggle).toBeVisible({ timeout: 60000 });
+    const bar = await barToggle.boundingBox();
+    await expect
+      .poll(async () => {
+        const credit = await page.locator('.map-review-credit').boundingBox();
+        return credit.y + credit.height;
+      })
+      .toBeLessThanOrEqual(bar.y + 0.5);
     await own.click();
     await expect(page.locator('#mobileDrawerToggle')).toHaveAttribute(
       'aria-expanded',
