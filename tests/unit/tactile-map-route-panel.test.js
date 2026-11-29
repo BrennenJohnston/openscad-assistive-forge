@@ -150,7 +150,7 @@ describe('the second address', () => {
     expect($('tactileMapTo').type).toBe('search');
     // Its help, and the line where its own search's outcome stands.
     expect($('tactileMapTo').getAttribute('aria-describedby')).toBe(
-      'tactileMapToHelp tactileMapToNote'
+      'tactileMapToHelp'
     );
     expect($('tactileMapToNote').hidden).toBe(true);
     expect($('tactileMapToHelp').textContent).toBe(S.toHelp);

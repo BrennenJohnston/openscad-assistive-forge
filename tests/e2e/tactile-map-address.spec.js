@@ -368,9 +368,12 @@ test.describe('the address section', () => {
     await expect(page.locator('#tactileMapSteps-step-1')).toContainText(
       'No place found for IHDD.'
     );
+    // Focus is back in the field to type again; the sentence was said once,
+    // so the field's description stays its short help.
+    await expect(page.locator('#tactileMapTo')).toBeFocused();
     await expect(page.locator('#tactileMapTo')).toHaveAttribute(
       'aria-describedby',
-      'tactileMapToHelp tactileMapToNote'
+      'tactileMapToHelp'
     );
   });
 

@@ -136,6 +136,8 @@ export const DOT_VIEW_M = 900;
 export const CARRY_SHARE = 0.02;
 /** The names' size on screen, in pixels. */
 export const LABEL_PX = 13;
+/** How long the picture's description copy waits after the focus leaves. */
+const WHERE_AFTER_BLUR_MS = 250;
 /** The most tiles the picture holds; the ones farthest from the view go first. */
 export const MAX_TILES_DRAWN = 80;
 /** A place this many tiles from the map's origin starts the map afresh there. */
@@ -286,7 +288,7 @@ export function createReviewMap({
     tabindex: 0,
     role: 'application',
     'aria-labelledby': title.id,
-    'aria-describedby': `${help.id} mapReviewSaid`,
+    'aria-describedby': `${help.id} mapReviewWhere`,
   });
   const defs = svgEl('defs');
   const tileLayer = svgEl('g', {
@@ -322,6 +324,14 @@ export function createReviewMap({
   const said = el('p', 'braille-panel-help map-review-said');
   said.id = 'mapReviewSaid';
   root.appendChild(said);
+  // The picture's description reads a hidden copy of the line, brought up
+  // to date only while the picture is not focused. NVDA rereads a focused
+  // description whenever it changes, and a change made on the map is
+  // already said once by its own sentence.
+  const where = el('span');
+  where.id = 'mapReviewWhere';
+  where.hidden = true;
+  root.appendChild(where);
   host.appendChild(root);
 
   // ── State ──────────────────────────────────────────────────────────────
@@ -589,6 +599,7 @@ export function createReviewMap({
           : S.dotMissing(dotName(k))
       )
       .join(' ');
+    if (document.activeElement !== svg) where.textContent = said.textContent;
   }
 
   function dotShape(which) {
@@ -809,6 +820,23 @@ export function createReviewMap({
     const dot = dots.get(which);
     say(S.dotSaid(dotName(which), dot.words));
   }
+  // The copy waits until the focus has moved on: changed at the blur itself,
+  // it is still the focused picture's description to NVDA, read once more.
+  let whereLater = null;
+  svg.addEventListener('blur', () => {
+    clearTimeout(whereLater);
+    whereLater = setTimeout(() => {
+      whereLater = null;
+      if (document.activeElement !== svg) where.textContent = said.textContent;
+    }, WHERE_AFTER_BLUR_MS);
+  });
+  svg.addEventListener('focus', () => {
+    if (whereLater === null) return;
+    clearTimeout(whereLater);
+    whereLater = null;
+    where.textContent = said.textContent;
+  });
+
   svg.addEventListener('keydown', (event) => {
     if (!view) return;
     const dir = ARROW_WALKS[event.key];
@@ -947,6 +975,7 @@ export function createReviewMap({
       resize?.disconnect();
       toggleWatch.disconnect();
       clearTimeout(labelTimer);
+      clearTimeout(whereLater);
       root.remove();
     },
   };

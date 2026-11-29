@@ -60,7 +60,10 @@ async function routeServices(page) {
     });
   });
   await page.route('https://tiles.openstreetmap.us/**', (route) => {
-    const key = (route.request().url().match(/(\d+\/\d+\/\d+)\.mvt/) || [])[1];
+    const key = (route
+      .request()
+      .url()
+      .match(/(\d+\/\d+\/\d+)\.mvt/) || [])[1];
     const body = TILES[key];
     return route.fulfill({
       status: body ? 200 : 204,
@@ -86,7 +89,9 @@ async function openRouteMap(page) {
 }
 
 async function pickStation(page) {
-  await page.locator('#tactileMapAddress').fill('University of Washington Station');
+  await page
+    .locator('#tactileMapAddress')
+    .fill('University of Washington Station');
   await page.locator('#tactileMapSearch').click();
   await page.locator('#tactileMapPlace1').check();
   await expect(page.locator('#mapReviewSaid')).toHaveText(
@@ -134,7 +139,7 @@ test.describe('the review map, 1280 x 720', () => {
     );
   });
 
-  test("puts the destination where a click lands, names it in words, and lets the first step go on", async ({
+  test('puts the destination where a click lands, names it in words, and lets the first step go on', async ({
     page,
   }) => {
     await routeServices(page);
@@ -201,23 +206,82 @@ test.describe('the review map, 1280 x 720', () => {
       .toBeGreaterThan(before.x + 30);
     const dragged = await dot.boundingBox();
 
+    // What the announcer writes, and every write to the picture's
+    // description, while the map has the keys.
+    await page.evaluate(() => {
+      window.__mapSaid = [];
+      window.__describedWrites = 0;
+      const box = document.getElementById('srAnnouncer');
+      new MutationObserver(() => {
+        const text = box.textContent.trim();
+        if (text) window.__mapSaid.push(text);
+      }).observe(box, { childList: true, characterData: true, subtree: true });
+      new MutationObserver((records) => {
+        if (document.activeElement?.classList.contains('map-review-picture')) {
+          window.__describedWrites += records.length;
+        }
+      }).observe(document.getElementById('mapReviewWhere'), {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    // The announcer joins what it is given in 350 ms into one message.
+    const saidCount = () => page.evaluate(() => window.__mapSaid.length);
+    const saidSince = (n) =>
+      expect.poll(() =>
+        page.evaluate((k) => window.__mapSaid.slice(k).join(' | '), n)
+      );
     const picture = page.locator('.map-review-picture');
     await picture.focus();
-    await page.keyboard.press('ArrowLeft');
+    let n = await saidCount();
+    // Home reaches the first dot (the drag left it highlighted, and an arrow
+    // with no dot that way says nothing, as in the drawing editor).
+    await page.keyboard.press('Home');
     await expect(dot).toHaveClass(/is-highlighted/);
+    await saidSince(n).toMatch(/Start: /);
+    n = await saidCount();
     await page.keyboard.press(' ');
     await expect(dot).toHaveClass(/is-carried/);
     for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
     await page.keyboard.press(' ');
     await expect(dot).not.toHaveClass(/is-carried/);
+    await saidSince(n).toMatch(/Start moved: /);
     const carried = await dot.boundingBox();
     expect(carried.x).toBeLessThan(dragged.x - 20);
 
+    n = await saidCount();
     await page.keyboard.press(' ');
     for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Escape');
     const back = await dot.boundingBox();
     expect(Math.abs(back.y - carried.y)).toBeLessThan(2);
+    await saidSince(n).toMatch(/Start put back\./);
+
+    // The 3D view behind the map took none of its arrows: no "Rotating left".
+    const said = await page.evaluate(() => window.__mapSaid);
+    expect(said.filter((t) => /Rotating|Panning|Zoom/.test(t))).toEqual([]);
+    // A change made on the map is said once, by its sentence: NVDA would
+    // read a focused picture's changed description a second time.
+    expect(await page.evaluate(() => window.__describedWrites)).toBe(0);
+    // Brought up to date once the focus has moved on, not at the blur.
+    await page.evaluate(() => {
+      window.__whereAtBlur = null;
+      document.querySelector('.map-review-picture').addEventListener(
+        'blur',
+        () => {
+          window.__whereAtBlur =
+            document.getElementById('mapReviewWhere').textContent;
+        },
+        { once: true }
+      );
+    });
+    const stale = await page.locator('#mapReviewWhere').textContent();
+    await page.locator('.map-review [data-action="fit"]').focus();
+    expect(await page.evaluate(() => window.__whereAtBlur)).toBe(stale);
+    await expect(page.locator('#mapReviewWhere')).toHaveText(
+      (await page.locator('#mapReviewSaid').textContent()) || ''
+    );
   });
 
   test('moves as every picture moves (S9): Shift and an arrow a tenth, the pan buttons, zoom and Fit', async ({

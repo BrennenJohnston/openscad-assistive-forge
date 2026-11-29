@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tactile map's address search says what it found under its own field, and
   each place found says what it is ("Station:", "Street:", "Service road:"), so
   two places of one name read differently.
+- After a tactile map search that finds nothing, the focus stays in its field
+  instead of falling to the page, and a screen reader hears the outcome once.
 
 ## [5.9.0] - 2026-11-28
 

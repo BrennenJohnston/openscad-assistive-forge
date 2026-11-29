@@ -430,10 +430,7 @@ export function createAddressSection({
   input.id = 'tactileMapAddress';
   input.className = 'braille-panel-number tactile-map-address-input';
   input.setAttribute('autocomplete', 'off');
-  input.setAttribute(
-    'aria-describedby',
-    'tactileMapAddressHelp tactileMapAddressNote'
-  );
+  input.setAttribute('aria-describedby', 'tactileMapAddressHelp');
   input.enterKeyHint = 'search';
   const button = el(
     'button',
@@ -447,8 +444,9 @@ export function createAddressSection({
   section.appendChild(row);
 
   // A search's own outcome, under its field where the person looks (the
-  // status box stands in a later step). Shown, not live: the announcer says
-  // the same sentence once.
+  // status box stands in a later step). Shown, not live and not in the
+  // field's description: the announcer says the sentence once, and the
+  // field's help stays short on every later visit.
   const note = el('p', 'braille-panel-help tactile-map-search-note');
   note.id = 'tactileMapAddressNote';
   note.hidden = true;
@@ -474,7 +472,7 @@ export function createAddressSection({
   toInput.id = 'tactileMapTo';
   toInput.className = 'braille-panel-number tactile-map-address-input';
   toInput.setAttribute('autocomplete', 'off');
-  toInput.setAttribute('aria-describedby', 'tactileMapToHelp tactileMapToNote');
+  toInput.setAttribute('aria-describedby', 'tactileMapToHelp');
   toInput.enterKeyHint = 'search';
   const toButton = el(
     'button',
@@ -1027,6 +1025,17 @@ export function createAddressSection({
     onNone: () => setDest(null),
   };
 
+  /**
+   * After a search that found nothing: a "Searching..." still waiting taken
+   * back, so it is not said after the outcome, and the field ready to type
+   * in again.
+   */
+  function backToField(which) {
+    unsay();
+    which.press.disabled = false;
+    if (document.activeElement === document.body) which.field.focus();
+  }
+
   /** A search's outcome under its own field; empty hides the line. */
   function tell(which, text) {
     which.note.textContent = text || '';
@@ -1045,6 +1054,9 @@ export function createAddressSection({
       return;
     }
     running = true;
+    // A focused button switched off drops the focus onto the page; the
+    // field is where a search that finds nothing is typed again.
+    if (document.activeElement === which.press) which.field.focus();
     which.press.disabled = true;
     tell(which, S.searching(q));
     say(S.searching(q));
@@ -1067,6 +1079,7 @@ export function createAddressSection({
         );
         const sentence = tool ? S.noneMap(q, tool) : S.none(q);
         tell(which, sentence);
+        backToField(which);
         say(sentence, true);
       } else {
         tell(which, '');
@@ -1096,6 +1109,7 @@ export function createAddressSection({
             ? S.empty
             : S.noAnswer;
       tell(which, failed);
+      backToField(which);
       say(failed, true);
     } finally {
       running = false;
