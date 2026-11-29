@@ -1,0 +1,318 @@
+/**
+ * The review map: a street map of a tactile map's area, standing in the 3D
+ * view's place while the place and route are chosen. Its dots are put there
+ * by a search and moved by a click, a drag or the keyboard; it moves as every
+ * picture in the app moves (S9); held sideways it folds the app header away
+ * and carries its own Customizer toggle (S6); it gives way to the drawing
+ * editor.
+ *
+ * The geocoder answers from a fixture and the map tiles from the repository's
+ * real tiles over the University of Washington (zoom 15; map data from
+ * OpenStreetMap contributors, ODbL).
+ *
+ * @license GPL-3.0-or-later
+ */
+import { readFileSync } from 'node:fs';
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { goToStep } from './helpers/map-steps.js';
+
+const TILES = Object.fromEntries(
+  [
+    [5250, 11438],
+    [5251, 11437],
+    [5251, 11438],
+    [5252, 11437],
+  ].map(([x, y]) => [
+    `15/${x}/${y}`,
+    readFileSync(`tests/fixtures/tactile-map/sourdough-15-${x}-${y}.mvt`),
+  ])
+);
+const STATION = {
+  place_id: 3,
+  osm_type: 'node',
+  osm_id: 8511481731,
+  lat: '47.6498518',
+  lon: '-122.3037660',
+  category: 'railway',
+  type: 'station',
+  importance: 0.4,
+  name: 'University of Washington',
+  display_name:
+    'University of Washington, 3720, Montlake Boulevard Northeast, Seattle, Washington, 98105, United States',
+};
+/** The middle of the clinic building on Northeast Columbia Road. */
+const CLINIC = { lat: 47.648576, lon: -122.308166 };
+
+async function routeServices(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+    localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    localStorage.setItem('openscad-forge-theme', 'dark');
+  });
+  await page.route('https://nominatim.openstreetmap.org/search*', (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') || '';
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify(/station/i.test(q) ? [STATION] : []),
+    });
+  });
+  await page.route('https://tiles.openstreetmap.us/**', (route) => {
+    const key = (route.request().url().match(/(\d+\/\d+\/\d+)\.mvt/) || [])[1];
+    const body = TILES[key];
+    return route.fulfill({
+      status: body ? 200 : 204,
+      headers: { 'access-control-allow-origin': '*' },
+      body: body || '',
+    });
+  });
+}
+
+async function openRouteMap(page) {
+  await page.goto('/?example=tactile-map&type=route');
+  await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30000 });
+  const notNow = page.locator('#saveProjectNotNow');
+  try {
+    await notNow.waitFor({ state: 'visible', timeout: 5000 });
+    await notNow.click();
+  } catch {
+    // The prompt did not appear.
+  }
+  await expect(page.locator('#mapReviewSurface')).toBeVisible({
+    timeout: 30000,
+  });
+}
+
+async function pickStation(page) {
+  await page.locator('#tactileMapAddress').fill('University of Washington Station');
+  await page.locator('#tactileMapSearch').click();
+  await page.locator('#tactileMapPlace1').check();
+  await expect(page.locator('#mapReviewSaid')).toHaveText(
+    /^Start: University of Washington\./
+  );
+}
+
+/** Where a place stands on the screen now, through the map's own reading. */
+function clientOf(page, place) {
+  return page.evaluate(
+    (p) =>
+      document
+        .getElementById('tactileMapPanel')
+        .__forgeMapPanel.review.clientOf(p),
+    place
+  );
+}
+
+const viewOf = (page) =>
+  page.evaluate(() =>
+    document.getElementById('tactileMapPanel').__forgeMapPanel.review.view()
+  );
+
+test.describe('the review map, 1280 x 720', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("stands in the 3D view's place from the first step, the pills faded, and asks for a place", async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await expect(page.locator('#mapReviewNote')).toHaveText(
+      'Search for a place, or for a street or a town near it, and the map of the area shows here.'
+    );
+    await expect(
+      page.locator('.preview-canvas-section.has-map-review')
+    ).toHaveCount(1);
+    await expect(page.locator('#mapReviewTitle')).toHaveText('Map of the area');
+    await pickStation(page);
+    await expect(page.locator('#mapReviewNote')).toBeHidden();
+    await expect(page.locator('.map-review-dot--start')).toHaveCount(1);
+    await expect(page.locator('.map-review-tiles path').first()).toBeAttached();
+    await expect(page.locator('.map-review-credit')).toContainText(
+      'Tiles by OSM US'
+    );
+  });
+
+  test("puts the destination where a click lands, names it in words, and lets the first step go on", async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    // Nominatim's policy: one search a second; the app refuses a faster one.
+    await page.waitForTimeout(1100);
+    await page.locator('#tactileMapTo').fill('IHDD');
+    await page.locator('#tactileMapToSearch').click();
+    await expect(page.locator('#tactileMapToNote')).toHaveText(
+      'No place found for IHDD. Search for a place near it, or press Place the destination and click the map where it is.'
+    );
+    await expect(page.locator('#tactileMapSteps-next')).toBeDisabled();
+    await page.locator('[data-action="zoom-out"]').click();
+    const place = page.locator('[data-action="tool-place-destination"]');
+    await place.click();
+    await expect(place).toHaveAttribute('aria-pressed', 'true');
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      'Start: University of Washington. Destination: in Center on Human Development and Disability Clinic.'
+    );
+    await expect(place).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#tactileMapSteps-next')).toBeEnabled();
+  });
+
+  test('lists the names on the map that match words the address search does not find', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    await expect(page.locator('.map-review-tiles path').first()).toBeAttached();
+    await page.waitForTimeout(1100);
+    await page.locator('#tactileMapTo').fill('Human Development Clinic');
+    await page.locator('#tactileMapToSearch').click();
+    await expect(page.locator('#tactileMapToNote')).toHaveText(
+      'The address search found no place for Human Development Clinic; these names on the map match it.'
+    );
+    await expect(page.locator('label[for="tactileMapToPlace1"]')).toHaveText(
+      'Building: Center on Human Development and Disability Clinic'
+    );
+    await page.locator('#tactileMapToPlace1').check();
+    await expect(page.locator('.map-review-dot--destination')).toHaveCount(1);
+    await expect(page.locator('#tactileMapSteps-next')).toBeEnabled();
+  });
+
+  test('moves a dot by a drag, and carries it by keys: Space, arrows, Space; Escape puts it back', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    const dot = page.locator('.map-review-dot--start');
+    const before = await dot.boundingBox();
+    const cx = before.x + before.width / 2;
+    const cy = before.y + before.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 40, cy + 30, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await dot.boundingBox()).x)
+      .toBeGreaterThan(before.x + 30);
+    const dragged = await dot.boundingBox();
+
+    const picture = page.locator('.map-review-picture');
+    await picture.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(dot).toHaveClass(/is-highlighted/);
+    await page.keyboard.press(' ');
+    await expect(dot).toHaveClass(/is-carried/);
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press(' ');
+    await expect(dot).not.toHaveClass(/is-carried/);
+    const carried = await dot.boundingBox();
+    expect(carried.x).toBeLessThan(dragged.x - 20);
+
+    await page.keyboard.press(' ');
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    const back = await dot.boundingBox();
+    expect(Math.abs(back.y - carried.y)).toBeLessThan(2);
+  });
+
+  test('moves as every picture moves (S9): Shift and an arrow a tenth, the pan buttons, zoom and Fit', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    const start = await viewOf(page);
+    await page.locator('.map-review-picture').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    const moved = await viewOf(page);
+    expect(moved.x - start.x).toBeCloseTo(start.w * 0.1, 0);
+    await page.getByRole('button', { name: 'Pan left' }).click();
+    expect((await viewOf(page)).x).toBeCloseTo(start.x, 0);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    expect((await viewOf(page)).w).toBeLessThan(start.w);
+    await page.getByRole('button', { name: 'Fit' }).click();
+    expect((await viewOf(page)).w).toBeCloseTo(start.w, 0);
+    for (const name of ['Pan left', 'Pan up', 'Pan down', 'Pan right']) {
+      await expect(page.getByRole('button', { name })).toBeVisible();
+    }
+    await expect(page.locator('.map-review-picture')).toHaveAttribute(
+      'role',
+      'application'
+    );
+  });
+
+  test("gives the 3D view's place to the drawing editor and takes it back on going back to the first step", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 180_000,
+    });
+    await pickStation(page);
+    await page.locator('[data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    await goToStep(page, 4);
+    await expect(page.locator('#mapReviewSurface')).toBeVisible();
+    await page.locator('#tactileMapMake').click();
+    await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
+      /^Route map ready: a \d+ m walk from University of Washington to Center on Human Development and Disability Clinic/,
+      { timeout: 60_000 }
+    );
+    await expect(page.locator('#mapReviewSurface')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await goToStep(page, 1);
+    await expect(page.locator('#mapReviewSurface')).toBeVisible();
+  });
+
+  test('passes an axe scan with the map shown', async ({ page }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    const results = await new AxeBuilder({ page })
+      .include('#mapReviewSurface')
+      .analyze();
+    expect(
+      results.violations,
+      results.violations.map((v) => `${v.id}: ${v.help}`).join('\n')
+    ).toEqual([]);
+  });
+});
+
+test.describe('the review map held sideways, 667 x 375', () => {
+  test.use({ viewport: { width: 667, height: 375 }, hasTouch: true });
+
+  test('folds the app header away while the Customizer is closed, its own Customizer toggle bringing both back (S6)', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    const own = page.locator('.map-review-customizer');
+    await expect(own).toBeVisible();
+    await expect(page.locator('.app-header')).toBeHidden();
+    await expect(own).toHaveAttribute('data-travel-open', 'right');
+    await expect(own).toHaveAttribute('aria-expanded', 'false');
+    const share = await page.evaluate(
+      () =>
+        document.querySelector('.map-review-picture').getBoundingClientRect()
+          .height / innerHeight
+    );
+    expect(share).toBeGreaterThanOrEqual(0.4);
+    await own.click();
+    await expect(page.locator('#mobileDrawerToggle')).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    await expect(page.locator('.app-header')).toBeVisible();
+    await expect(own).toBeHidden();
+  });
+});

@@ -16,8 +16,10 @@ import { readFileSync } from 'node:fs';
 import {
   TILES_NAME,
   TILE_URL,
+  createTileSource,
   pullTiles,
   tileRange,
+  tileUrl,
   joinCrossings,
 } from '../../src/js/tactile-map/osm-tiles.js';
 import { pullMapData } from '../../src/js/tactile-map/map-data.js';
@@ -250,9 +252,11 @@ describe('pullTiles', () => {
     expect(elements.some((e) => e.tags.name === 'Bill & Melinda Gates Center')).toBe(true);
   });
 
-  it('says refused when the service refuses, and no-answer when it is silent past its wait or the device is offline', async () => {
-    const refusing = vi.fn(async () => ({ ok: false, status: 429, arrayBuffer: async () => new ArrayBuffer(0) }));
+  it('says refused when the service refuses, rate when it asks to slow down, and no-answer when it is silent past its wait or the device is offline', async () => {
+    const refusing = vi.fn(async () => ({ ok: false, status: 403, arrayBuffer: async () => new ArrayBuffer(0) }));
     await expect(pullTiles({ box: BOX, fetch: refusing })).rejects.toMatchObject({ code: 'refused' });
+    const slowDown = vi.fn(async () => ({ ok: false, status: 429, arrayBuffer: async () => new ArrayBuffer(0) }));
+    await expect(pullTiles({ box: BOX, fetch: slowDown })).rejects.toMatchObject({ code: 'rate' });
 
     const blocked = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
@@ -297,6 +301,91 @@ describe('pullTiles', () => {
     expect(plan.features.some((f) => f.class === 'walkway' && f.on)).toBe(true);
     expect(plan.features.some((f) => f.class === 'entrance' && f.on)).toBe(true);
     expect(counts.on).toBeGreaterThan(0);
+  });
+});
+
+describe('a tile source keeps each tile it fetched', () => {
+  const TILE_A = { z: 15, x: 5251, y: 11437 };
+  const TILE_B = { z: 15, x: 5252, y: 11437 };
+  const TILE_C = { z: 15, x: 5251, y: 11438 };
+  const bytesFor = (url) => new TextEncoder().encode(url);
+  const answering = () =>
+    vi.fn(async (url) => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => bytesFor(url).buffer,
+    }));
+  const asked = (fetch, tile) =>
+    fetch.mock.calls.filter(([url]) => url === tileUrl(tile)).length;
+  const text = (bytes) => new TextDecoder().decode(bytes);
+
+  it('fetches a tile once for every asker, the second waiting on the first', async () => {
+    const fetch = answering();
+    const source = createTileSource({ fetch });
+    const [a, b] = await Promise.all([source.get(TILE_A), source.get(TILE_A)]);
+    expect(text(a)).toBe(tileUrl(TILE_A));
+    expect(b).toBe(a);
+    await source.get(TILE_A);
+    expect(asked(fetch, TILE_A)).toBe(1);
+  });
+
+  it('forgets a failed fetch, so the next ask tries again', async () => {
+    const ok = answering();
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementation(ok);
+    const source = createTileSource({ fetch });
+    await expect(source.get(TILE_A)).rejects.toThrow('Failed to fetch');
+    expect(text(await source.get(TILE_A))).toBe(tileUrl(TILE_A));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most its number of tiles, letting go of the one asked for least recently', async () => {
+    const fetch = answering();
+    const source = createTileSource({ fetch, max: 2 });
+    await source.get(TILE_A);
+    await source.get(TILE_B);
+    await source.get(TILE_A);
+    await source.get(TILE_C);
+    expect(source.size()).toBe(2);
+    await source.get(TILE_A);
+    expect(asked(fetch, TILE_A)).toBe(1);
+    await source.get(TILE_B);
+    expect(asked(fetch, TILE_B)).toBe(2);
+  });
+
+  it('lets one asker give up without stopping the tile another waits on', async () => {
+    let release;
+    const fetch = vi.fn(
+      (url) =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              arrayBuffer: async () => bytesFor(url).buffer,
+            });
+        })
+    );
+    const source = createTileSource({ fetch });
+    const giveUp = new AbortController();
+    const first = source.get(TILE_A, { signal: giveUp.signal });
+    const second = source.get(TILE_A);
+    giveUp.abort();
+    await expect(first).rejects.toThrow();
+    release();
+    expect(text(await second)).toBe(tileUrl(TILE_A));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
+  });
+
+  it('serves two pulls over the same ground from one fetch a tile', async () => {
+    const fetch = tileFetch();
+    const source = createTileSource({ fetch });
+    await pullTiles({ box: BOX, source });
+    await pullTiles({ box: BOX, source });
+    expect(fetch).toHaveBeenCalledTimes(tileRange({ box: BOX }).length);
   });
 });
 

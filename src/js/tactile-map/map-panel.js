@@ -402,6 +402,11 @@ class MapPanel {
     this.stepShown = null;
     this.destroyed = false;
     this.parts = {};
+    // The review map (review-map.js) once made, the one being made, and the
+    // places its dots were last set from.
+    this.review = null;
+    this.reviewMaking = null;
+    this.lastDots = {};
     this.plan = options.plan || sampleStationPlan();
     this.setFile = options.setFile || setFileThroughControl;
     this.bedKey = options.bedKey || BED_PRESETS[0].key;
@@ -524,14 +529,16 @@ class MapPanel {
     this.el = this.build();
     // The address section stands first: a map begins with where it is.
     this.address = createAddressSection({
-      searchPlaces: (query) => this.geocode(query),
+      searchPlaces: (query, options) => this.geocode(query, options),
       pullArea: (where) => this.pull(where),
       readOsmFile: (file) => this.readOsmFile(file),
       say: (text, failed, options) => this.sayAddress(text, failed, options),
       unsay: () => withdrawAnnouncement(SOURCE),
       onPlace: (place) => {
         this.place = place;
-        return this.wait();
+        // The empty plate is behind the review map, out of sight: a pick
+        // says so only when the plate is what shows.
+        return this.wait() && !this.reviewWanted();
       },
       onData: (osm) => {
         this.osm = osm;
@@ -549,10 +556,17 @@ class MapPanel {
         this.makeDraft().catch((err) => {
           this.sayAddress(err?.message || String(err), true);
         }),
-      onChange: () => this.steps?.refresh(),
+      onChange: () => {
+        this.syncDots();
+        this.steps?.refresh();
+      },
       plateSize: () => this.draftSize(),
       planJourneys: (ask) => this.journeys(ask),
       walkJoins: (args) => this.walkJoins(args),
+      findOnMap: (query) =>
+        this.reviewWanted() && this.review ? this.review.findNames(query) : [],
+      mapTool: (dot) =>
+        this.reviewWanted() && this.review ? this.review.toolName(dot) : null,
       onSteep: (on, gradePct) => {
         this.markSteep(on, gradePct).catch((err) => {
           this.sayAddress(err?.message || String(err), true);
@@ -584,6 +598,25 @@ class MapPanel {
       attributeFilter: ['data-ui-variant'],
     });
     this.syncAltView();
+    // The review map gives the 3D view's place to the drawing editor while
+    // it is open, and takes it back after.
+    this.onEditorShown = () => this.syncReview();
+    window.addEventListener('drawing-editor:open', this.onEditorShown);
+    window.addEventListener('drawing-editor:close', this.onEditorShown);
+    // The 3D view rebuilds its container as it starts, surfaces and all: the
+    // review map follows its surface to the new element.
+    this.surfaceObserver = null;
+    const container = document.getElementById('previewContainer');
+    if (container) {
+      this.surfaceObserver = new MutationObserver(() => {
+        const surface = document.getElementById('mapReviewSurface');
+        if (this.review && surface && !surface.contains(this.review.el)) {
+          this.syncReview();
+        }
+      });
+      this.surfaceObserver.observe(container, { childList: true });
+    }
+    this.syncReview();
     // The panel on its element, as the editor is on its surface, so a page
     // test can read the plan without a global.
     this.el.__forgeMapPanel = this;
@@ -2021,6 +2054,7 @@ class MapPanel {
       this.steps = null;
       this.stepShown = null;
       this.syncGenerateHold();
+      this.syncReview();
       this.fileSlot = null;
       box.replaceChildren(this.buildChooser());
       this.syncFileControl();
@@ -2038,6 +2072,7 @@ class MapPanel {
       onShow: (i) => {
         this.stepShown = i;
         this.syncGenerateHold();
+        this.syncReview();
       },
       onBackFromFirst: () => this.chooseAgain(),
     });
@@ -2228,12 +2263,14 @@ class MapPanel {
   }
 
   /** The geocoder: a stub when a test handed one in, else the lazy chunk. */
-  async geocode(query) {
+  async geocode(query, options) {
     if (!this.searchPlaces) {
       const { searchPlaces } = await import('./geocode.js');
       this.searchPlaces = searchPlaces;
     }
-    return this.searchPlaces(query);
+    return options
+      ? this.searchPlaces(query, options)
+      : this.searchPlaces(query);
   }
 
   /**
@@ -2252,6 +2289,111 @@ class MapPanel {
   async walkJoins({ elements, from, to }) {
     const { walkBetween } = await import('./walk-graph.js');
     return walkBetween({ elements, from, to }) !== null;
+  }
+
+  /** The dots the review map carries: a route's two ends, or one address. */
+  reviewDots() {
+    return this.mapType === 'route' ? ['start', 'destination'] : ['address'];
+  }
+
+  /**
+   * Whether the review map stands in the 3D view's place: for a place or
+   * route map, on the steps before Make the map, and on that step until a
+   * draft is made; never over the open drawing editor, never in the Alt View.
+   */
+  reviewWanted() {
+    if (this.destroyed || this.altOff || this.stepShown === null) return false;
+    if (!document.getElementById('mapReviewSurface')) return false;
+    if (this.mapType !== 'place' && this.mapType !== 'route') return false;
+    const make = mapType(this.mapType).steps.indexOf('Make the map');
+    if (this.stepShown > make) return false;
+    if (this.stepShown === make && !this.plan?.meta?.waiting) return false;
+    const editor = document.getElementById('drawingEditorSurface');
+    return !(editor && !editor.hidden);
+  }
+
+  /** Show or hide the review map as the step, the editor or the view says. */
+  async syncReview() {
+    const surface = document.getElementById('mapReviewSurface');
+    if (!surface) return;
+    if (!this.reviewWanted()) {
+      this.review?.hide();
+      surface.hidden = true;
+      surface.classList.add('hidden');
+      return;
+    }
+    const review = await this.ensureReview(surface);
+    if (!review || !this.reviewWanted()) return;
+    review.show();
+    this.syncDots();
+  }
+
+  /**
+   * The review map on its surface, made once (the module loads on first
+   * use), and again when the surface was rebuilt or the map type changed
+   * the dots it carries. The surface is looked up again once the module has
+   * loaded: the 3D view rebuilds its container as it starts, and a map built
+   * on the surface found before the wait would stand on a detached element.
+   */
+  ensureReview(surface) {
+    const current = this.review;
+    if (
+      current &&
+      this.reviewKind === this.reviewDots().join() &&
+      surface.contains(current.el)
+    ) {
+      return Promise.resolve(current);
+    }
+    if (this.reviewMaking) return this.reviewMaking;
+    this.reviewMaking = import('./review-map.js')
+      .then(({ createReviewMap }) => {
+        const host = document.getElementById('mapReviewSurface');
+        if (this.destroyed || !host) return null;
+        const kind = this.reviewDots().join();
+        this.review?.destroy();
+        this.review = createReviewMap({
+          host,
+          dots: this.reviewDots(),
+          onDot: (which, place) => this.address?.placeFromMap(which, place),
+          say: (text, failed) =>
+            (failed ? announceError : announce)(text, { source: SOURCE }),
+        });
+        this.reviewKind = kind;
+        this.lastDots = {};
+        return this.review;
+      })
+      .finally(() => {
+        this.reviewMaking = null;
+      });
+    return this.reviewMaking;
+  }
+
+  /**
+   * The places picked as the review map's dots, named as the search named
+   * them; a new pick from a search fits the map to the dots, a dot the
+   * person moved on the map leaves the view where it is.
+   */
+  syncDots() {
+    const review = this.review;
+    if (!review || !this.address) return;
+    const places =
+      this.mapType === 'route'
+        ? {
+            start: this.address.getPlace(),
+            destination: this.address.getDest(),
+          }
+        : { address: this.address.getPlace() };
+    let picked = false;
+    for (const [which, place] of Object.entries(places)) {
+      if (this.lastDots[which] === place) continue;
+      this.lastDots[which] = place;
+      const words = place?.fromMap
+        ? place.words
+        : (place?.name || '').split(',')[0].trim();
+      review.setDot(which, place, place ? words : null);
+      if (place && !place.fromMap) picked = true;
+    }
+    if (picked && review.isShown()) review.fit();
   }
 
   /**
@@ -3889,6 +4031,7 @@ class MapPanel {
     for (const el of this.sections()) el.hidden = off;
     this.syncFileControl();
     this.syncGenerateHold();
+    this.syncReview();
     if (off) announce(ALT_VIEW_SENTENCE, { source: SOURCE });
   }
 
@@ -3932,6 +4075,17 @@ class MapPanel {
     this.altObserver = null;
     this.customizerObserver?.disconnect();
     this.customizerObserver = null;
+    window.removeEventListener('drawing-editor:open', this.onEditorShown);
+    window.removeEventListener('drawing-editor:close', this.onEditorShown);
+    this.surfaceObserver?.disconnect();
+    this.surfaceObserver = null;
+    this.review?.destroy();
+    this.review = null;
+    const surface = document.getElementById('mapReviewSurface');
+    if (surface) {
+      surface.hidden = true;
+      surface.classList.add('hidden');
+    }
     this.mapType = null;
     this.syncFileControl();
     window.removeEventListener('forge:full-render-done', this.onFullRender);

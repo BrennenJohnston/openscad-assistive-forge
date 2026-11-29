@@ -19395,13 +19395,16 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   color: var(--color-text-secondary);
 }
 
-/* While the editor owns the area, the preview's floating pills fade: they
-   are about the model behind the editor, and at 412 px wide one of them sat
+/* While the editor (or the review map) owns the area, the preview's floating
+   pills fade: they are about the model behind it, and at 412 px wide one of them sat
    on the editor's title. Opacity, not display, so the status bar's words
    stay in reach of a screen reader. Reverse: delete this block. */
 .preview-canvas-section.has-drawing-editor .preview-state-indicator,
 .preview-canvas-section.has-drawing-editor .preview-rendering-overlay,
-.preview-canvas-section.has-drawing-editor .preview-status-bar {
+.preview-canvas-section.has-drawing-editor .preview-status-bar,
+.preview-canvas-section.has-map-review .preview-state-indicator,
+.preview-canvas-section.has-map-review .preview-rendering-overlay,
+.preview-canvas-section.has-map-review .preview-status-bar {
   opacity: 0;
   pointer-events: none;
   /* The ready badge pulses its opacity while a render runs, and an
@@ -19650,5 +19653,334 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     color: HighlightText;
     border-color: Highlight;
     forced-color-adjust: none;
+  }
+}
+
+/* ── The review map ──────────────────────────────────────────────────────────
+   A tactile map's area before it is made (tactile-map/review-map.js). It
+   stands where the drawing editor stands, in the 3D view's place, and wears
+   the editor's toolbar rows and buttons, so the two look and move alike.
+   Strokes keep their width on screen at every zoom; the names and the dots
+   are drawn in screen pixels by the script. */
+.map-review-surface {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: var(--map-review-ground);
+  overflow: hidden;
+  z-index: 1;
+  container-type: inline-size;
+}
+
+.map-review-surface.hidden,
+.map-review-surface[hidden] {
+  display: none;
+}
+
+.map-review {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  padding-bottom: calc(var(--space-sm) + var(--drawing-editor-foot, 0px));
+}
+
+.map-review-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  overflow: hidden;
+  background: var(--map-review-ground);
+}
+
+.map-review-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  font-family: var(--font-family-base);
+}
+
+.map-review[data-tool='hand'] .map-review-picture {
+  cursor: move;
+}
+
+.map-review[data-tool^='place-'] .map-review-picture {
+  cursor: crosshair;
+}
+
+.map-review-picture:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+.map-review-green {
+  fill: var(--map-review-green);
+}
+
+.map-review-water {
+  fill: var(--map-review-water);
+}
+
+.map-review-plaza {
+  fill: var(--map-review-plaza);
+}
+
+.map-review-building {
+  fill: var(--map-review-building);
+  stroke: var(--map-review-building-edge);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-review-tiles
+  path:is(
+    .map-review-waterway,
+    .map-review-rail,
+    .map-review-road-major,
+    .map-review-road,
+    .map-review-road-minor,
+    .map-review-pedestrian,
+    .map-review-path,
+    .map-review-steps,
+    .map-review-crossing
+  ) {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-review-waterway {
+  stroke: var(--map-review-waterway);
+  stroke-width: 2px;
+}
+
+.map-review-rail {
+  stroke: var(--map-review-rail);
+  stroke-width: 1.5px;
+}
+
+.map-review-road-major {
+  stroke: var(--map-review-road-major);
+  stroke-width: 7px;
+}
+
+.map-review-road {
+  stroke: var(--map-review-road);
+  stroke-width: 5px;
+}
+
+.map-review-road-minor {
+  stroke: var(--map-review-road-minor);
+  stroke-width: 3px;
+}
+
+.map-review-pedestrian {
+  stroke: var(--map-review-plaza);
+  stroke-width: 4px;
+}
+
+.map-review-path {
+  stroke: var(--map-review-path);
+  stroke-width: 1.5px;
+}
+
+.map-review-steps {
+  stroke: var(--map-review-steps);
+  stroke-width: 3px;
+}
+
+.map-review-crossing {
+  stroke: var(--map-review-crossing);
+  stroke-width: 2px;
+}
+
+.map-review-tunnel {
+  opacity: 0.35;
+}
+
+.map-review-labels {
+  font-size: var(--font-size-sm);
+}
+
+.map-review-label {
+  fill: var(--map-review-label);
+  stroke: var(--map-review-ground);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.map-review-label--road-major,
+.map-review-label--station {
+  font-weight: var(--font-weight-semibold);
+}
+
+.map-review-dot {
+  cursor: move;
+}
+
+.map-review-dot-ring {
+  fill: var(--map-review-ground);
+  stroke: var(--map-review-start);
+  stroke-width: 3px;
+}
+
+.map-review-dot--start .map-review-dot-core {
+  fill: var(--map-review-start);
+}
+
+.map-review-dot-pin {
+  fill: var(--map-review-destination);
+  stroke: var(--map-review-ground);
+  stroke-width: 1.5px;
+}
+
+.map-review-dot--destination .map-review-dot-core,
+.map-review-dot--address .map-review-dot-core {
+  fill: var(--map-review-ground);
+}
+
+.map-review-dot-hit {
+  fill: transparent;
+}
+
+.map-review-dot.is-highlighted .map-review-dot-hit {
+  stroke: var(--color-focus);
+  stroke-width: 3px;
+}
+
+.map-review-dot.is-carried .map-review-dot-hit {
+  stroke: var(--color-focus);
+  stroke-width: 3px;
+  stroke-dasharray: 4 3;
+}
+
+.map-review-note {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-sm);
+  right: var(--space-sm);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  pointer-events: none;
+}
+
+.map-review-note[hidden] {
+  display: none;
+}
+
+.map-review-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: var(--space-2xs) var(--space-xs);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-elevated);
+  border-top-left-radius: var(--border-radius-sm);
+}
+
+.map-review-said {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+/* The map's own Customizer toggle stands only held sideways (below). */
+.map-review-customizer {
+  display: none;
+}
+
+/* A short screen held sideways (a phone in landscape): the map keeps its
+   picture. The title and the line under the map leave the screen but stay
+   for a screen reader, and the two rows of buttons become one row that
+   scrolls sideways, every button whole and in reach (S8). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .map-review {
+    gap: var(--space-2xs);
+    padding: var(--space-2xs);
+    padding-bottom: calc(var(--space-2xs) + var(--drawing-editor-foot, 0px));
+  }
+
+  .map-review-toolbar {
+    flex-direction: row;
+    flex-shrink: 0;
+    overflow-x: auto;
+    padding-bottom: var(--space-2xs);
+  }
+
+  .map-review-toolbar .drawing-editor-toolbar-row,
+  .map-review-toolbar .drawing-editor-tools,
+  .map-review-toolbar .drawing-editor-zoom {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .map-review-toolbar .btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .map-review-title,
+  .map-review-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}
+
+/* Held sideways, the app header steps aside while the map has the screen and
+   the Customizer is closed, as it does for the drawing editor, and the map
+   shows its own Customizer toggle, which brings the Customizer and the header
+   back. Each width asks its own toggle: the phone's under 768 px, the
+   column's from 768 (the other stays in the page, hidden, with a state of its
+   own). */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 767px) {
+  body:has(#mapReviewSurface:not([hidden])):not(
+      :has(#mobileDrawerToggle[aria-expanded='true'])
+    )
+    .app-header {
+    display: none;
+  }
+
+  body:not(:has(#mobileDrawerToggle[aria-expanded='true']))
+    .map-review-customizer {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) {
+  body:has(#mapReviewSurface:not([hidden])):not(
+      :has(#collapseParamPanelBtn[aria-expanded='true'])
+    )
+    .app-header {
+    display: none;
+  }
+
+  body:not(:has(#collapseParamPanelBtn[aria-expanded='true']))
+    .map-review-customizer {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
   }
 }

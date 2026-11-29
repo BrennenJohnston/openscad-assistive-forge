@@ -634,6 +634,16 @@ export class PreviewManager {
       surface.hidden = true;
       this.container.appendChild(surface);
     }
+    // The tactile map's review map, the same way.
+    if (!document.getElementById('mapReviewSurface')) {
+      const surface = document.createElement('div');
+      surface.id = 'mapReviewSurface';
+      surface.className = 'map-review-surface hidden';
+      surface.setAttribute('role', 'region');
+      surface.setAttribute('aria-labelledby', 'mapReviewTitle');
+      surface.hidden = true;
+      this.container.appendChild(surface);
+    }
 
     // Detect initial theme
     this.currentTheme = this.detectTheme();

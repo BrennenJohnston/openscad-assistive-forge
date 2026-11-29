@@ -60,6 +60,12 @@ export const ADDRESS_STRINGS = Object.freeze({
   searching: (q) => `Searching for ${q}...`,
   /** A11Y: nothing found. */
   none: (q) => `No place found for ${q}. Try adding the city or a postal code.`,
+  /** A11Y: nothing found, with the review map showing: its place tool named. */
+  noneMap: (q, tool) =>
+    `No place found for ${q}. Search for a place near it, or press ${tool} and click the map where it is.`,
+  /** A11Y: the address search found nothing, but names on the map match. */
+  foundOnMap: (q) =>
+    `The address search found no place for ${q}; these names on the map match it.`,
   /** A11Y: the results group's name. */
   found: 'Places found',
   /** A11Y: a found place's name when it lacks the house number typed. */
@@ -377,6 +383,10 @@ function el(tag, className, text) {
  * @param {() => Promise<void>} [args.onDraft] - draft from the data kept and open the editor
  * @param {(on: boolean, gradePct: number) => void} [args.onSteep] - the switch moved
  * @param {() => void} [args.onChange] - a place, a destination or the data changed (the steps recheck their needs)
+ * @param {(query: string) => object[]} [args.findOnMap] - named things on
+ *   the review map that match words typed, as places
+ * @param {(dot: string) => string|null} [args.mapTool] - the review map's
+ *   tool that places a dot ('start', 'destination', 'address'), or null
  * @param {(args: {elements: object[], from: object, to: object}) => Promise<boolean>} [args.walkJoins] -
  *   whether a walk joins the two places in the data; without it a route's
  *   data is pulled once
@@ -398,6 +408,8 @@ export function createAddressSection({
   plateSize = () => ({ w: 480, h: 360 }),
   planJourneys = null,
   walkJoins = null,
+  findOnMap = null,
+  mapTool = null,
 }) {
   const S = ADDRESS_STRINGS;
   // A holder for the parts until the panel's steps take them.
@@ -1037,12 +1049,25 @@ export function createAddressSection({
     tell(which, S.searching(q));
     say(S.searching(q));
     try {
-      const places = await searchPlaces(q);
-      if (!places || places.length === 0) {
+      // The destination's search prefers places near the start.
+      const places =
+        which === TO && place
+          ? await searchPlaces(q, { near: { lat: place.lat, lon: place.lon } })
+          : await searchPlaces(q);
+      const onMap = !places || places.length === 0 ? findOnMap?.(q) || [] : [];
+      if (onMap.length) {
+        showList(which.list, onMap, which);
+        tell(which, S.foundOnMap(q));
+        say(S.foundOnMap(q));
+      } else if (!places || places.length === 0) {
         clearList(which.list);
         which.onNone();
-        tell(which, S.none(q));
-        say(S.none(q), true);
+        const tool = mapTool?.(
+          which === TO ? 'destination' : mode === 'route' ? 'start' : 'address'
+        );
+        const sentence = tool ? S.noneMap(q, tool) : S.none(q);
+        tell(which, sentence);
+        say(sentence, true);
       } else {
         tell(which, '');
         showList(which.list, places, which);
@@ -1425,8 +1450,9 @@ export function createAddressSection({
       source: 'overpass',
       place: at,
       // The typed words: the destination is named by them, so the map
-      // says the address the person asked for.
-      query: input.value.trim(),
+      // says the address the person asked for; a place put on the review
+      // map is named by what stands there instead.
+      query: at.fromMap ? at.name : input.value.trim(),
       to,
       travel: ends
         ? {
@@ -1632,6 +1658,30 @@ export function createAddressSection({
     },
     getPlace: () => place,
     getDest: () => (mode === 'route' ? dest : null),
+    /**
+     * A dot the person put on the review map: the place it stands for from
+     * now on, named in the map's words; the search's list no longer says
+     * which place is meant, so none of its places stays chosen.
+     *
+     * @param {'start'|'destination'|'address'} which
+     * @param {{lat: number, lon: number, name: string, words: string}} at
+     */
+    placeFromMap(which, at) {
+      const placed = {
+        name: at.name,
+        lat: at.lat,
+        lon: at.lon,
+        kind: 'map',
+        words: at.words,
+        fromMap: true,
+      };
+      const list = which === 'destination' ? toResults : results;
+      for (const radio of list.querySelectorAll('input[type="radio"]')) {
+        radio.checked = false;
+      }
+      if (which === 'destination') setDest(placed);
+      else setPlace(placed);
+    },
     getData: () => osm,
     avoidSteps: () => stepsRadios[1].checked,
     getTravel,

@@ -25,6 +25,8 @@ export const MIN_INTERVAL_MS = 1000;
 /** How long a search may take before it counts as no answer. */
 export const TIMEOUT_MS = 15000;
 export const RESULT_LIMIT = 5;
+/** Half the side of the box a search near a place prefers, in degrees (about 2 km). */
+export const NEAR_DEG = 0.02;
 
 function fail(code, message) {
   const error = new Error(message);
@@ -124,7 +126,7 @@ export function kindWords({ category = '', type = '' } = {}) {
  * one-a-second gate.
  *
  * @param {{ fetch?: Function, now?: () => number }} [deps]
- * @returns {{ searchPlaces: (query: string, options?: { signal?: AbortSignal }) => Promise<Array<{ name: string, lat: number, lon: number, kind: string, what: string, missingNumber?: string }>> }}
+ * @returns {{ searchPlaces: (query: string, options?: { signal?: AbortSignal, near?: {lat: number, lon: number}|null }) => Promise<Array<{ name: string, lat: number, lon: number, kind: string, what: string, missingNumber?: string }>> }}
  */
 export function createGeocoder({
   fetch: fetchImpl = globalThis.fetch,
@@ -132,7 +134,7 @@ export function createGeocoder({
 } = {}) {
   let lastAt = -Infinity;
 
-  async function searchPlaces(query, { signal } = {}) {
+  async function searchPlaces(query, { signal, near = null } = {}) {
     const q = String(query ?? '').trim();
     if (!q) throw fail('empty', 'Nothing to search for.');
     const at = now();
@@ -141,9 +143,22 @@ export function createGeocoder({
     }
     lastAt = at;
 
+    // Near a place already found, the places around it come first: a view
+    // box Nominatim prefers, not one it keeps to (no "bounded").
+    const prefer =
+      near && Number.isFinite(near.lat) && Number.isFinite(near.lon)
+        ? `&viewbox=${[
+            near.lon - NEAR_DEG,
+            near.lat + NEAR_DEG,
+            near.lon + NEAR_DEG,
+            near.lat - NEAR_DEG,
+          ]
+            .map((v) => v.toFixed(5))
+            .join(',')}`
+        : '';
     const url =
       `${NOMINATIM_SEARCH_URL}?format=jsonv2&limit=${RESULT_LIMIT}` +
-      `&q=${encodeURIComponent(q)}`;
+      `&q=${encodeURIComponent(q)}${prefer}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const onOuterAbort = () => controller.abort();
