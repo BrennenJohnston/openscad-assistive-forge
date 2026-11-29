@@ -180,6 +180,31 @@ test.describe('the Tactile Map Designer with the live services', () => {
     );
   });
 
+  test('a route map on foot from the University of Washington station to Northeast Columbia Road, whose joining ways run outside the box around the two places', async ({
+    page,
+  }) => {
+    await openTile(page, 'route');
+    await pick(
+      page,
+      FROM,
+      'University of Washington Station, Seattle WA',
+      /^Station: University of Washington/
+    );
+    await page.waitForTimeout(SEARCH_GAP_MS);
+    // The street itself, as the first place found named it on 2026-11-29.
+    await pick(
+      page,
+      TO,
+      '1701 NE Columbia Rd, Seattle, WA 98195',
+      /^Street: Northeast Columbia Road/
+    );
+    await makeTheMap(page);
+    await editorOpens(page);
+    await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
+      /^Route map ready: a \d+ m walk from University of Washington to Northeast Columbia Road/
+    );
+  });
+
   test('a route by bus and train: the Husky Union Building to the Central Library, journeys from Transitous, the walk to the first stop in the editor', async ({
     page,
   }) => {
