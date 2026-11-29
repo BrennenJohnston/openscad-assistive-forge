@@ -266,7 +266,7 @@ test('a route by bus and train: the journeys found on a press, the walk to the 7
     .check();
   await goToStep(page, 2);
   await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-    'Step 2 of 5: How you travel'
+    'Step 2 of 5: Choose the route'
   );
   // By keyboard: the mode is a radio group.
   await page.locator('#tactileMapTravel-walk').focus();

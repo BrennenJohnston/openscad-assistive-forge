@@ -49,6 +49,8 @@ import {
   chooseLabels,
   nameAt,
   namesMatching,
+  shortStreetName,
+  textWidthPx,
   tileDrawing,
 } from './review-draw.js';
 
@@ -59,6 +61,13 @@ export const REVIEW_STRINGS = Object.freeze({
   title: 'Map of the area',
   /** A11Y: the picture's keyboard help, read with its name (25 words at most). */
   help: 'Arrow keys move between the dots; Space picks one up, arrows carry it, Space puts it down. Shift and arrows move the map.',
+  /** A11Y: the picture's help once it shows routes (25 words or fewer). */
+  helpRoutes:
+    'Arrows move between dots and routes; Enter chooses a route; Space picks up a dot, arrows carry it, Space puts it down; Shift pans.',
+  /** A11Y: said when the arrow keys reach a route. */
+  routeSaid: (words, chosen) => `Route ${words}${chosen ? ', chosen' : ''}.`,
+  /** A route's label on the picture: its street in the short form, its length. */
+  routeLabel: (street, m) => `${street ?? 'Another way'}, ${m} m`,
   /** A11Y: the tool group's name. */
   toolsLabel: 'Map tools',
   select: 'Select',
@@ -137,6 +146,8 @@ export const DOT_VIEW_M = 900;
 export const CARRY_SHARE = 0.02;
 /** The names' size on screen, in pixels. */
 export const LABEL_PX = 13;
+/** The narrowest view fitted to routes, in meters: a short walk still has room. */
+const ROUTE_VIEW_M = 250;
 /** How long the picture's description copy waits after the focus leaves. */
 const WHERE_AFTER_BLUR_MS = 250;
 /** The most tiles the picture holds; the ones farthest from the view go first. */
@@ -172,6 +183,7 @@ export function createReviewMap({
   host,
   dots: dotKeys = ['start', 'destination'],
   onDot = () => {},
+  onRoute = () => {},
   say = () => {},
   source = sharedTileSource(),
 }) {
@@ -358,6 +370,11 @@ export function createReviewMap({
   let failure = null;
   let labelTimer = null;
   let shown = false;
+  // The walks the host offers: their points, what is said of each and the
+  // label drawn on it; the chosen one, and whether the others show too.
+  let routes = [];
+  let routeChosen = -1;
+  let routesAll = true;
 
   const box = () => svg.getBoundingClientRect();
   const scaleNow = () => {
@@ -397,6 +414,7 @@ export function createReviewMap({
         dot.point = worldOf(dot.world);
         delete dot.world;
       }
+      drawRoutes();
     }
   }
 
@@ -653,7 +671,205 @@ export function createReviewMap({
     return g;
   }
 
+  // ── Routes ─────────────────────────────────────────────────────────────
+  const routeKey = (i) => `route-${i}`;
+  const routeIndex = (key) =>
+    typeof key === 'string' && key.startsWith('route-')
+      ? Number(key.slice(6))
+      : -1;
+  const routeShows = (i) => routesAll || i === routeChosen;
+
+  /** A line's length and the point a share of the way along it. */
+  function along(line, share) {
+    let total = 0;
+    for (let k = 1; k < line.length; k += 1) {
+      total += Math.hypot(
+        line[k][0] - line[k - 1][0],
+        line[k][1] - line[k - 1][1]
+      );
+    }
+    let left = total * share;
+    for (let k = 1; k < line.length; k += 1) {
+      const step = Math.hypot(
+        line[k][0] - line[k - 1][0],
+        line[k][1] - line[k - 1][1]
+      );
+      if (left <= step && step > 0) {
+        const t = left / step;
+        return [
+          line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t,
+          line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t,
+        ];
+      }
+      left -= step;
+    }
+    return line[line.length - 1];
+  }
+
+  /**
+   * Where a route's label may stand, best first: along the longest stretch
+   * that is its own, no other route's, so each label marks the way it goes;
+   * then along the whole route.
+   */
+  function labelSpots(i) {
+    const own = routes[i].world;
+    const others = new Set();
+    routes.forEach((r, j) => {
+      if (j === i) return;
+      for (const p of r.world)
+        others.add(`${Math.round(p[0])},${Math.round(p[1])}`);
+    });
+    let best = null;
+    let run = [];
+    const close = () => {
+      if (run.length > 1) {
+        const len = run
+          .slice(1)
+          .reduce(
+            (m, p, k) => m + Math.hypot(p[0] - run[k][0], p[1] - run[k][1]),
+            0
+          );
+        if (!best || len > best.len) best = { len, run };
+      }
+      run = [];
+    };
+    for (const p of own) {
+      if (others.has(`${Math.round(p[0])},${Math.round(p[1])}`)) close();
+      else run.push(p);
+    }
+    close();
+    const shares = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
+    return [
+      ...(best ? shares.map((t) => along(best.run, t)) : []),
+      ...shares.map((t) => along(own, t)),
+    ];
+  }
+
+  /** The routes' lines and labels, the chosen one drawn last, on top. */
+  function drawRoutes() {
+    routeLayer.replaceChildren();
+    for (const r of routes) r.node = null;
+    if (!origin || routes.length === 0) return;
+    for (const r of routes) r.world = r.points.map(worldOf);
+    const order = routes
+      .map((_, i) => i)
+      .filter((i) => routeShows(i))
+      .sort((a, b) => (a === routeChosen) - (b === routeChosen));
+    for (const i of order) {
+      const r = routes[i];
+      const chosen = i === routeChosen;
+      routeLayer.appendChild(
+        svgEl('path', {
+          d: r.world.map(([x, y], k) => `${k ? 'L' : 'M'}${x} ${y}`).join(' '),
+          class: `map-review-route${chosen ? ' map-review-route--chosen' : ''}`,
+        })
+      );
+    }
+    // A label for each route to tell them apart, and to choose one by.
+    if (!routesAll || routes.length < 2) {
+      placeRoutes();
+      return;
+    }
+    for (const i of order) {
+      const r = routes[i];
+      const g = svgEl('g', { class: 'map-review-route-label' });
+      g.dataset.route = String(i);
+      g.classList.toggle('is-chosen', i === routeChosen);
+      const text = svgEl('text', {
+        class: 'map-review-route-label-text',
+        'text-anchor': 'middle',
+        'dominant-baseline': 'central',
+      });
+      const label = S.routeLabel(
+        r.via ? shortStreetName(r.via) : null,
+        Math.round(r.lengthM)
+      );
+      text.textContent = label;
+      const w = textWidthPx(label, LABEL_PX) + 16;
+      g.append(
+        svgEl('rect', {
+          class: 'map-review-route-label-box',
+          x: -w / 2,
+          y: -14,
+          width: w,
+          height: 28,
+          rx: 6,
+        }),
+        text
+      );
+      r.spots = labelSpots(i);
+      r.at = r.spots[0];
+      r.w = w;
+      r.node = g;
+      routeLayer.appendChild(g);
+    }
+    placeRoutes();
+  }
+
+  /**
+   * The labels at the screen's size, whatever the zoom, as the dots are:
+   * each at its first spot inside the view that keeps clear of the dots and
+   * of the labels placed before it, the chosen route's first.
+   */
+  function placeRoutes() {
+    const scale = scaleNow();
+    if (!(scale > 0) || !view) return;
+    const screen = ([x, y]) => [(x - view.x) * scale, (y - view.y) * scale];
+    // A dot's 22 px target, and a pin's head above its point.
+    const taken = [...dots.values()].map((d) => {
+      const [sx, sy] = screen(d.point);
+      return [sx - 22, sy - 34, sx + 22, sy + 22];
+    });
+    const boxAt = (r, p) => {
+      const [sx, sy] = screen(p);
+      return [sx - r.w / 2, sy - 16, sx + r.w / 2, sy + 16];
+    };
+    const inside = (b) =>
+      b[0] >= 0 &&
+      b[1] >= 0 &&
+      b[2] <= view.w * scale &&
+      b[3] <= view.h * scale;
+    const clear = (b) =>
+      !taken.some(
+        (o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]
+      );
+    const order = routes
+      .map((_, i) => i)
+      .sort((a, b) => (b === routeChosen) - (a === routeChosen));
+    // A label with no clear spot is left off: two labels over each other
+    // read as neither, and the list beside the map names every route.
+    for (const i of order) {
+      const r = routes[i];
+      if (!r.node) continue;
+      const spot = r.spots.find(
+        (p) => inside(boxAt(r, p)) && clear(boxAt(r, p))
+      );
+      r.off = !spot;
+      if (r.off) {
+        r.node.setAttribute('display', 'none');
+        continue;
+      }
+      r.node.removeAttribute('display');
+      r.at = spot;
+      taken.push(boxAt(r, r.at));
+    }
+    routes.forEach((r, i) => {
+      if (!r.node || r.off) return;
+      r.node.setAttribute(
+        'transform',
+        `translate(${r.at[0]} ${r.at[1]}) scale(${1 / scale})`
+      );
+      r.node.classList.toggle('is-highlighted', highlighted === routeKey(i));
+      r.node.classList.toggle('is-chosen', i === routeChosen);
+    });
+  }
+
+  function setHelp() {
+    help.textContent = routesAll && routes.length > 1 ? S.helpRoutes : S.help;
+  }
+
   function placeDots() {
+    placeRoutes();
     const scale = scaleNow();
     if (!(scale > 0)) return;
     for (const [which, dot] of dots) {
@@ -735,6 +951,31 @@ export function createReviewMap({
     setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
   }
 
+  /** The view around the routes and the dots, closer than around a lone dot. */
+  function fitRoutes() {
+    const list = [
+      ...routes.flatMap((r) => r.points),
+      ...[...dots.values()].map((d) => latLonOf(d.point)),
+    ];
+    if (!list.length) return;
+    ensureOrigin(list[0]);
+    const pts = list.map(worldOf);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const b = box();
+    const aspect = b.width > 0 ? b.height / b.width : 0.75;
+    const w0 = Math.max(...xs) - Math.min(...xs);
+    const h0 = Math.max(...ys) - Math.min(...ys);
+    const w = Math.max(
+      ROUTE_VIEW_M * unitsPerMeter(list[0].lat),
+      w0 * 1.3,
+      (h0 * 1.3) / aspect
+    );
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
+  }
+
   // ── Tools ──────────────────────────────────────────────────────────────
   function setTool(next) {
     tool = next;
@@ -768,6 +1009,10 @@ export function createReviewMap({
   };
   const dotOf = (target) =>
     target?.closest?.('[data-dot]')?.dataset.dot || null;
+  const routeOf = (target) => {
+    const key = target?.closest?.('[data-route]')?.dataset.route;
+    return key === undefined ? -1 : Number(key);
+  };
 
   svg.addEventListener('pointerdown', (event) => {
     if (!view) return;
@@ -782,6 +1027,7 @@ export function createReviewMap({
       y: event.clientY,
       start: view,
       dot: onDot,
+      route: tool === 'select' && !onDot ? routeOf(event.target) : -1,
       moved: false,
     };
     svg.setPointerCapture?.(event.pointerId);
@@ -810,6 +1056,10 @@ export function createReviewMap({
       moveDot(was.dot, dots.get(was.dot).point);
       return;
     }
+    if (!was.moved && was.route >= 0) {
+      onRoute(was.route);
+      return;
+    }
     if (!was.moved && tool.startsWith('place-')) {
       const which = tool.slice(6);
       highlighted = which;
@@ -836,16 +1086,30 @@ export function createReviewMap({
   );
 
   // ── The keyboard ───────────────────────────────────────────────────────
-  const placed = () =>
-    dotKeys
+  // The dots, then the routes' labels while they show.
+  const placed = () => [
+    ...dotKeys
       .filter((k) => dots.has(k))
       .map((k) => ({
         key: k,
         interior: { x: dots.get(k).point[0], y: dots.get(k).point[1] },
-      }));
+      })),
+    ...routes
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.node && !r.off)
+      .map(({ r, i }) => ({
+        key: routeKey(i),
+        interior: { x: r.at[0], y: r.at[1] },
+      })),
+  ];
   function reach(which) {
     highlighted = which;
     placeDots();
+    const i = routeIndex(which);
+    if (i >= 0) {
+      say(S.routeSaid(routes[i].said, i === routeChosen));
+      return;
+    }
     const dot = dots.get(which);
     say(S.dotSaid(dotName(which), dot.words));
   }
@@ -918,6 +1182,12 @@ export function createReviewMap({
       reach(event.key === 'Home' ? list[0].key : list[list.length - 1].key);
       return;
     }
+    const onRouteKey = routeIndex(highlighted);
+    if ((event.key === ' ' || event.key === 'Enter') && onRouteKey >= 0) {
+      event.preventDefault();
+      onRoute(onRouteKey);
+      return;
+    }
     if (event.key === ' ' && highlighted && dots.has(highlighted)) {
       event.preventDefault();
       carry = { which: highlighted, from: [...dots.get(highlighted).point] };
@@ -964,6 +1234,25 @@ export function createReviewMap({
       footWatch.unwatch();
     },
     isShown: () => shown,
+    /**
+     * The walks to draw: each with its points, what is said of it and its
+     * label; the chosen one; and whether the others show (the routes step)
+     * or the chosen one alone (the steps after it). An empty list clears.
+     *
+     * @param {Array<{points: Array<{lat: number, lon: number}>, said: string, via: string|null, lengthM: number}>} list
+     * @param {number} chosen
+     * @param {{all?: boolean, fit?: boolean}} [options] - fit: the view
+     *   moves to the routes
+     */
+    setRoutes(list, chosen, { all = true, fit: fitThem = false } = {}) {
+      routes = list.map((r) => ({ ...r }));
+      routeChosen = chosen;
+      routesAll = all;
+      if (routeIndex(highlighted) >= 0) highlighted = null;
+      setHelp();
+      drawRoutes();
+      if (fitThem && routes.length) fitRoutes();
+    },
     /** A dot from a search, with the words that name it; null takes it off. */
     setDot(which, place, words) {
       setDot(which, place, words);

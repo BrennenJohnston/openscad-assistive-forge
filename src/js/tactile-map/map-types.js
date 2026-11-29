@@ -32,7 +32,7 @@ export const MAP_TYPES = Object.freeze([
       'From one place to another, on foot or by bus and train, with the turns, crossings and steps on the way.',
     steps: Object.freeze([
       'From and To',
-      'How you travel',
+      'Choose the route',
       'What to show',
       'Make the map',
       'Check and print',

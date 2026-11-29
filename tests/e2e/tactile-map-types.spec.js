@@ -150,7 +150,7 @@ test.describe('the three map types end to end', () => {
     await expect(to).toBeFocused({ timeout: 15000 });
     await page.keyboard.press('Space');
 
-    await nextStep(page, 2, 'How you travel');
+    await nextStep(page, 2, 'Choose the route');
     await page.locator('#tactileMapTravel-walk').focus();
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('#tactileMapTravel-transit')).toBeChecked();

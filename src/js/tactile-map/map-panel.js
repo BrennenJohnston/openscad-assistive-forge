@@ -63,6 +63,7 @@ import {
   mapType,
 } from './map-types.js';
 import { STEP_STRINGS, createSteps } from './steps.js';
+import { ROUTE_STRINGS, createRouteOptions } from './route-options.js';
 import {
   holdPrimaryAction,
   releasePrimaryAction,
@@ -190,6 +191,8 @@ const CUSTOM_MAX_MM = 600;
  */
 const TRIM_BY_TYPE = { place: true, drawing: false, route: false };
 const SOURCE = 'tactile-map';
+/** How long the routes wait after a dot moves before they are found again. */
+const ROUTES_WAIT_MS = 400;
 const PLATE_TIMEOUT_MS = 60_000;
 const ENGINE_NOT_READY =
   'The OpenSCAD engine has not initialized yet. Please wait or refresh the page.';
@@ -407,6 +410,18 @@ class MapPanel {
     this.review = null;
     this.reviewMaking = null;
     this.lastDots = {};
+    // A route map's walks to choose from (route-options.js): the list, the
+    // walks, the one chosen, what they were found for (both places and the
+    // steps choice), where the finding stands, and the finding under way.
+    this.routeList = null;
+    this.routes = [];
+    this.routeChosen = 0;
+    this.routesFor = null;
+    this.routesState = 'idle';
+    this.routesRun = 0;
+    this.routesTimer = null;
+    // The walks the review map last fitted its view to.
+    this.routesFitted = null;
     this.plan = options.plan || sampleStationPlan();
     this.setFile = options.setFile || setFileThroughControl;
     this.bedKey = options.bedKey || BED_PRESETS[0].key;
@@ -558,6 +573,7 @@ class MapPanel {
         }),
       onChange: () => {
         this.syncDots();
+        this.scheduleRoutes();
         this.steps?.refresh();
       },
       plateSize: () => this.draftSize(),
@@ -2073,6 +2089,8 @@ class MapPanel {
         this.stepShown = i;
         this.syncGenerateHold();
         this.syncReview();
+        this.showRoutes();
+        if (i === 1) this.scheduleRoutes(0);
       },
       onBackFromFirst: () => this.chooseAgain(),
     });
@@ -2100,8 +2118,11 @@ class MapPanel {
       fill(s4, [a.make]);
       fill(s5, [p.intro, p.trim, p.bed, p.warnings, p.door, p.render]);
     } else if (type.key === 'route') {
+      this.routeList ??= createRouteOptions({
+        onChoose: (i) => this.chooseRoute(i, 'list'),
+      });
       fill(s1, [a.where, a.to]);
-      fill(s2, [a.travel, a.steps]);
+      fill(s2, [a.travel, a.steps, [this.routeList.el]]);
       fill(s3, [a.landmarks]);
       fill(s4, [a.make]);
       fill(s5, [p.intro, p.bed, p.warnings, p.door, p.render]);
@@ -2242,6 +2263,12 @@ class MapPanel {
       if (travel?.mode === 'transit' && !travel.journey) {
         return WORKFLOW_STRINGS.needJourney;
       }
+      if (travel?.mode === 'walk' && this.routesState === 'finding') {
+        return ROUTE_STRINGS.needFinding;
+      }
+      if (travel?.mode === 'walk' && this.routesState === 'none') {
+        return ROUTE_STRINGS.needNone;
+      }
     }
     if (key !== 'drawing' && index === 3 && this.source !== 'draft') {
       return WORKFLOW_STRINGS.needMap;
@@ -2289,6 +2316,166 @@ class MapPanel {
   async walkJoins({ elements, from, to }) {
     const { walkBetween } = await import('./walk-graph.js');
     return walkBetween({ elements, from, to }) !== null;
+  }
+
+  /** What the walks are found for: both places and the steps choice. */
+  routesKey() {
+    const from = this.address?.getPlace();
+    const to = this.address?.getDest();
+    if (!from || !to) return null;
+    return `${from.lat},${from.lon}:${to.lat},${to.lon}:${this.address.avoidSteps()}`;
+  }
+
+  /** Whether a route map on foot has both places, so it has walks to offer. */
+  routesWanted() {
+    return (
+      this.mapType === 'route' &&
+      this.address?.getTravel()?.mode === 'walk' &&
+      this.routesKey() !== null
+    );
+  }
+
+  /** Find the walks again after a short pause: a dot dragged moves often. */
+  scheduleRoutes(waitMs = ROUTES_WAIT_MS) {
+    clearTimeout(this.routesTimer);
+    this.routesTimer = setTimeout(() => {
+      this.routesTimer = null;
+      this.findRoutes().catch((err) => {
+        announceError(err?.message || String(err), { source: SOURCE });
+      });
+    }, waitMs);
+  }
+
+  /** The finding's sentence: shown under the list, said in the routes step. */
+  routesSay(text, failed = false) {
+    this.routeList?.setStatus(text);
+    if (this.stepShown === 1) {
+      (failed ? announceError : announce)(text, { source: SOURCE });
+    }
+  }
+
+  /**
+   * The walks between the two places (walk-graph.js walkOptions), from the
+   * data around them, which "Make the map" finds kept. A route chosen before
+   * stays chosen when it is found again.
+   */
+  async findRoutes() {
+    if (!this.routesWanted()) {
+      this.clearRoutes();
+      return;
+    }
+    const key = this.routesKey();
+    if (key === this.routesFor && this.routesState !== 'failed') return;
+    const run = ++this.routesRun;
+    const before = this.routes[this.routeChosen]?.via ?? null;
+    this.routesFor = key;
+    this.routesState = 'finding';
+    this.routes = [];
+    this.routeList?.set([], -1);
+    this.routesSay(ROUTE_STRINGS.finding);
+    this.showRoutes();
+    this.steps?.refresh();
+    // Only the data's own failure is said as the data's; any other error
+    // goes to the caller, which says it as it is.
+    let area;
+    try {
+      area = await this.address.routeArea();
+    } catch {
+      if (run !== this.routesRun) return;
+      this.routesState = 'failed';
+      this.routesSay(ROUTE_STRINGS.failed, true);
+      this.steps?.refresh();
+      return;
+    }
+    if (run !== this.routesRun) return;
+    if (!area) {
+      this.clearRoutes();
+      return;
+    }
+    const { walkOptions } = await import('./walk-graph.js');
+    const options = walkOptions({
+      elements: area.elements,
+      from: area.from,
+      to: area.to,
+      avoidSteps: this.address.avoidSteps(),
+    });
+    if (run !== this.routesRun) return;
+    this.routes = options;
+    this.routeChosen = Math.max(
+      0,
+      options.findIndex((o) => before !== null && o.via === before)
+    );
+    this.routesState = options.length ? 'found' : 'none';
+    this.routeList?.set(options, this.routeChosen);
+    this.routesSay(
+      options.length
+        ? ROUTE_STRINGS.found(
+            options.length,
+            ROUTE_STRINGS.route(options[this.routeChosen])
+          )
+        : ROUTE_STRINGS.none
+    );
+    this.showRoutes();
+    this.steps?.refresh();
+  }
+
+  /** No walks: the list empty, the map without routes. */
+  clearRoutes() {
+    this.routesRun += 1;
+    this.routes = [];
+    this.routeChosen = 0;
+    this.routesFor = null;
+    this.routesState = 'idle';
+    this.routeList?.clear();
+    this.review?.setRoutes([], -1);
+  }
+
+  /**
+   * The walks on the review map: all of them in the routes step, the chosen
+   * one alone after it, none before it.
+   */
+  showRoutes() {
+    if (!this.review) return;
+    const step = this.stepShown ?? -1;
+    if (this.mapType !== 'route' || step < 1 || this.routes.length === 0) {
+      this.review.setRoutes([], -1);
+      return;
+    }
+    // The routes step opens on the routes, once for each set found.
+    const fit = step === 1 && this.routesFitted !== this.routes;
+    if (fit) this.routesFitted = this.routes;
+    this.review.setRoutes(
+      this.routes.map((o) => ({
+        points: o.points,
+        said: ROUTE_STRINGS.route(o),
+        via: o.via,
+        lengthM: o.lengthM,
+      })),
+      this.routeChosen,
+      { all: step === 1, fit }
+    );
+  }
+
+  /** A route chosen in the list or on the map: chosen on both. */
+  chooseRoute(index, from) {
+    if (!this.routes[index]) return;
+    this.routeChosen = index;
+    if (from === 'map') {
+      this.routeList?.choose(index);
+      announce(ROUTE_STRINGS.chosen(ROUTE_STRINGS.route(this.routes[index])), {
+        source: SOURCE,
+      });
+    }
+    this.showRoutes();
+  }
+
+  /** The walk the draft follows: the chosen one, found for these places. */
+  chosenWalk(osm) {
+    if (osm?.travel && osm.travel.mode !== 'walk') return null;
+    if (this.routesState !== 'found' || this.routesFor !== this.routesKey()) {
+      return null;
+    }
+    return this.routes[this.routeChosen] ?? null;
   }
 
   /** The dots the review map carries: a route's two ends, or one address. */
@@ -2355,11 +2542,13 @@ class MapPanel {
           host,
           dots: this.reviewDots(),
           onDot: (which, place) => this.address?.placeFromMap(which, place),
+          onRoute: (i) => this.chooseRoute(i, 'map'),
           say: (text, failed) =>
             (failed ? announceError : announce)(text, { source: SOURCE }),
         });
         this.reviewKind = kind;
         this.lastDots = {};
+        this.showRoutes();
         return this.review;
       })
       .finally(() => {
@@ -2493,6 +2682,7 @@ class MapPanel {
       fromStop: travel?.walk === 'from' ? stop : null,
       toStop: travel?.walk === 'to' ? stop : null,
       switches: detail.switches,
+      walk: this.chosenWalk(osm),
     });
     return {
       plan,
@@ -4056,6 +4246,8 @@ class MapPanel {
 
   destroy() {
     this.destroyed = true;
+    clearTimeout(this.routesTimer);
+    this.routesRun += 1;
     setDesignFitBoxMm(null);
     releasePrimaryAction();
     if (this.onDisplayOption) {
