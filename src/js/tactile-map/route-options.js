@@ -20,23 +20,26 @@ const stepWords = (n) =>
 export const ROUTE_STRINGS = Object.freeze({
   /** A11Y: the list's legend. */
   legend: 'Routes on foot',
-  /** A11Y: a route's radio label, and said when the map reaches it. */
+  /**
+   * A11Y: a route's radio label, and the words every sentence about it
+   * carries after "goes": "via Montlake Boulevard Northeast: 567 m, ...".
+   */
   route: ({ via, lengthM, crossings, steps }) =>
-    `${via ? `via ${via}` : 'Another way'}: ${Math.round(lengthM)} m, ${crossingWords(crossings.length)}, ${stepWords(steps.length)}`,
+    `${via ? `via ${via}` : 'another way'}: ${Math.round(lengthM)} m, ${crossingWords(crossings.length)}, ${stepWords(steps.length)}`,
   /** A11Y: shown and said while the walks are found. */
   finding: 'Finding the walks between the two places...',
   /** A11Y: shown and said when the walks are found. */
-  found: (n, chosen) =>
+  found: (n, words) =>
     n === 1
-      ? `1 route on foot: ${chosen}.`
-      : `${n} routes on foot. Chosen: ${chosen}.`,
+      ? `1 route on foot; it goes ${words}.`
+      : `${n} routes on foot; the chosen one goes ${words}.`,
   /** A11Y: shown and said when no walk joins the places. */
   none: 'No walking route joins the two places. Move a dot onto a street or a path, or go by bus and train.',
   /** A11Y: shown and said as an error when the map data did not come. */
   failed:
     'The map data did not answer, so the routes are not found. Move a dot to try again, or check your connection.',
   /** A11Y: said when a route is chosen on the map. */
-  chosen: (words) => `Route chosen: ${words}.`,
+  chosen: (words) => `The chosen route goes ${words}.`,
   /** A11Y: beside Next while the walks are found. */
   needFinding: 'Wait for the routes.',
   /** A11Y: beside Next when no walk joins the places. */

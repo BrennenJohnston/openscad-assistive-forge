@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   click, tap, drag or carry by keys onto the exact spot, so a search only has
   to land nearby; a name the address search does not know is looked for on
   the map, and a place it cannot find is placed by hand.
+- A route map on foot offers up to three walks between its two places, each
+  said by the street it goes by, its length, crossings and steps, and drawn
+  on the map of the area; the map is made from the walk you choose.
 
 ### Fixed
 

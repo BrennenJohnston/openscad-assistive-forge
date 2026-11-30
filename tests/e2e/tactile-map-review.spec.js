@@ -409,7 +409,7 @@ test.describe('the review map, 1280 x 720', () => {
     const count = await radios.count();
     expect(count).toBeGreaterThan(1);
     await expect(page.locator('#tactileMapRoutesStatus')).toHaveText(
-      new RegExp(`^${count} routes on foot\\. Chosen: via `)
+      new RegExp(`^${count} routes on foot; the chosen one goes via `)
     );
     await expect(page.locator('.map-review-route')).toHaveCount(count);
     await expect(page.locator('.map-review-route--chosen')).toHaveCount(1);

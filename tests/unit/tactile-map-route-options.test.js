@@ -32,7 +32,7 @@ describe('a route in words', () => {
       'via Montlake Boulevard Northeast: 567 m, 2 crossings, no steps'
     );
     expect(S.route(OPTIONS[2])).toBe(
-      'Another way: 815 m, 1 crossing, 2 flights of steps'
+      'another way: 815 m, 1 crossing, 2 flights of steps'
     );
     expect(S.route(walk('A Lane', 90, 0, 0))).toBe(
       'via A Lane: 90 m, no crossings, no steps'
@@ -98,10 +98,13 @@ describe('the routes list', () => {
 
   it('says how many routes it found and which is chosen', () => {
     expect(S.found(3, S.route(OPTIONS[1]))).toBe(
-      '3 routes on foot. Chosen: via Montlake Boulevard Northeast: 567 m, 2 crossings, no steps.'
+      '3 routes on foot; the chosen one goes via Montlake Boulevard Northeast: 567 m, 2 crossings, no steps.'
     );
     expect(S.found(1, S.route(OPTIONS[0]))).toBe(
-      '1 route on foot: via Northeast Pacific Street: 544 m, 2 crossings, 1 flight of steps.'
+      '1 route on foot; it goes via Northeast Pacific Street: 544 m, 2 crossings, 1 flight of steps.'
+    );
+    expect(S.chosen(S.route(OPTIONS[2]))).toBe(
+      'The chosen route goes another way: 815 m, 1 crossing, 2 flights of steps.'
     );
   });
 });

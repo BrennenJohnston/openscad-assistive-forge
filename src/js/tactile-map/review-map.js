@@ -65,7 +65,8 @@ export const REVIEW_STRINGS = Object.freeze({
   helpRoutes:
     'Arrows move between dots and routes; Enter chooses a route; Space picks up a dot, arrows carry it, Space puts it down; Shift pans.',
   /** A11Y: said when the arrow keys reach a route. */
-  routeSaid: (words, chosen) => `Route ${words}${chosen ? ', chosen' : ''}.`,
+  routeSaid: (words, chosen) =>
+    `Route that goes ${words}${chosen ? ', chosen' : ''}.`,
   /** A route's label on the picture: its street in the short form, its length. */
   routeLabel: (street, m) => `${street ?? 'Another way'}, ${m} m`,
   /** A11Y: the tool group's name. */
