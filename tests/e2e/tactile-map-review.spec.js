@@ -740,10 +740,24 @@ test.describe('the review map held sideways, 667 x 375', () => {
     await drawer(true);
     await pickStation(page);
     await drawer(false);
+    // The picture grows as the Customizer closes: read where the clinic is
+    // once its size holds still.
+    const picture = page.locator('.map-review-picture');
+    await expect
+      .poll(async () => {
+        const a = await picture.boundingBox();
+        await page.waitForTimeout(150);
+        const b = await picture.boundingBox();
+        return a.width === b.width && a.height === b.height;
+      })
+      .toBe(true);
     await page.locator('.map-review [data-action="zoom-out"]').click();
     await page.locator('[data-action="tool-place-destination"]').click();
     const at = await clientOf(page, CLINIC);
     await page.mouse.click(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /Destination: in Center on Human Development and Disability Clinic\.$/
+    );
     await drawer(true);
     await page.locator('#tactileMapSteps-next').click();
     await expect(
