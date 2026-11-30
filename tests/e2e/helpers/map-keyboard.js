@@ -124,7 +124,9 @@ export async function nextStep(page, n, name) {
   await tabTo(page, '#tactileMapSteps-next');
   await page.keyboard.press('Enter');
   const heading = page.locator('#tactileMapSteps-heading');
-  await expect(heading).toHaveText(`Step ${n} of 5: ${name}`);
+  // A route map has six steps, its size step among them; the others five.
+  const total = await page.locator('#tactileMapSteps nav li').count();
+  await expect(heading).toHaveText(`Step ${n} of ${total}: ${name}`);
   await expect(heading).toBeFocused();
 }
 

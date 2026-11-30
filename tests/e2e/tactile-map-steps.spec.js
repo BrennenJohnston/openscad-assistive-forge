@@ -102,7 +102,7 @@ test.describe('the map workflows by keyboard', () => {
     await openChooser(page);
     await chooseByKeyboard(page, 'A route map');
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-      'Step 1 of 5: From and To'
+      'Step 1 of 6: From and To'
     );
     await searchByKeyboard(page, '#tactileMapAddress', 'Husky Union Building');
     const from = page.locator('#tactileMapResults input[type="radio"]').first();
@@ -119,7 +119,9 @@ test.describe('the map workflows by keyboard', () => {
     await nextStep(page, 2, 'Choose the route');
     await axeClean(page, 'route step 2');
     await nextStep(page, 3, 'What to show');
-    await nextStep(page, 4, 'Make the map');
+    await nextStep(page, 4, 'Size and printer');
+    await axeClean(page, 'route step 4');
+    await nextStep(page, 5, 'Make the map');
     await tabTo(page, '#tactileMapMake');
     await page.keyboard.press('Enter');
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(

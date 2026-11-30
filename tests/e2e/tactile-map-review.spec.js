@@ -324,37 +324,41 @@ test.describe('the review map, 1280 x 720', () => {
     const ring = await picture.evaluate(
       (el) => getComputedStyle(el).outlineColor
     );
-    const png = await page.locator('.map-review-stage').screenshot();
     // Read from the pixels: the band just inside the stage's left edge, under
-    // its 1 px border, is the ring's color down its whole height.
-    const share = await page.evaluate(
-      async ({ b64, ring }) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const bmp = await createImageBitmap(
-          new Blob([bytes], { type: 'image/png' })
-        );
-        const cv = new OffscreenCanvas(bmp.width, bmp.height);
-        const cx = cv.getContext('2d');
-        cx.drawImage(bmp, 0, 0);
-        const { data, width, height } = cx.getImageData(
-          0,
-          0,
-          bmp.width,
-          bmp.height
-        );
-        const want = ring.match(/\d+/g).slice(0, 3).map(Number);
-        let hit = 0;
-        let all = 0;
-        for (let y = 8; y < height - 8; y += 1) {
-          const i = (y * width + 2) * 4;
-          all += 1;
-          if (want.every((v, k) => Math.abs(data[i + k] - v) <= 24)) hit += 1;
-        }
-        return hit / all;
-      },
-      { b64: png.toString('base64'), ring }
-    );
-    expect(share).toBeGreaterThan(0.95);
+    // its 1 px border, is the ring's color down its whole height. Read again
+    // for a few seconds: under load a frame can catch the map mid-draw over
+    // the edge, while a ring that is not there reads near nothing each time.
+    const ringShare = async () => {
+      const png = await page.locator('.map-review-stage').screenshot();
+      return page.evaluate(
+        async ({ b64, ring }) => {
+          const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          const bmp = await createImageBitmap(
+            new Blob([bytes], { type: 'image/png' })
+          );
+          const cv = new OffscreenCanvas(bmp.width, bmp.height);
+          const cx = cv.getContext('2d');
+          cx.drawImage(bmp, 0, 0);
+          const { data, width, height } = cx.getImageData(
+            0,
+            0,
+            bmp.width,
+            bmp.height
+          );
+          const want = ring.match(/\d+/g).slice(0, 3).map(Number);
+          let hit = 0;
+          let all = 0;
+          for (let y = 8; y < height - 8; y += 1) {
+            const i = (y * width + 2) * 4;
+            all += 1;
+            if (want.every((v, k) => Math.abs(data[i + k] - v) <= 24)) hit += 1;
+          }
+          return hit / all;
+        },
+        { b64: png.toString('base64'), ring }
+      );
+    };
+    await expect.poll(ringShare, { timeout: 8000 }).toBeGreaterThan(0.95);
   });
 
   test("gives the 3D view's place to the drawing editor and takes it back on going back to the first step", async ({
@@ -372,7 +376,7 @@ test.describe('the review map, 1280 x 720', () => {
     await page.locator('[data-action="tool-place-destination"]').click();
     const at = await clientOf(page, CLINIC);
     await page.mouse.click(at.x, at.y);
-    await goToStep(page, 4);
+    await goToStep(page, 5);
     await expect(page.locator('#mapReviewSurface')).toBeVisible();
     await page.locator('#tactileMapMake').click();
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
@@ -426,7 +430,7 @@ test.describe('the review map, 1280 x 720', () => {
     });
     await goToStep(page, 2);
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-      'Step 2 of 5: Choose the route'
+      'Step 2 of 6: Choose the route'
     );
     await expect(page.locator('#mapReviewHelp')).toHaveText(
       /^Arrows move between dots and routes;/
@@ -491,7 +495,7 @@ test.describe('the review map, 1280 x 720', () => {
     // The chosen walk alone after the routes step, and the draft draws it.
     await goToStep(page, 3);
     await expect(page.locator('.map-review-route')).toHaveCount(1);
-    await goToStep(page, 4);
+    await goToStep(page, 5);
     await page.locator('#tactileMapMake').click();
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
       new RegExp(

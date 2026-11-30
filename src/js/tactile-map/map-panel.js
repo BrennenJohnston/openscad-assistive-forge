@@ -138,6 +138,7 @@ import {
   TITLE_PLACEMENTS,
   plateRows,
   rowsText,
+  sheetForSize,
   sheetOnBed,
   shiftRings,
   titleRows,
@@ -183,14 +184,33 @@ import {
 const DEBOUNCE_MS = 350;
 const CUSTOM_MIN_MM = 100;
 const CUSTOM_MAX_MM = 600;
-/**
- * Whether a map type starts with its empty edges trimmed: a place map is
- * drawn on the whole ground step 2 chose, so most of it may be blank; a
- * drawing is the size its maker gave it; a route map already fits its walk
- * and offers no switch.
- */
-const TRIM_BY_TYPE = { place: true, drawing: false, route: false };
 const SOURCE = 'tactile-map';
+/** The model's sheet: the size typed holds to it (map_width_mm, map_height_mm). */
+const SIZE_RANGE_MM = Object.freeze({
+  min: { w: 100, h: 75 },
+  max: { w: 600, h: 450 },
+});
+
+/** The words of the map's size: Map width and Map height, and what they give. */
+export const SIZE_STRINGS = Object.freeze({
+  /** A11Y: the fields' group. */
+  legend: 'Map size',
+  width: 'Map width (mm)',
+  height: 'Map height (mm)',
+  /** A11Y: the fields' description: what the size measures, and its range. */
+  help: (min, max) =>
+    `The whole printed map, its title and margin included: ${min.w} x ${min.h} to ${max.w} x ${max.h} mm.`,
+  /** Shown under the fields: the size, its scale, and the bed's plates. */
+  result: ({ w, h, ratio, symbolM, bed, plates, plateW, plateH }) =>
+    `${w} x ${h} mm, about 1:${ratio.toLocaleString('en-US')}: a 10 mm symbol stands for ${symbolM} m. ` +
+    (plates === 1
+      ? `On a ${bed.w} x ${bed.d} mm bed: one plate.`
+      : `On a ${bed.w} x ${bed.d} mm bed: ${plates} plates of ${plateW} x ${plateH} mm.`),
+  /** A11Y: shown and said when a size under the least is raised to it. */
+  least: (min) =>
+    `At least ${min.w} x ${min.h} mm for this map's title and margin.`,
+});
+
 /** How long the routes wait after a dot moves before they are found again. */
 const ROUTES_WAIT_MS = 400;
 const PLATE_TIMEOUT_MS = 60_000;
@@ -425,6 +445,12 @@ class MapPanel {
     this.plan = options.plan || sampleStationPlan();
     this.setFile = options.setFile || setFileThroughControl;
     this.bedKey = options.bedKey || BED_PRESETS[0].key;
+    // The map's size, the whole printed sheet (a route map's size step, a
+    // place map's second step): the one typed, else the one its draft fits;
+    // and the walk and its area that fit is measured on.
+    this.typedSize = null;
+    this.fittedSize = null;
+    this.fitWalk = null;
     this.custom = { w: 256, d: 256 };
     this.plate = 'whole';
     this.idStyle = ID_STYLES.some((s) => s.key === options.idStyle)
@@ -448,11 +474,12 @@ class MapPanel {
     this.tapeStopped = false;
     // How the channels are cut: a recess with a floor, or right through.
     this.channelCut = CHANNEL_CUTS[0].key;
-    // The sheet: the band around the face and where the title stands; the
-    // empty plate around what prints trimmed away for a place map.
+    // The sheet: the band around the face and where the title stands.
     this.marginMm = MARGIN_MM.start;
     this.titlePlacement = TITLE_PLACEMENTS[0].key;
-    this.trim = TRIM_BY_TYPE[this.mapType] ?? false;
+    // No map starts trimmed: a drawing is the size its maker gave it and
+    // offers the switch; a place or route map prints at the size set.
+    this.trim = false;
     this.view = {
       face: { w: this.plan.size.w, h: this.plan.size.h },
       offset: [0, 0],
@@ -574,6 +601,7 @@ class MapPanel {
       onChange: () => {
         this.syncDots();
         this.scheduleRoutes();
+        this.forgetFit();
         this.steps?.refresh();
       },
       plateSize: () => this.draftSize(),
@@ -845,26 +873,197 @@ class MapPanel {
    * title inside the face as it always did.
    */
   sheetNow() {
+    if (this.sizeOn() && this.drawnForSize()) return this.sizedSheet();
     return sheetOnBed(
-      {
-        face: this.view?.face || this.plan.size,
-        marginMm: this.marginMm,
-        title: this.titleText(),
-        placement: this.config.titleParam ? this.titlePlacement : 'inside',
-        letterMm: this.titleLetterMm(),
-        bandsMm:
-          this.arrowColumnMm > 0
-            ? {
-                ...this.bandNeeds,
-                right: Math.max(
-                  Number(this.bandNeeds?.right) || 0,
-                  this.arrowColumnMm
-                ),
-              }
-            : this.bandNeeds,
-      },
+      { ...this.sheetInput(), face: this.view?.face || this.plan.size },
       this.bed()
     );
+  }
+
+  /** What the sheet's bands are made of: everything but its face. */
+  sheetInput() {
+    return {
+      marginMm: this.marginMm,
+      title: this.titleText(),
+      placement: this.config.titleParam ? this.titlePlacement : 'inside',
+      letterMm: this.titleLetterMm(),
+      bandsMm:
+        this.arrowColumnMm > 0
+          ? {
+              ...this.bandNeeds,
+              right: Math.max(
+                Number(this.bandNeeds?.right) || 0,
+                this.arrowColumnMm
+              ),
+            }
+          : this.bandNeeds,
+    };
+  }
+
+  /** A place or route map's sheet is the size typed; a drawing's, its own. */
+  sizeOn() {
+    return this.mapType === 'place' || this.mapType === 'route';
+  }
+
+  /** The sheet's size: the one typed, else the one its draft fits. */
+  sheetSize() {
+    return this.typedSize || this.fittedSize || this.sheetAround(this.baseSize);
+  }
+
+  /** The sheet around a face, its size in whole millimeters. */
+  sheetAround(face) {
+    const s = sheetOnBed({ ...this.sheetInput(), face }, this.bed());
+    return { w: Math.ceil(s.w), h: Math.ceil(s.h) };
+  }
+
+  /** The sheet of the size: exactly that size, its face what the bands leave. */
+  sizedSheet() {
+    return sheetForSize(
+      { ...this.sheetInput(), size: this.sheetSize() },
+      this.bed()
+    );
+  }
+
+  /** Whether the plan was drawn on the face the size leaves. */
+  drawnForSize() {
+    const p = this.plan?.size;
+    if (!p || this.source !== 'draft') return false;
+    const face = this.sizedSheet().face;
+    return Math.abs(p.w - face.w) < 0.5 && Math.abs(p.h - face.h) < 0.5;
+  }
+
+  /** Whether step `i` is the one that holds the size. */
+  sizeShownAt(i) {
+    if (!this.sizeOn()) return false;
+    const steps = mapType(this.mapType).steps;
+    const at = steps.indexOf(
+      this.mapType === 'route' ? 'Size and printer' : 'How much ground'
+    );
+    return i === at;
+  }
+
+  /**
+   * The size the draft fits, filled in while the person has typed none: a
+   * route map's walk at the model's size, the side it does not fill
+   * shrunk to it (plan-from-route.js fitRoute), with its bands; a place
+   * map's plate with its bands. At Make the map the draft's own data serves,
+   * so nothing is pulled twice.
+   */
+  async fitSize(osm = null) {
+    if (this.mapType === 'route') {
+      const area = osm?.to
+        ? { elements: osm.elements, from: osm.place, to: osm.to }
+        : await this.address?.routeArea?.({ anyTravel: true });
+      if (area) {
+        const chosen =
+          this.address.getTravel().mode === 'walk' ? this.chosenWalk() : null;
+        const [{ walkBetween }, { fitRoute }] = await Promise.all([
+          import('./walk-graph.js'),
+          import('./plan-from-route.js'),
+        ]);
+        const walk =
+          chosen ??
+          walkBetween({
+            elements: area.elements,
+            from: area.from,
+            to: area.to,
+            avoidSteps: this.address.avoidSteps(),
+          });
+        if (walk) {
+          this.fitWalk = { walk, elements: area.elements, fitRoute };
+          const { fitted } = fitRoute({
+            elements: area.elements,
+            walk,
+            size: this.baseSize,
+          });
+          this.fittedSize = this.sheetAround(fitted);
+        }
+      }
+    } else {
+      this.fittedSize = this.sheetAround(this.baseSize);
+    }
+    this.showSize();
+  }
+
+  /** The fitted size is the old walk's once the places or the walk change. */
+  forgetFit() {
+    this.fittedSize = null;
+    this.fitWalk = null;
+  }
+
+  /** The fields, their range and the sentence under them, as the size stands. */
+  showSize(raised = false) {
+    const refs = this.refs.size;
+    if (!refs || !this.sizeOn()) return;
+    const size = this.sheetSize();
+    const sheet = this.sizedSheet();
+    const min = {
+      w: Math.max(SIZE_RANGE_MM.min.w, Math.ceil(sheet.least.w)),
+      h: Math.max(SIZE_RANGE_MM.min.h, Math.ceil(sheet.least.h)),
+    };
+    for (const key of ['w', 'h']) {
+      refs[key].min = String(min[key]);
+      refs[key].max = String(SIZE_RANGE_MM.max[key]);
+      refs[key].value = String(size[key]);
+    }
+    refs.help.textContent = SIZE_STRINGS.help(min, SIZE_RANGE_MM.max);
+    const kMmPerM = this.sizeScale(sheet.face);
+    const { plates, plateW, plateH } = planPlates({
+      w: sheet.w,
+      h: sheet.h,
+      bed: this.bed(),
+      titleBandMm: sheet.titleBand?.h || 0,
+    });
+    const ratio = kMmPerM > 0 ? 1000 / kMmPerM : 0;
+    const symbolM = kMmPerM > 0 ? 10 / kMmPerM : 0;
+    refs.result.textContent = ratio
+      ? SIZE_STRINGS.result({
+          w: Math.round(sheet.w),
+          h: Math.round(sheet.h),
+          ratio:
+            Math.round(ratio / (ratio >= 1000 ? 100 : 10)) *
+            (ratio >= 1000 ? 100 : 10),
+          symbolM:
+            symbolM >= 10 ? Math.round(symbolM) : Math.round(symbolM * 10) / 10,
+          bed: this.bed(),
+          plates: plates.length,
+          plateW: Math.round(plateW),
+          plateH: Math.round(plateH),
+        })
+      : '';
+    if (raised) {
+      const words = SIZE_STRINGS.least(min);
+      refs.result.textContent = `${words} ${refs.result.textContent}`;
+      announce(words, { source: SOURCE });
+    }
+  }
+
+  /** Millimeters a meter at a face: the walk's fit, or the place map's scale. */
+  sizeScale(face) {
+    if (this.mapType === 'route') {
+      if (!this.fitWalk) return 0;
+      const { walk, elements, fitRoute } = this.fitWalk;
+      return fitRoute({ elements, walk, size: face }).k;
+    }
+    const ratio = this.address?.getScale?.()?.ratio;
+    return ratio ? 1000 / ratio : 0;
+  }
+
+  /** A size typed in one field: held to its range, the other field kept. */
+  sizeTyped(key, value) {
+    const refs = this.refs.size;
+    const n = Math.round(Number(value));
+    const min = Number(refs[key].min) || SIZE_RANGE_MM.min[key];
+    const max = Number(refs[key].max) || SIZE_RANGE_MM.max[key];
+    const current = this.sheetSize();
+    if (!Number.isFinite(n)) {
+      refs[key].value = String(current[key]);
+      return;
+    }
+    const held = Math.min(max, Math.max(min, n));
+    this.typedSize = { ...current, [key]: held };
+    this.showSize(n < min);
+    this.steps?.refresh();
   }
 
   /** The seams between the plates a sheet cuts into, in the plan's frame. */
@@ -958,7 +1157,7 @@ class MapPanel {
       offset: [0, 0],
       trimmed: false,
     };
-    if (!this.trim) return whole;
+    if (!this.trim || this.sizeOn()) return whole;
     return trimFace({
       face: this.plan.size,
       printed: {
@@ -988,11 +1187,8 @@ class MapPanel {
    * down). A drawing keeps its own size.
    */
   draftSize() {
-    const { w, h } = this.baseSize;
-    const portrait =
-      this.mapType === 'place' &&
-      this.address?.getOrientation?.() === 'portrait';
-    return portrait ? { w: h, h: w } : { w, h };
+    if (this.sizeOn()) return { ...this.sizedSheet().face };
+    return { w: this.baseSize.w, h: this.baseSize.h };
   }
 
   /**
@@ -1576,9 +1772,45 @@ class MapPanel {
     add('trim', trimHelp);
     this.refs.trim = trimBox;
 
+    // The map's size: the whole printed sheet, from which the face is what
+    // the bands leave (sheet.js sheetForSize).
+    const sizeBox = el('fieldset', 'braille-panel-choice tactile-map-size');
+    sizeBox.id = 'tactileMapSize';
+    sizeBox.appendChild(el('legend', '', SIZE_STRINGS.legend));
+    const sizeHelp = el('p', 'braille-panel-help');
+    sizeHelp.id = 'tactileMapSizeHelp';
+    sizeBox.appendChild(sizeHelp);
+    const sizeInputs = {};
+    for (const [key, id, text] of [
+      ['w', 'tactileMapSizeW', SIZE_STRINGS.width],
+      ['h', 'tactileMapSizeH', SIZE_STRINGS.height],
+    ]) {
+      const row = el('div', 'braille-panel-toggle-row');
+      const label = el('label', 'braille-panel-label', text);
+      label.htmlFor = id;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.id = id;
+      input.className = 'braille-panel-number';
+      input.step = '1';
+      input.setAttribute('aria-describedby', sizeHelp.id);
+      input.addEventListener('change', () => this.sizeTyped(key, input.value));
+      row.append(label, input);
+      sizeBox.appendChild(row);
+      sizeInputs[key] = input;
+    }
+    // Shown, not live: a typed size is said once, when it is raised.
+    const sizeResult = el('p', 'braille-panel-help');
+    sizeResult.id = 'tactileMapSizeResult';
+    sizeBox.appendChild(sizeResult);
+    add('size', sizeBox);
+    this.refs.size = { help: sizeHelp, result: sizeResult, ...sizeInputs };
+
     const bedLabel = el('label', 'braille-panel-label', 'Print bed');
     bedLabel.htmlFor = 'tactileMapBed';
-    add('bed', bedLabel);
+    // The printer's bed: in the size step for a place or route map, beside
+    // the size it cuts into plates.
+    add('printer', bedLabel);
 
     const select = el('select', 'braille-panel-select');
     select.id = 'tactileMapBed';
@@ -1593,9 +1825,10 @@ class MapPanel {
     select.addEventListener('change', () => {
       this.bedKey = select.value;
       this.refs.custom.hidden = this.bedKey !== 'custom';
+      this.showSize();
       this.schedule();
     });
-    add('bed', select);
+    add('printer', select);
     this.refs.select = select;
 
     const custom = el('div', 'tactile-map-custom');
@@ -1630,7 +1863,7 @@ class MapPanel {
       row.appendChild(input);
       custom.appendChild(row);
     }
-    add('bed', custom);
+    add('printer', custom);
     this.refs.custom = custom;
 
     const summary = el('p', 'braille-panel-help tactile-map-summary');
@@ -2091,6 +2324,11 @@ class MapPanel {
         this.syncReview();
         this.showRoutes();
         if (i === 1) this.scheduleRoutes(0);
+        if (this.sizeShownAt(i)) {
+          this.fitSize().catch((err) => {
+            announceError(err?.message || String(err), { source: SOURCE });
+          });
+        }
       },
       onBackFromFirst: () => this.chooseAgain(),
     });
@@ -2107,16 +2345,18 @@ class MapPanel {
         for (const node of group || []) section.appendChild(node);
       }
     };
-    const [s1, s2, s3, s4, s5] = this.steps.sections;
+    const [s1, s2, s3, s4, s5, s6] = this.steps.sections;
     this.fileSlot = null;
     // A route map fits its walk already: no trim switch for it.
     for (const node of p.trim || []) node.remove();
     if (type.key === 'place') {
+      // A place map has a size, so it prints at that size: no trim.
+      for (const node of p.trim || []) node.remove();
       fill(s1, [a.where]);
-      fill(s2, [a.scale]);
+      fill(s2, [a.scale, p.size, p.printer]);
       fill(s3, [a.landmarks]);
       fill(s4, [a.make]);
-      fill(s5, [p.intro, p.trim, p.bed, p.warnings, p.door, p.render]);
+      fill(s5, [p.intro, p.bed, p.warnings, p.door, p.render]);
     } else if (type.key === 'route') {
       this.routeList ??= createRouteOptions({
         onChoose: (i) => this.chooseRoute(i, 'list'),
@@ -2124,8 +2364,9 @@ class MapPanel {
       fill(s1, [a.where, a.to]);
       fill(s2, [a.travel, a.steps, [this.routeList.el]]);
       fill(s3, [a.landmarks]);
-      fill(s4, [a.make]);
-      fill(s5, [p.intro, p.bed, p.warnings, p.door, p.render]);
+      fill(s4, [p.size, p.printer]);
+      fill(s5, [a.make]);
+      fill(s6, [p.intro, p.bed, p.warnings, p.door, p.render]);
     } else {
       this.fileSlot = el('div', 'tactile-map-file-slot');
       fill(s1, [note(WORKFLOW_STRINGS.drawingChoose), [this.fileSlot]]);
@@ -2136,6 +2377,7 @@ class MapPanel {
         p.intro,
         note(WORKFLOW_STRINGS.drawingNorth),
         p.trim,
+        p.printer,
         p.bed,
         p.warnings,
         p.render,
@@ -2217,7 +2459,7 @@ class MapPanel {
     this.lastType = type.key;
     this.syncFitBox();
     this.cueForType();
-    this.trim = TRIM_BY_TYPE[type.key] ?? false;
+    this.trim = false;
     if (this.refs.trim) this.refs.trim.checked = this.trim;
     if (type.key === 'drawing') {
       if (this.plan.meta?.waiting) {
@@ -2270,7 +2512,8 @@ class MapPanel {
         return ROUTE_STRINGS.needNone;
       }
     }
-    if (key !== 'drawing' && index === 3 && this.source !== 'draft') {
+    const makeAt = key ? mapType(key).steps.indexOf('Make the map') : -1;
+    if (key !== 'drawing' && index === makeAt && this.source !== 'draft') {
       return WORKFLOW_STRINGS.needMap;
     }
     return null;
@@ -2460,6 +2703,7 @@ class MapPanel {
   chooseRoute(index, from) {
     if (!this.routes[index]) return;
     this.routeChosen = index;
+    this.forgetFit();
     if (from === 'map') {
       this.routeList?.choose(index);
       announce(ROUTE_STRINGS.chosen(ROUTE_STRINGS.route(this.routes[index])), {
@@ -2683,6 +2927,7 @@ class MapPanel {
       toStop: travel?.walk === 'to' ? stop : null,
       switches: detail.switches,
       walk: this.chosenWalk(osm),
+      keepSize: this.sizeOn(),
     });
     return {
       plan,
@@ -2797,6 +3042,7 @@ class MapPanel {
       await this.makeRouteDraft(osm, key);
       return;
     }
+    if (!this.typedSize && !this.fittedSize) await this.fitSize(osm);
     const made = await this.placeDraft(osm, this.currentDetail(osm));
     const { judged, found, nothing } = made;
     if (!found) {
@@ -2807,7 +3053,7 @@ class MapPanel {
       this.sayAddress(judged.refusal, true);
       return;
     }
-    const { plan, counts } = await this.keptEdits(made.plan, made.counts, osm);
+    let { plan, counts } = await this.keptEdits(made.plan, made.counts, osm);
     this.plan = plan;
     this.source = 'draft';
     this.draftKey = key;
@@ -2817,7 +3063,13 @@ class MapPanel {
     this.schedule(0);
     this.steps?.refresh();
     await this.measureNow();
-    const warnings = this.warningsOf(this.clearedPlan(this.labeled()));
+    let laid = this.clearedPlan(this.labeled());
+    ({ plan, counts, laid } = await this.redraftForBands(
+      osm,
+      () => this.placeDraft(osm, this.currentDetail(osm)),
+      { plan, counts, laid }
+    ));
+    const warnings = this.warningsOf(laid);
     this.draft = { counts, warnings: warnings.length };
     this.sayAddress(
       (warnings.length
@@ -2834,11 +3086,47 @@ class MapPanel {
   }
 
   /**
+   * A sheet of a typed size stays that size: when the numbers moved to the
+   * band or the north arrow's column took room after the draft, the face is
+   * drafted again on what the size now leaves, at most twice (the bands
+   * settle as the map changes little). Without a size typed, the size
+   * becomes the one the draft prints.
+   */
+  async redraftForBands(osm, remake, { plan, counts, laid }) {
+    let out = { plan, counts, laid };
+    // No size typed: the size is the one the draft prints, its bands and
+    // all, as the fields say (the face is not drawn again).
+    if (this.sizeOn() && !this.typedSize) {
+      this.fittedSize = this.sheetAround(this.plan.size);
+      this.draftKey = this.draftKeyOf(osm);
+      this.showSize();
+      this.schedule(0);
+      return out;
+    }
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (!this.sizeOn() || this.drawnForSize()) break;
+      const again = await remake();
+      if (!again?.plan) break;
+      const kept = await this.keptEdits(again.plan, again.counts, osm);
+      this.plan = kept.plan;
+      out = {
+        plan: kept.plan,
+        counts: kept.counts,
+        laid: this.clearedPlan(this.labeled()),
+      };
+    }
+    this.schedule(0);
+    return out;
+  }
+
+  /**
    * Make a route map: the walk between the two places (a lazy chunk) as
    * this panel's plan, said in one sentence with its length, crossings and
    * steps, then the editor opens on it. No walk is a sentence and no change.
    */
   async makeRouteDraft(osm, key = this.draftKeyOf(osm)) {
+    // The size the draft fits, when the size step has not worked it out.
+    if (!this.typedSize && !this.fittedSize) await this.fitSize(osm);
     const short = (p) => (p?.name || '').split(',')[0].trim();
     const from = short(osm.place);
     const to = short(osm.to);
@@ -2853,7 +3141,7 @@ class MapPanel {
       this.sayAddress(judged.refusal, true);
       return;
     }
-    const { plan, counts } = await this.keptEdits(made.plan, made.counts, osm);
+    let { plan, counts } = await this.keptEdits(made.plan, made.counts, osm);
     this.plan = plan;
     this.source = 'draft';
     this.draftKey = key;
@@ -2863,7 +3151,13 @@ class MapPanel {
     this.schedule(0);
     this.steps?.refresh();
     await this.measureNow();
-    const warnings = this.warningsOf(this.clearedPlan(this.labeled()));
+    let laid = this.clearedPlan(this.labeled());
+    ({ plan, counts, laid } = await this.redraftForBands(
+      osm,
+      () => this.routeDraft(osm, this.currentDetail(osm)),
+      { plan, counts, laid }
+    ));
+    const warnings = this.warningsOf(laid);
     this.draft = { counts, warnings: warnings.length };
     this.sayAddress(
       ADDRESS_STRINGS.routeReady(
@@ -3273,7 +3567,8 @@ class MapPanel {
       pdfName: PDF_NAME,
       unspelled: pdf.unspelled,
       tape: this.usesTape() ? this.tapeSummary(cleared) : null,
-      trimMm: this.trim ? sheet.marginMm : 0,
+      // Said as the sheet was cut: a map at a typed size is never trimmed.
+      trimMm: this.view?.trimmed ? sheet.marginMm : 0,
       numbersInMargin: Object.values(sheet.band).some(
         (side) => side > sheet.marginMm
       ),

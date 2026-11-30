@@ -916,7 +916,8 @@ export function createAddressSection({
   const parts = {
     where: [label, help, row, note, results],
     to: [toLabel, toHelp, toRow, toNote, toResults],
-    scale: [scaleChoice, orientationChoice],
+    // Width and height say which way the plate lies (the size step).
+    scale: [scaleChoice],
     travel: [travelChoice, transitBox],
     steps: [stepsChoice],
     landmarks: [
@@ -1723,11 +1724,13 @@ export function createAddressSection({
      * A walk's two places and the data around them, on foot only; null
      * before both places are picked or by bus and train. Says nothing.
      */
-    async routeArea() {
+    async routeArea({ anyTravel = false } = {}) {
       if (mode !== 'route' || !place || !dest) return null;
-      if (getTravel().mode !== 'walk') return null;
-      const { answer, box } = await pullRoute(place, dest);
-      return { elements: answer.elements, box, from: place, to: dest };
+      if (!anyTravel && getTravel().mode !== 'walk') return null;
+      const ends = walkEnds();
+      if (!ends.from || !ends.to) return null;
+      const { answer, box } = await pullRoute(ends.from, ends.to);
+      return { elements: answer.elements, box, from: ends.from, to: ends.to };
     },
     getScale: () => currentScale(),
     /** The plate's size changed: the ground each choice covers did too. */

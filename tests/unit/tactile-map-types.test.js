@@ -35,11 +35,19 @@ describe('the map types', () => {
     );
   });
 
-  it('each has five steps, the last one Check and print', () => {
+  it('each ends with Check and print: five steps, six for a route map with its size', () => {
     for (const t of MAP_TYPES) {
-      expect(t.steps).toHaveLength(5);
-      expect(t.steps[4]).toBe('Check and print');
+      expect(t.steps).toHaveLength(t.key === 'route' ? 6 : 5);
+      expect(t.steps.at(-1)).toBe('Check and print');
     }
+    expect(mapType('route').steps).toEqual([
+      'From and To',
+      'Choose the route',
+      'What to show',
+      'Size and printer',
+      'Make the map',
+      'Check and print',
+    ]);
     expect(mapType('place').steps).toEqual([
       'Where',
       'How much ground',

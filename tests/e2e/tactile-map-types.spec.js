@@ -168,7 +168,8 @@ test.describe('the three map types end to end', () => {
     await axeClean(page, 'route step 2, a journey picked');
 
     await nextStep(page, 3, 'What to show');
-    await nextStep(page, 4, 'Make the map');
+    await nextStep(page, 4, 'Size and printer');
+    await nextStep(page, 5, 'Make the map');
     await tabTo(page, '#tactileMapMake');
     await page.keyboard.press('Enter');
     // The sentence comes before the editor opens: Escape waits for it.
@@ -190,8 +191,8 @@ test.describe('the three map types end to end', () => {
     expect(stop).toBe('East Stevens Way NE & Benton Ln, 72');
     await page.keyboard.press('Escape');
     await expect(page.locator('#tactileMapMake')).toBeFocused();
-    await nextStep(page, 5, 'Check and print');
-    await axeClean(page, 'route step 5');
+    await nextStep(page, 6, 'Check and print');
+    await axeClean(page, 'route step 6');
   });
 
   test('a map from a drawing: raised whole until classed, then classed, rendered, and its README says what it is', async ({

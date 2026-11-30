@@ -1451,8 +1451,8 @@ test.describe('numbers on the map', () => {
             w: parameters.map_width_mm,
             h: parameters.map_height_mm,
           });
-          if (parameters.lead_lines && !window.__leadSet)
-            window.__leadSet = parameters;
+          if (parameters.lead_lines)
+            (window.__leadSets ||= []).push(parameters);
           return new Uint8Array(84);
         };
         panel.download = () => {};
@@ -1531,9 +1531,19 @@ test.describe('numbers on the map', () => {
     });
     expect(real.triangles, real.id).toBeGreaterThan(5000);
     // A map plate's leads through the engine itself, on an empty plate of its
-    // size: the plate with its leads holds more than the plate without.
+    // size: the plate with its leads holds more than the plate without. Each
+    // plate is handed every lead in its own frame (tenths of a millimeter),
+    // so the plate is the one a lead stands on.
     const realLeads = await page.evaluate(async () => {
-      const set = window.__leadSet;
+      const on = (p) =>
+        p.lead_lines.split('|').some((row) => {
+          const [x1, y1, , x2, y2] = row.split(':').map(Number);
+          return (
+            [x1, x2].every((x) => x >= 0 && x <= p.map_width_mm * 10) &&
+            [y1, y2].every((y) => y >= 0 && y <= p.map_height_mm * 10)
+          );
+        });
+      const set = window.__leadSets.find(on);
       const w = set.map_width_mm;
       const h = set.map_height_mm;
       const groups = [

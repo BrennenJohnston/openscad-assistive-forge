@@ -232,16 +232,13 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
 
     await nextStep(page, 5, 'Check and print');
     await axeClean(page, 'step 5');
-    // A place map starts trimmed: the shapes at Ferry Place sit in a box well
-    // inside the 480 x 360 face. Its band is 10 mm, wider at the sides whose
-    // numbers stand there (braille wedges to start), and the sheet cuts into
-    // two plates. Off, the whole face in its band cuts into four. The key is
-    // a piece a row: its title, its three kinds and the one place Named
-    // places numbers here, the address's own building (the others along the
-    // way hold no public place); on wedges a name too long for one wedge
-    // goes on to a piece of its own (two here).
-    const trim = page.locator('#tactileMapTrim');
-    await expect(trim).toBeChecked();
+    // A place map prints at its size, the whole 480 x 360 face in its band,
+    // with no trim to cut it: four plates. The key is a piece a row: its
+    // title, its three kinds and the one place Named places numbers here,
+    // the address's own building (the others along the way hold no public
+    // place); on wedges a name too long for one wedge goes on to a piece of
+    // its own (two here).
+    await expect(page.locator('#tactileMapTrim')).toHaveCount(0);
     const bedsNow = () =>
       page.evaluate(() => {
         const n = document
@@ -251,15 +248,7 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
       });
     const WEDGE_BEDS = await bedsNow();
     await expect(page.locator('#tactileMapSummary')).toHaveText(
-      `2 plates of 139 x 204 mm, A1 to A2. The key: 7 pieces on ${WEDGE_BEDS}.`
-    );
-    await trim.uncheck();
-    await expect(page.locator('#tactileMapSummary')).toHaveText(
       `4 plates of 250 x 198 mm, A1 to B2. The key: 7 pieces on ${WEDGE_BEDS}.`
-    );
-    await trim.check();
-    await expect(page.locator('#tactileMapSummary')).toHaveText(
-      `2 plates of 139 x 204 mm, A1 to A2. The key: 7 pieces on ${WEDGE_BEDS}.`
     );
     // The key follows Labels, braille wedges to start.
     await expect(page.locator('#tactileMapLabels')).toHaveValue('wedge');
@@ -315,7 +304,7 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     const download = await downloadPromise;
     const zip = await JSZip.loadAsync(readFileSync(await download.path()));
     const names = Object.keys(zip.files);
-    for (const id of ['A1', 'A2']) {
+    for (const id of ['A1', 'A2', 'B1', 'B2']) {
       expect(names).toContain(`tactile_map_${id}.stl`);
       expect(names).toContain(`levels_${id}.svg`);
     }
@@ -325,13 +314,13 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     }
     for (const bed of beds)
       expect(names).toContain(`tactile_map_${bed.id}.stl`);
-    expect(names).not.toContain('tactile_map_B1.stl');
     const readme = await zip.file('README.txt').async('string');
     expect(summary).toBe(
-      `2 plates of 139 x 204 mm, A1 to A2. The key: 5 pieces on ${TAPE_BEDS}.`
+      `4 plates of 250 x 198 mm, A1 to B2. The key: 5 pieces on ${TAPE_BEDS}.`
     );
+    // A place map prints at its size: the README says no trim.
     expect(readme).toContain(
-      'each 139 x 204 mm, trimmed to the shapes with a 10 mm margin, wider at the sides that hold numbers. Print one of each: A1, A2.'
+      'each 250 x 198 mm. Print one of each: A1, A2, B1, B2.'
     );
     expect(readme).toContain('\nKey\nSymbols: University of Oregon symbols.\n');
     expect(readme).toContain(
@@ -387,7 +376,7 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
       );
     }
     await expect(page.locator('#tactileMapRenderStatus')).toHaveText(
-      `The 2 map plates and the key on ${TAPE_BEDS} are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.`
+      `The 4 map plates and the key on ${TAPE_BEDS} are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.`
     );
   });
 
@@ -402,6 +391,16 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     // The cone, dragged 60 px right and 30 px down.
     const cone = await markRegion(page, '3600 Ferry Pl NE');
     await expect(cone).toHaveAttribute('data-movable', 'true');
+    // The model's first update can resize the picture just after the editor
+    // opens: aim once the cone holds still.
+    await expect
+      .poll(async () => {
+        const a = await cone.boundingBox();
+        await page.waitForTimeout(150);
+        const b = await cone.boundingBox();
+        return a.x === b.x && a.y === b.y && a.width === b.width;
+      })
+      .toBe(true);
     const box = await cone.boundingBox();
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
@@ -503,7 +502,9 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
       '#tactileMapAddress',
       '1701 NE Columbia Rd, Seattle, WA 98195'
     );
-    const first = page.locator('#tactileMapResults input[type="radio"]').first();
+    const first = page
+      .locator('#tactileMapResults input[type="radio"]')
+      .first();
     await expect(first).toBeFocused({ timeout: 15000 });
     // Each says what it is, so the two read differently.
     await expect(page.locator('#tactileMapResults label')).toHaveText([
@@ -515,7 +516,9 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await expect(status).toHaveText(missing);
     // Shown under the places as well, where step 1 can see it.
     await expect(page.locator('#tactileMapPlaceNumberNote')).toBeVisible();
-    await expect(page.locator('#tactileMapPlaceNumberNote')).toHaveText(missing);
+    await expect(page.locator('#tactileMapPlaceNumberNote')).toHaveText(
+      missing
+    );
     await page.keyboard.press('Space');
     await expect(first).toBeChecked();
     await nextStep(page, 2, 'How much ground');
