@@ -249,6 +249,9 @@ export function createReviewMap({
   header.appendChild(customizer);
   const title = el('h2', 'drawing-editor-title map-review-title', S.title);
   title.id = 'mapReviewTitle';
+  // The region is named by this heading once the heading is in the page: a
+  // name that points at an element not there yet names nothing.
+  host.setAttribute('aria-labelledby', title.id);
   title.tabIndex = -1;
   header.appendChild(title);
   const button = (text, className, action) => {
@@ -1473,6 +1476,7 @@ export function createReviewMap({
       clearTimeout(labelTimer);
       clearTimeout(describeLater);
       footWatch.unwatch();
+      host.removeAttribute('aria-labelledby');
       root.remove();
     },
   };

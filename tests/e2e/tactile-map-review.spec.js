@@ -131,6 +131,9 @@ test.describe('the review map, 1280 x 720', () => {
       page.locator('.preview-canvas-section.has-map-review')
     ).toHaveCount(1);
     await expect(page.locator('#mapReviewTitle')).toHaveText('Map of the area');
+    await expect(page.locator('#mapReviewSurface')).toHaveAccessibleName(
+      'Map of the area'
+    );
     await pickStation(page);
     await expect(page.locator('#mapReviewNote')).toBeHidden();
     await expect(page.locator('.map-review-dot--start')).toHaveCount(1);

@@ -640,7 +640,6 @@ export class PreviewManager {
       surface.id = 'mapReviewSurface';
       surface.className = 'map-review-surface hidden';
       surface.setAttribute('role', 'region');
-      surface.setAttribute('aria-labelledby', 'mapReviewTitle');
       surface.hidden = true;
       this.container.appendChild(surface);
     }
