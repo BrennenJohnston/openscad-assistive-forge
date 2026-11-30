@@ -230,13 +230,14 @@ describe('the address section', () => {
     mount(vi.fn(() => answer()));
     expect(note().hidden).toBe(true);
     expect(input().getAttribute('aria-describedby')).toBe(
-      'tactileMapAddressHelp tactileMapAddressNote'
+      'tactileMapAddressHelp'
     );
     // The line stands in step 1 beside the field, not in step 4's box.
     expect(
       document.getElementById('tactileMapSteps-step-1').contains(note())
     ).toBe(true);
     type('IHDD');
+    searchBtn().focus();
     searchBtn().click();
     expect(note().textContent).toBe('Searching for IHDD...');
     await vi.waitFor(() =>
@@ -247,6 +248,9 @@ describe('the address section', () => {
     expect(note().hidden).toBe(false);
     // Shown, not live: the announcer says the sentence once.
     expect(note().getAttribute('aria-live')).toBeNull();
+    // Focus back in the field, whose Search button was off while it searched.
+    expect(document.activeElement).toBe(input());
+    expect(searchBtn().disabled).toBe(false);
     answer = async () => PLACES;
     type('1000 4th Ave, Seattle, WA');
     searchBtn().click();
@@ -311,12 +315,12 @@ describe('the address section', () => {
       "No place numbered 1701 is in the map data, so the places found lack it. Search the building's name instead, or pick one and drag the destination onto the right building in the editor.";
     expect(status()).toBe(sentence);
     // Shown under the places too: the status box stands in step 4.
-    expect(document.getElementById('tactileMapPlaceNumberNote').textContent).toBe(
-      sentence
-    );
-    expect(results().contains(document.getElementById('tactileMapPlaceNumberNote'))).toBe(
-      true
-    );
+    expect(
+      document.getElementById('tactileMapPlaceNumberNote').textContent
+    ).toBe(sentence);
+    expect(
+      results().contains(document.getElementById('tactileMapPlaceNumberNote'))
+    ).toBe(true);
     expect(announce).toHaveBeenCalledWith(sentence, { source: 'tactile-map' });
     expect(withdrawAnnouncement).not.toHaveBeenCalled();
     radios()[0].click();

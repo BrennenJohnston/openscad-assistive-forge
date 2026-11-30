@@ -634,6 +634,15 @@ export class PreviewManager {
       surface.hidden = true;
       this.container.appendChild(surface);
     }
+    // The tactile map's review map, the same way.
+    if (!document.getElementById('mapReviewSurface')) {
+      const surface = document.createElement('div');
+      surface.id = 'mapReviewSurface';
+      surface.className = 'map-review-surface hidden';
+      surface.setAttribute('role', 'region');
+      surface.hidden = true;
+      this.container.appendChild(surface);
+    }
 
     // Detect initial theme
     this.currentTheme = this.detectTheme();
@@ -1484,6 +1493,9 @@ export class PreviewManager {
       // otherwise spend on the camera. A button or a table row is not an INPUT,
       // so the guard below does not cover it.
       if (this._isEditorSurfaceActive) return;
+      // The tactile map's review map stands in the model's place the same
+      // way, with its own arrows and its own buttons.
+      if (this.container?.closest('.has-map-review')) return;
 
       // Ignore if focus is in an input field
       if (

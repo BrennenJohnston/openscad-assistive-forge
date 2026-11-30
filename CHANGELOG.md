@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A tactile map's first steps show a map of the area in place of the 3D view.
+  The start and destination, or a place map's address, are dots you can
+  click, tap, drag or carry by keys onto the exact spot, so a search only has
+  to land nearby; a name the address search does not know is looked for on
+  the map, and a place it cannot find is placed by hand.
+
 ### Fixed
 
 - A route map looks wider for a walk when none joins its two places in the
@@ -16,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tactile map's address search says what it found under its own field, and
   each place found says what it is ("Station:", "Street:", "Service road:"), so
   two places of one name read differently.
+- After a tactile map search that finds nothing, the focus stays in its field
+  instead of falling to the page, and a screen reader hears the outcome once.
 
 ## [5.9.0] - 2026-11-28
 

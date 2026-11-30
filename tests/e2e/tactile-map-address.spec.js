@@ -131,8 +131,10 @@ test.describe('the address section', () => {
     );
 
     await page.keyboard.press('ArrowDown');
+    // The review map shows the place, not an empty plate, so the pick says
+    // only what was picked.
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
-      `${NOMINATIM[1].display_name} picked. The preview shows an empty plate until you make the map.`
+      `${NOMINATIM[1].display_name} picked.`
     );
   });
 
@@ -301,7 +303,10 @@ test.describe('the address section', () => {
     );
     await expect(box).toHaveText(/^Draft map ready: \d+ of \d+ features on/);
     await expect(box).not.toHaveClass(/is-failed/);
-    expect(tiles).toEqual(['15/5251/11437.mvt']);
+    // The draft's tile, among the ones the review map loaded for its view;
+    // the two share one tile source, so no tile is fetched twice.
+    expect(tiles).toContain('15/5251/11437.mvt');
+    expect(new Set(tiles).size).toBe(tiles.length);
     expect(overpass).toEqual([]);
   });
 
@@ -353,8 +358,9 @@ test.describe('the address section', () => {
     await page.locator('#tactileMapToSearch').click();
     const note = page.locator('#tactileMapToNote');
     await expect(note).toBeVisible({ timeout: 15000 });
+    // The review map shows the area, so the sentence names its place tool.
     await expect(note).toHaveText(
-      'No place found for IHDD. Try adding the city or a postal code.'
+      'No place found for IHDD. Search for a place near it, or press Place the destination and click the map where it is.'
     );
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
       'Step 1 of 5: From and To'
@@ -362,9 +368,12 @@ test.describe('the address section', () => {
     await expect(page.locator('#tactileMapSteps-step-1')).toContainText(
       'No place found for IHDD.'
     );
+    // Focus is back in the field to type again; the sentence was said once,
+    // so the field's description stays its short help.
+    await expect(page.locator('#tactileMapTo')).toBeFocused();
     await expect(page.locator('#tactileMapTo')).toHaveAttribute(
       'aria-describedby',
-      'tactileMapToHelp tactileMapToNote'
+      'tactileMapToHelp'
     );
   });
 

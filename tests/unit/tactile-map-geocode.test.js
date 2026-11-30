@@ -119,12 +119,28 @@ describe('createGeocoder().searchPlaces', () => {
     ]);
   });
 
+  it('prefers places near a place already found, by a view box it does not keep to', async () => {
+    const fetch = answer([]);
+    const { searchPlaces } = createGeocoder({ fetch, now: () => 10_000 });
+    await searchPlaces('IHDD', { near: { lat: 47.65, lon: -122.3 } });
+    const url = new URL(fetch.mock.calls[0][0]);
+    expect(url.searchParams.get('viewbox')).toBe(
+      '-122.32000,47.67000,-122.28000,47.63000'
+    );
+    expect(url.searchParams.has('bounded')).toBe(false);
+    const plain = answer([]);
+    await createGeocoder({ fetch: plain, now: () => 10_000 }).searchPlaces(
+      'IHDD'
+    );
+    expect(new URL(plain.mock.calls[0][0]).searchParams.has('viewbox')).toBe(
+      false
+    );
+  });
+
   it('says what a place is in plain words: a station, a street, a service road, a building', () => {
     // The pairs Nominatim answered on 2026-11-29 for "University of
     // Washington Station, Seattle WA" and "1701 NE Columbia Rd".
-    expect(kindWords({ category: 'railway', type: 'station' })).toBe(
-      'station'
-    );
+    expect(kindWords({ category: 'railway', type: 'station' })).toBe('station');
     expect(kindWords({ category: 'highway', type: 'unclassified' })).toBe(
       'street'
     );

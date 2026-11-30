@@ -205,6 +205,29 @@
   --drawing-editor-level-1: #1f5fa8;
   --drawing-editor-level-2: #e07a1f;
   --drawing-editor-level-3: #a6c72b;
+
+  /* The review map (a tactile map's area before it is made): a street map
+     drawn from the theme's own scales, so a theme change reaches it. Its
+     chosen route is the editor's route color, so the two read alike. */
+  --map-review-ground: var(--color-bg-primary);
+  --map-review-green: var(--green-4);
+  --map-review-water: var(--teal-6);
+  --map-review-waterway: var(--teal-8);
+  --map-review-plaza: var(--slate-4);
+  --map-review-building: var(--slate-5);
+  --map-review-building-edge: var(--slate-7);
+  --map-review-road-major: var(--slate-11);
+  --map-review-road: var(--slate-10);
+  --map-review-road-minor: var(--slate-9);
+  --map-review-path: var(--slate-9);
+  --map-review-crossing: var(--slate-12);
+  --map-review-steps: var(--amber-9);
+  --map-review-rail: var(--slate-8);
+  --map-review-label: var(--color-text-primary);
+  --map-review-start: var(--color-text-primary);
+  --map-review-destination: var(--red-9);
+  --map-review-route: var(--drawing-editor-level-2);
+  --map-review-route-other: var(--slate-11);
 }
 
 /* ============================================================================

@@ -18,9 +18,14 @@
  * the site's origin. Its usage policy asks for the page's own Origin and
  * Referer, which a browser sends, and no client name of another app.
  *
+ * The policy also asks that an app follow the tiles' caching and make no
+ * request it does not need: every tile fetched is kept for the session in a
+ * tile source, so the map a person looks around and the draft made from it
+ * fetch each tile once.
+ *
  * Errors carry a `code`: 'refused' (a refusal or a blocked answer),
  * 'no-answer' (nothing within the wait, offline, or stopped), 'no-data'
- * (bytes that are not a tile).
+ * (bytes that are not a tile), 'rate' (the service asked to slow down).
  *
  * No DOM here.
  *
@@ -39,9 +44,11 @@ export const ZOOM = 15;
 export const TIMEOUT_MS = 20000;
 /** How far the end of a walk may be from a walk it meets, in meters. */
 export const SNAP_M = 1;
+/** How many tiles a tile source keeps; the one used longest ago goes first. */
+export const TILE_CACHE_MAX = 64;
 
 /** Tile units per tile: one grid for every tile, whatever its layers say. */
-const UNITS = 4096;
+export const UNITS = 4096;
 const EARTH_M = 40075016.686;
 const ATTRIBUTION = 'Map data from OpenStreetMap contributors, ODbL';
 
@@ -83,7 +90,7 @@ function fail(code, message) {
 const worldUnits = (z) => 2 ** z * UNITS;
 
 /** A latitude and longitude to world units at a zoom (y down). */
-function toUnits(lat, lon, z = ZOOM) {
+export function toUnits(lat, lon, z = ZOOM) {
   const s = Math.sin((lat * Math.PI) / 180);
   return [
     ((lon + 180) / 360) * worldUnits(z),
@@ -92,7 +99,7 @@ function toUnits(lat, lon, z = ZOOM) {
 }
 
 /** World units back to a latitude and longitude. */
-function toLatLon(x, y, z = ZOOM) {
+export function toLatLon(x, y, z = ZOOM) {
   const n = Math.PI * (1 - (2 * y) / worldUnits(z));
   return {
     lat: (Math.atan(Math.sinh(n)) * 180) / Math.PI,
@@ -101,7 +108,7 @@ function toLatLon(x, y, z = ZOOM) {
 }
 
 /** Meters on the ground per world unit at a latitude. */
-const metersPerUnit = (lat, z = ZOOM) =>
+export const metersPerUnit = (lat, z = ZOOM) =>
   (EARTH_M * Math.cos((lat * Math.PI) / 180)) / worldUnits(z);
 
 /**
@@ -146,19 +153,96 @@ export function tileRange(where) {
   return out;
 }
 
+/** A tile's address on the service. */
+export const tileUrl = (tile) =>
+  TILE_URL.replace('{z}', tile.z).replace('{x}', tile.x).replace('{y}', tile.y);
+
 /** Fetch one tile's bytes: empty for a tile with nothing in it. */
 async function fetchTile(tile, { fetchImpl, signal }) {
-  const url = TILE_URL.replace('{z}', tile.z)
-    .replace('{x}', tile.x)
-    .replace('{y}', tile.y);
-  const response = await fetchImpl(url, { signal });
+  const response = await fetchImpl(tileUrl(tile), { signal });
   if (response.status === 204 || response.status === 404) {
     return new Uint8Array(0);
+  }
+  if (response.status === 429) {
+    throw fail('rate', `${TILES_NAME} asked this site to slow down.`);
   }
   if (!response.ok) {
     throw fail('refused', `${TILES_NAME} answered ${response.status}.`);
   }
   return new Uint8Array(await response.arrayBuffer());
+}
+
+/** The answer, or a failure as soon as the signal stops the wait for it. */
+function untilStopped(answer, signal) {
+  if (!signal) return answer;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new Error('The wait for a tile was stopped.'));
+    if (signal.aborted) {
+      stop();
+      return;
+    }
+    signal.addEventListener('abort', stop, { once: true });
+    answer.then(
+      (bytes) => {
+        signal.removeEventListener('abort', stop);
+        resolve(bytes);
+      },
+      (error) => {
+        signal.removeEventListener('abort', stop);
+        reject(error);
+      }
+    );
+  });
+}
+
+/**
+ * A source of tiles that keeps each one it fetched: a second ask for a tile
+ * waits on the first, and a failed fetch is forgotten so the next ask tries
+ * again. It keeps at most `max` tiles, letting go of the one asked for least
+ * recently. A fetch runs on its own time limit, never on an asker's signal:
+ * one asker giving up (a map moved on) must not stop a tile another waits on.
+ *
+ * @param {{ fetch?: Function, max?: number, timeoutMs?: number }} [deps]
+ * @returns {{ get: (tile: {z: number, x: number, y: number}, options?: {signal?: AbortSignal}) => Promise<Uint8Array>, size: () => number }}
+ */
+export function createTileSource({
+  fetch: fetchImpl = globalThis.fetch,
+  max = TILE_CACHE_MAX,
+  timeoutMs = TIMEOUT_MS,
+} = {}) {
+  const kept = new Map();
+  return {
+    get(tile, { signal } = {}) {
+      const url = tileUrl(tile);
+      let asked = kept.get(url);
+      if (asked) {
+        kept.delete(url);
+      } else {
+        const limit = new AbortController();
+        const timer = setTimeout(() => limit.abort(), timeoutMs);
+        asked = fetchTile(tile, { fetchImpl, signal: limit.signal });
+        asked.then(
+          () => clearTimeout(timer),
+          () => {
+            clearTimeout(timer);
+            if (kept.get(url) === asked) kept.delete(url);
+          }
+        );
+      }
+      kept.set(url, asked);
+      while (kept.size > max) kept.delete(kept.keys().next().value);
+      return untilStopped(asked, signal);
+    },
+    size: () => kept.size,
+  };
+}
+
+let shared = null;
+
+/** The page's one tile source, shared by the map you look around and the draft. */
+export function sharedTileSource() {
+  shared ||= createTileSource();
+  return shared;
 }
 
 /** Clip a line (world units) to a square; the pieces inside it. */
@@ -458,7 +542,10 @@ function touches(points, area, closed = false) {
  * @param {number} [args.lon]
  * @param {number} [args.radiusM]
  * @param {{south: number, west: number, north: number, east: number}} [args.box]
- * @param {Function} [args.fetch] - injected for tests
+ * @param {Function} [args.fetch] - injected for tests: the pull then has a
+ *   tile source of its own, so no test is answered from another's tiles
+ * @param {ReturnType<typeof createTileSource>} [args.source] - where the
+ *   tiles come from; the page's shared source when neither is given
  * @param {AbortSignal} [args.signal]
  * @param {number} [args.timeoutMs]
  * @returns {Promise<{elements: object[], bytes: number, ms: number, attribution: string, host: string, remark: null}>}
@@ -468,9 +555,12 @@ export async function pullTiles({
   lon,
   radiusM,
   box,
-  fetch: fetchImpl = globalThis.fetch,
-  signal,
+  fetch: fetchImpl,
   timeoutMs = TIMEOUT_MS,
+  source = fetchImpl
+    ? createTileSource({ fetch: fetchImpl, timeoutMs })
+    : sharedTileSource(),
+  signal,
   online = () => globalThis.navigator?.onLine !== false,
 } = {}) {
   const where = box ? { box } : { lat, lon, radiusM };
@@ -491,13 +581,13 @@ export async function pullTiles({
   try {
     fetched = await Promise.all(
       tiles.map((tile) =>
-        fetchTile(tile, { fetchImpl, signal: controller.signal }).then(
-          (bytes) => ({ tile, bytes })
-        )
+        source
+          .get(tile, { signal: controller.signal })
+          .then((bytes) => ({ tile, bytes }))
       )
     );
   } catch (error) {
-    // Stop the other tiles of the pull: one failed tile fails it.
+    // Stop waiting for the other tiles of the pull: one failed tile fails it.
     controller.abort();
     if (typeof error?.code === 'string') throw error;
     if (timedOut || signal?.aborted || !online()) {
