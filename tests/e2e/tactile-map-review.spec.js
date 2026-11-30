@@ -645,6 +645,11 @@ test.describe('the review map on a phone, 412 x 915', () => {
   });
 });
 
+// A phone held sideways, as layout.css asks for it. A browser that reports
+// no touch pointer (Playwright's Firefox) never matches.
+const SIDEWAYS_QUERY =
+  '(orientation: landscape) and (pointer: coarse) and (max-height: 500px)';
+
 test.describe('the review map held sideways, 667 x 375', () => {
   test.use({ viewport: { width: 667, height: 375 }, hasTouch: true });
 
@@ -731,6 +736,10 @@ test.describe('the review map held sideways, 667 x 375', () => {
     test.setTimeout(120_000);
     await routeServices(page);
     await openRouteMap(page);
+    test.skip(
+      !(await page.evaluate((q) => matchMedia(q).matches, SIDEWAYS_QUERY)),
+      'this browser does not report a touch screen held sideways'
+    );
     const toggle = page.locator('#mobileDrawerToggle');
     const drawer = async (open) => {
       if (((await toggle.getAttribute('aria-expanded')) === 'true') !== open) {
