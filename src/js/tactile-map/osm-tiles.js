@@ -379,37 +379,114 @@ function nearestOnSegment([px, py], [ax, ay], [bx, by]) {
   return { d: Math.hypot(px - x, py - y), x, y, t };
 }
 
+/** The grid that keeps the end-snapping search near-linear, in world units. */
+const SNAP_CELL = 64;
+
 /**
  * Snap the ends of walks onto the walks they meet: onto a point of the other
  * line when one is that close, else onto a new point put into its segment.
+ *
+ * Each segment is kept in the grid cells within snapping distance of it, so
+ * an end looks only at the segments near it: a map a few kilometers across
+ * holds tens of thousands of lines, and looking at every segment for every
+ * end took minutes. A segment that changes (a point put into it, or its line's
+ * end moved) is replaced in the grid, so each end sees the lines as the ends
+ * before it left them, and the result is the one a look at every segment
+ * gives, ties going to the segment met first in the lines' order.
+ *
+ * @param {Array<{points: number[][]}>} lines - changed in place
+ * @param {number} snapUnits
  */
-function snapEnds(lines, snapUnits) {
+export function snapEnds(lines, snapUnits) {
+  const grid = new Map();
+  const cellKey = (x, y) => `${x},${y}`;
+  const file = (seg) => {
+    const [a, b] = [seg.a, seg.b];
+    const x0 = Math.floor((Math.min(a[0], b[0]) - snapUnits) / SNAP_CELL);
+    const x1 = Math.floor((Math.max(a[0], b[0]) + snapUnits) / SNAP_CELL);
+    const y0 = Math.floor((Math.min(a[1], b[1]) - snapUnits) / SNAP_CELL);
+    const y1 = Math.floor((Math.max(a[1], b[1]) + snapUnits) / SNAP_CELL);
+    for (let x = x0; x <= x1; x += 1) {
+      for (let y = y0; y <= y1; y += 1) {
+        const k = cellKey(x, y);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(seg);
+      }
+    }
+    return seg;
+  };
+  // Each line's first and last segment, which move with its ends.
+  const firstOf = new Map();
+  const lastOf = new Map();
+  lines.forEach((line, order) => {
+    const pts = line.points;
+    for (let i = 0; i + 1 < pts.length; i += 1) {
+      const seg = file({ line, order, a: pts[i], b: pts[i + 1], dead: false });
+      if (i === 0) firstOf.set(line, seg);
+      if (i + 2 === pts.length) lastOf.set(line, seg);
+    }
+  });
+  /** A live segment replaced by new ones, its line's ends kept track of. */
+  const replace = (seg, parts) => {
+    seg.dead = true;
+    const filed = parts.map(([a, b]) =>
+      file({ line: seg.line, order: seg.order, a, b, dead: false })
+    );
+    if (firstOf.get(seg.line) === seg) firstOf.set(seg.line, filed[0]);
+    if (lastOf.get(seg.line) === seg) lastOf.set(seg.line, filed.at(-1));
+  };
+  /** Where a segment stands along its line now, for ties. */
+  const along = (seg) => {
+    const pts = seg.line.points;
+    for (let i = 0; i + 1 < pts.length; i += 1) {
+      if (pts[i] === seg.a && pts[i + 1] === seg.b) return i;
+    }
+    return -1;
+  };
+  const earlier = (x, y) =>
+    x.order !== y.order ? x.order < y.order : along(x) < along(y);
+
   for (const line of lines) {
     for (const end of [0, line.points.length - 1]) {
       const p = line.points[end];
+      const near =
+        grid.get(
+          cellKey(Math.floor(p[0] / SNAP_CELL), Math.floor(p[1] / SNAP_CELL))
+        ) || [];
       let best = null;
-      for (const other of lines) {
-        if (other === line) continue;
-        const pts = other.points;
-        for (let i = 0; i + 1 < pts.length; i += 1) {
-          const n = nearestOnSegment(p, pts[i], pts[i + 1]);
-          if (n.d <= snapUnits && (!best || n.d < best.d)) {
-            best = { ...n, other, i };
-          }
+      for (const seg of near) {
+        if (seg.dead || seg.line === line) continue;
+        const n = nearestOnSegment(p, seg.a, seg.b);
+        if (n.d > snapUnits) continue;
+        if (
+          !best ||
+          n.d < best.d ||
+          (n.d === best.d && earlier(seg, best.seg))
+        ) {
+          best = { ...n, seg };
         }
       }
       if (!best || best.d === 0) continue;
-      const pts = best.other.points;
-      const a = pts[best.i];
-      const b = pts[best.i + 1];
+      const { seg } = best;
+      const { a, b } = seg;
       const da = Math.hypot(p[0] - a[0], p[1] - a[1]);
       const db = Math.hypot(p[0] - b[0], p[1] - b[1]);
-      if (da <= snapUnits && da <= db) line.points[end] = a;
-      else if (db <= snapUnits) line.points[end] = b;
+      let to;
+      if (da <= snapUnits && da <= db) to = a;
+      else if (db <= snapUnits) to = b;
       else {
-        const q = [best.x, best.y];
-        pts.splice(best.i + 1, 0, q);
-        line.points[end] = q;
+        to = [best.x, best.y];
+        seg.line.points.splice(along(seg) + 1, 0, to);
+        replace(seg, [
+          [a, to],
+          [to, b],
+        ]);
+      }
+      line.points[end] = to;
+      // This line's own end segment now runs to the point it moved to.
+      const own = end === 0 ? firstOf.get(line) : lastOf.get(line);
+      if (own && !own.dead) {
+        replace(own, [end === 0 ? [to, own.b] : [own.a, to]]);
       }
     }
   }

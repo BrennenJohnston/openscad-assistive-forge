@@ -475,7 +475,7 @@ describe('a route by bus and train', () => {
     await pickTo();
     next().click();
     expect($('tactileMapSteps-heading').textContent).toBe(
-      'Step 2 of 5: How you travel'
+      'Step 2 of 5: Choose the route'
     );
   }
 

@@ -388,6 +388,122 @@ test.describe('the review map, 1280 x 720', () => {
     await expect(page.locator('#mapReviewSurface')).toBeVisible();
   });
 
+  test('offers the walks in the second step, chosen in the list or on the map, and the draft follows the one chosen', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 180_000,
+    });
+    await pickStation(page);
+    await page.locator('[data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    // The picture's help changes for the routes only once NVDA has moved on
+    // from the picture: not while it has the focus, nor at the blur.
+    await page.locator('.map-review-picture').focus();
+    await page.evaluate(() => {
+      const svg = document.querySelector('.map-review-picture');
+      window.__helpEarly = 0;
+      svg.addEventListener(
+        'blur',
+        () => {
+          window.__blurAt = performance.now();
+        },
+        { once: true }
+      );
+      new MutationObserver(() => {
+        const since = performance.now() - (window.__blurAt ?? Infinity);
+        if (document.activeElement === svg || since < 200) {
+          window.__helpEarly += 1;
+        }
+      }).observe(document.getElementById('mapReviewHelp'), {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    await goToStep(page, 2);
+    await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
+      'Step 2 of 5: Choose the route'
+    );
+    await expect(page.locator('#mapReviewHelp')).toHaveText(
+      /^Arrows move between dots and routes;/
+    );
+    expect(await page.evaluate(() => window.__helpEarly)).toBe(0);
+    const radios = page.locator('#tactileMapRouteList input[type="radio"]');
+    await expect(radios.first()).toBeChecked({ timeout: 30_000 });
+    const count = await radios.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(page.locator('#tactileMapRoutesStatus')).toHaveText(
+      new RegExp(`^${count} routes on foot; the chosen one goes via `)
+    );
+    await expect(page.locator('.map-review-route')).toHaveCount(count);
+    await expect(page.locator('.map-review-route--chosen')).toHaveCount(1);
+
+    // By keys: End reaches the route of the highest number with a label on
+    // the map (the first is chosen at the start), Enter chooses it.
+    const shown = async () =>
+      (
+        await page
+          .locator('.map-review-route-label:not([display])')
+          .evaluateAll((nodes) => nodes.map((n) => Number(n.dataset.route)))
+      ).sort((a, b) => a - b);
+    const last = (await shown()).at(-1);
+    expect(last).toBeGreaterThan(0);
+    await page.locator('.map-review-picture').focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(radios.nth(last)).toBeChecked();
+
+    // A click on another route's label on the map chooses it in the list.
+    const other = page.locator(
+      '.map-review-route-label:not([display]):not(.is-chosen)'
+    );
+    const pick = Number(await other.first().getAttribute('data-route'));
+    const box = await other.first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(radios.nth(pick)).toBeChecked();
+    await expect(
+      page.locator(`.map-review-route-label[data-route="${pick}"]`)
+    ).toHaveClass(/is-chosen/);
+
+    // A route that is not the shortest, so the draft's length tells which
+    // walk it drew: chosen in the list when the map's click took the first.
+    let drawn = pick;
+    if (drawn === 0) {
+      await radios.nth(last).check();
+      drawn = last;
+    }
+    await expect(
+      page.locator(`.map-review-route-label[data-route="${drawn}"]`)
+    ).toHaveClass(/is-chosen/);
+    const metresOf = async (i) =>
+      (
+        await page
+          .locator(`label[for="tactileMapRoute-${i + 1}"]`)
+          .textContent()
+      ).match(/: (\d+) m,/)[1];
+    const metres = await metresOf(drawn);
+    expect(metres).not.toBe(await metresOf(0));
+
+    // The chosen walk alone after the routes step, and the draft draws it.
+    await goToStep(page, 3);
+    await expect(page.locator('.map-review-route')).toHaveCount(1);
+    await goToStep(page, 4);
+    await page.locator('#tactileMapMake').click();
+    await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
+      new RegExp(
+        `^Route map ready: a ${metres} m walk from University of Washington`
+      ),
+      { timeout: 60_000 }
+    );
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);
@@ -482,7 +598,57 @@ test.describe('the review map on a phone, 412 x 915', () => {
     );
     await expect(place).toHaveAttribute('aria-pressed', 'false');
   });
+
+  test("a finger on a route's label chooses it, each label a finger's target", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    const toggle = page.locator('#mobileDrawerToggle');
+    const drawer = async (open) => {
+      if (((await toggle.getAttribute('aria-expanded')) === 'true') !== open) {
+        await toggle.tap();
+      }
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+    };
+    await drawer(true);
+    await pickStation(page);
+    await drawer(false);
+    await page.locator('.map-review [data-action="zoom-out"]').tap();
+    await page.locator('[data-action="tool-place-destination"]').tap();
+    const at = await clientOf(page, CLINIC);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /Destination: in Center on Human Development and Disability Clinic\.$/
+    );
+    await drawer(true);
+    await page.locator('#tactileMapSteps-next').tap();
+    const radios = page.locator('#tactileMapRouteList input[type="radio"]');
+    await expect(radios.first()).toBeChecked({ timeout: 30_000 });
+    await drawer(false);
+    const labels = page.locator('.map-review-route-label:not([display])');
+    await expect(labels.first()).toBeVisible();
+    for (const box of await labels.evaluateAll((nodes) =>
+      nodes.map((n) => n.getBoundingClientRect().toJSON())
+    )) {
+      expect(box.height).toBeGreaterThanOrEqual(43.5);
+      expect(box.width).toBeGreaterThanOrEqual(43.5);
+    }
+    const other = page.locator(
+      '.map-review-route-label:not([display]):not(.is-chosen)'
+    );
+    const pick = Number(await other.first().getAttribute('data-route'));
+    const box = await other.first().boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(radios.nth(pick)).toBeChecked();
+  });
 });
+
+// A phone held sideways, as layout.css asks for it. A browser that reports
+// no touch pointer (Playwright's Firefox) never matches.
+const SIDEWAYS_QUERY =
+  '(orientation: landscape) and (pointer: coarse) and (max-height: 500px)';
 
 test.describe('the review map held sideways, 667 x 375', () => {
   test.use({ viewport: { width: 667, height: 375 }, hasTouch: true });
@@ -562,5 +728,87 @@ test.describe('the review map held sideways, 667 x 375', () => {
     );
     await expect(page.locator('.app-header')).toBeVisible();
     await expect(own).toBeHidden();
+  });
+
+  test('fits the routes again when the Customizer closes, until the map is moved', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    test.skip(
+      !(await page.evaluate((q) => matchMedia(q).matches, SIDEWAYS_QUERY)),
+      'this browser does not report a touch screen held sideways'
+    );
+    const toggle = page.locator('#mobileDrawerToggle');
+    const drawer = async (open) => {
+      if (((await toggle.getAttribute('aria-expanded')) === 'true') !== open) {
+        await page
+          .locator(open ? '.map-review-customizer' : '#mobileDrawerToggle')
+          .click();
+      }
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+    };
+    await drawer(true);
+    await pickStation(page);
+    await drawer(false);
+    // The picture grows as the Customizer closes: read where the clinic is
+    // once its size holds still.
+    const picture = page.locator('.map-review-picture');
+    await expect
+      .poll(async () => {
+        const a = await picture.boundingBox();
+        await page.waitForTimeout(150);
+        const b = await picture.boundingBox();
+        return a.width === b.width && a.height === b.height;
+      })
+      .toBe(true);
+    await page.locator('.map-review [data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /Destination: in Center on Human Development and Disability Clinic\.$/
+    );
+    await drawer(true);
+    await page.locator('#tactileMapSteps-next').click();
+    await expect(
+      page.locator('#tactileMapRouteList input[type="radio"]').first()
+    ).toBeChecked({ timeout: 30_000 });
+    await drawer(false);
+    // Fitted with the Customizer open, the routes would shrink to about an
+    // eighth of the map's width once it closes (measured 13 percent); fitted
+    // again, on this short map limited by its height, about a fifth (23
+    // percent), and both dots stand inside it.
+    const spread = () =>
+      page.evaluate(() => {
+        const pic = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const boxes = [...document.querySelectorAll('.map-review-route')].map(
+          (p) => p.getBoundingClientRect()
+        );
+        const left = Math.min(...boxes.map((b) => b.left));
+        const right = Math.max(...boxes.map((b) => b.right));
+        const inside = [...document.querySelectorAll('.map-review-dot')].every(
+          (d) => {
+            const b = d.getBoundingClientRect();
+            const x = b.left + b.width / 2;
+            const y = b.bottom - 4;
+            return (
+              x > pic.left && x < pic.right && y > pic.top && y < pic.bottom
+            );
+          }
+        );
+        return { share: (right - left) / pic.width, inside };
+      });
+    await expect.poll(async () => (await spread()).share).toBeGreaterThan(0.18);
+    expect((await spread()).inside).toBe(true);
+    // Moved by the person, the view stays as they left it.
+    await page.locator('.map-review [data-action="zoom-out"]').click();
+    const moved = await viewOf(page);
+    await drawer(true);
+    await drawer(false);
+    expect((await viewOf(page)).w).toBeCloseTo(moved.w, 0);
   });
 });

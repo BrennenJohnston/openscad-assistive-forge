@@ -227,7 +227,7 @@
   --map-review-start: var(--color-text-primary);
   --map-review-destination: var(--red-9);
   --map-review-route: var(--drawing-editor-level-2);
-  --map-review-route-other: var(--slate-11);
+  --map-review-route-other: var(--drawing-editor-level-2);
 }
 
 /* ============================================================================

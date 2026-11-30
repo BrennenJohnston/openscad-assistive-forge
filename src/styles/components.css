@@ -19826,6 +19826,59 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   font-weight: var(--font-weight-semibold);
 }
 
+/* The walks to choose from, all in the route's colour: the chosen one bold,
+   the others thin and dashed, so the chosen one is told by its line and not
+   by its colour alone. */
+.map-review-route {
+  fill: none;
+  stroke: var(--map-review-route-other);
+  stroke-width: 3px;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-review-route--chosen {
+  stroke: var(--map-review-route);
+  stroke-width: 6px;
+  stroke-dasharray: none;
+}
+
+.map-review-route-label {
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+
+.map-review-route-label-hit {
+  fill: transparent;
+}
+
+.map-review-route-label-box {
+  fill: var(--map-review-ground);
+  stroke: var(--map-review-route-other);
+  stroke-width: 2px;
+}
+
+.map-review-route-label-text {
+  fill: var(--map-review-label);
+}
+
+.map-review-route-label.is-chosen .map-review-route-label-box {
+  fill: var(--map-review-route);
+  stroke: var(--map-review-route);
+}
+
+.map-review-route-label.is-chosen .map-review-route-label-text {
+  fill: var(--map-review-ground);
+  font-weight: var(--font-weight-semibold);
+}
+
+.map-review-route-label.is-highlighted .map-review-route-label-box {
+  stroke: var(--color-focus);
+  stroke-width: 4px;
+}
+
 .map-review-dot {
   cursor: move;
 }

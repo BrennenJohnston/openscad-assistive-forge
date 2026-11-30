@@ -18,8 +18,11 @@ import {
   shortestWalk,
   placeCandidates,
   walkBetween,
+  walkOptions,
   pointKey,
   ROAD_FACTOR,
+  OPTION_SHARE,
+  OPTION_STRETCH,
 } from '../../src/js/tactile-map/walk-graph.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
 import { NEAR_M } from '../../src/js/tactile-map/plan-from-osm.js';
@@ -216,5 +219,197 @@ describe('a place whose nearest point joins nothing', () => {
         to: { lat: 1, lon: 1.001 },
       })
     ).toBeNull();
+  });
+});
+
+describe('the walks to choose from', () => {
+  /** How much of walk a's length runs over walk b's pieces. */
+  const sharedShare = (a, b) => {
+    const keyOf = (p) => pointKey(p.lat, p.lon);
+    const bPieces = new Set();
+    for (let i = 1; i < b.points.length; i += 1) {
+      const x = keyOf(b.points[i - 1]);
+      const y = keyOf(b.points[i]);
+      bPieces.add(`${x}>${y}`).add(`${y}>${x}`);
+    }
+    let m = 0;
+    let all = 0;
+    for (let i = 1; i < a.points.length; i += 1) {
+      const p = a.points[i - 1];
+      const q = a.points[i];
+      const d = Math.hypot(
+        (q.lat - p.lat) * 111320,
+        (q.lon - p.lon) * 111320 * Math.cos((p.lat * Math.PI) / 180)
+      );
+      all += d;
+      if (bPieces.has(`${keyOf(p)}>${keyOf(q)}`)) m += d;
+    }
+    return m / all;
+  };
+
+  it('offers the walk the map has drawn so far first, then walks apart from it, shortest first', () => {
+    const first = walkBetween({ elements: ELEMENTS, from: HUB, to: GATES });
+    const options = walkOptions({ elements: ELEMENTS, from: HUB, to: GATES });
+    expect(options.length).toBe(3);
+    expect(options[0].lengthM).toBeCloseTo(first.lengthM, 6);
+    expect(options[0].ways).toEqual(REFERENCE_WAYS);
+    for (let i = 1; i < options.length; i += 1) {
+      expect(options[i].lengthM).toBeGreaterThanOrEqual(options[i - 1].lengthM);
+      expect(options[i].lengthM).toBeLessThan(
+        options[0].lengthM * OPTION_STRETCH
+      );
+      for (let j = 0; j < i; j += 1) {
+        expect(sharedShare(options[i], options[j])).toBeLessThan(OPTION_SHARE);
+      }
+    }
+  });
+
+  it('names each walk by a street it runs along, never one name twice', () => {
+    const options = walkOptions({ elements: ELEMENTS, from: HUB, to: GATES });
+    const names = new Set(
+      ELEMENTS.filter((e) => e.tags?.highway && e.tags?.name).map(
+        (e) => e.tags.name
+      )
+    );
+    const vias = options.map((o) => o.via);
+    for (const via of vias) expect(names.has(via)).toBe(true);
+    expect(new Set(vias).size).toBe(vias.length);
+  });
+
+  it('offers no walk with steps when the walk avoids them', () => {
+    const first = walkBetween({
+      elements: ELEMENTS,
+      from: HUB,
+      to: GATES,
+      avoidSteps: true,
+    });
+    const options = walkOptions({
+      elements: ELEMENTS,
+      from: HUB,
+      to: GATES,
+      avoidSteps: true,
+    });
+    expect(options.length).toBeGreaterThan(1);
+    expect(options[0].lengthM).toBeCloseTo(first.lengthM, 6);
+    for (const o of options) expect(o.steps).toEqual([]);
+  });
+
+  /** A point x m east and y m north of a corner of the University District. */
+  const at = (x, y) => [
+    47.65 + y / 111320,
+    -122.3 + x / (111320 * Math.cos((47.65 * Math.PI) / 180)),
+  ];
+  /** A way's points every 10 m along the corners given in meters. */
+  const line = (pts) => {
+    const out = [];
+    for (let i = 1; i < pts.length; i += 1) {
+      const [ax, ay] = pts[i - 1];
+      const [bx, by] = pts[i];
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 10));
+      for (let k = i === 1 ? 0 : 1; k <= n; k += 1) {
+        out.push(at(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n));
+      }
+    }
+    return out;
+  };
+  const place = (x, y) => {
+    const [lat, lon] = at(x, y);
+    return { lat, lon };
+  };
+
+  it('offers no walk with steps after a step-free one, though later searches find it', () => {
+    // A 1,000 m loop with no steps, and a 300 m path with a 10 m flight of
+    // steps: the later searches make the loop dear enough to find the steps.
+    const paths = [
+      way(
+        1,
+        { highway: 'footway', name: 'Loop Lane' },
+        line([
+          [0, 0],
+          [0, 350],
+          [300, 350],
+          [300, 0],
+        ])
+      ),
+      way(
+        2,
+        { highway: 'footway', name: 'Short Lane' },
+        line([
+          [0, 0],
+          [145, 0],
+        ])
+      ),
+      way(
+        3,
+        { highway: 'steps' },
+        line([
+          [145, 0],
+          [155, 0],
+        ])
+      ),
+      way(
+        4,
+        { highway: 'footway', name: 'Short Lane' },
+        line([
+          [155, 0],
+          [300, 0],
+        ])
+      ),
+    ];
+    const options = walkOptions({
+      elements: paths,
+      from: place(0, 0),
+      to: place(300, 0),
+      avoidSteps: true,
+    });
+    expect(options.map((o) => o.via)).toEqual(['Loop Lane']);
+    expect(options[0].steps).toEqual([]);
+  });
+
+  it('leaves out a walk 1.5 times as long as the shortest or longer', () => {
+    // Three named paths from A to B, 100 m apart: straight (100 m), a bow
+    // 25 m north (134 m), and a detour 60 m south (220 m).
+    const paths = [
+      way(
+        1,
+        { highway: 'footway', name: 'Short Lane' },
+        line([
+          [0, 0],
+          [100, 0],
+        ])
+      ),
+      way(
+        2,
+        { highway: 'footway', name: 'Bow Lane' },
+        line([
+          [0, 0],
+          [10, 25],
+          [90, 25],
+          [100, 0],
+        ])
+      ),
+      way(
+        3,
+        { highway: 'footway', name: 'Far Lane' },
+        line([
+          [0, 0],
+          [0, -60],
+          [100, -60],
+          [100, 0],
+        ])
+      ),
+    ];
+    const options = walkOptions({
+      elements: paths,
+      from: place(0, 0),
+      to: place(100, 0),
+    });
+    expect(options.map((o) => o.via)).toEqual(['Short Lane', 'Bow Lane']);
+    expect(options[0].lengthM).toBeCloseTo(100, 0);
+    expect(options[1].lengthM).toBeCloseTo(133.9, 0);
+  });
+
+  it('offers nothing when nothing joins the places', () => {
+    expect(walkOptions({ elements: [], from: HUB, to: GATES })).toEqual([]);
   });
 });

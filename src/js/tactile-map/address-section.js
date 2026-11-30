@@ -1424,6 +1424,25 @@ export function createAddressSection({
   }
 
   /** Pull the data for the place (or the walk); true when it arrived. */
+  /**
+   * The data around a route's two ends: the box around them, looked at two
+   * and four times wider while no walk joins them there. The tiles are kept
+   * for the session, so a second pull of the same box fetches none again.
+   */
+  async function pullRoute(at, to, { onWider = () => {}, onWait } = {}) {
+    const widths = walkJoins ? [1, ...ROUTE_WIDER] : [1];
+    let box;
+    let answer;
+    for (const [i, wider] of widths.entries()) {
+      box = boxAround(at, to, wider);
+      if (i > 0) onWider();
+      answer = await pullArea({ box, onWait });
+      if (i === widths.length - 1) break;
+      if (await walkJoins({ elements: answer.elements, from: at, to })) break;
+    }
+    return { answer, box };
+  }
+
   async function pull() {
     const key = pullKey();
     const ends = isRoute() ? walkEnds() : null;
@@ -1434,22 +1453,23 @@ export function createAddressSection({
     say(
       to ? S.gettingRoute(short(at), short(to)) : S.getting(g.w, g.h, at.name)
     );
-    const widths = to && walkJoins ? [1, ...ROUTE_WIDER] : [1];
     let where;
     let answer;
-    for (const [i, wider] of widths.entries()) {
-      where = to
-        ? { box: boxAround(at, to, wider) }
-        : { box: groundBox(at, scale.ratio, plateSize()) };
-      if (i > 0) say(S.lookingWider(short(at), short(to)));
-      try {
+    try {
+      if (to) {
+        const got = await pullRoute(at, to, {
+          onWider: () => say(S.lookingWider(short(at), short(to))),
+          onWait: sayWait,
+        });
+        answer = got.answer;
+        where = { box: got.box };
+      } else {
+        where = { box: groundBox(at, scale.ratio, plateSize()) };
         answer = await pullArea({ ...where, onWait: sayWait });
-      } catch (error) {
-        say(error?.code === 'busy' ? S.busy : S.noData, true);
-        return false;
       }
-      if (i === widths.length - 1) break;
-      if (await walkJoins({ elements: answer.elements, from: at, to })) break;
+    } catch (error) {
+      say(error?.code === 'busy' ? S.busy : S.noData, true);
+      return false;
     }
     const { elements, bytes, host } = answer;
     keep({
@@ -1699,6 +1719,16 @@ export function createAddressSection({
     getData: () => osm,
     avoidSteps: () => stepsRadios[1].checked,
     getTravel,
+    /**
+     * A walk's two places and the data around them, on foot only; null
+     * before both places are picked or by bus and train. Says nothing.
+     */
+    async routeArea() {
+      if (mode !== 'route' || !place || !dest) return null;
+      if (getTravel().mode !== 'walk') return null;
+      const { answer, box } = await pullRoute(place, dest);
+      return { elements: answer.elements, box, from: place, to: dest };
+    },
     getScale: () => currentScale(),
     /** The plate's size changed: the ground each choice covers did too. */
     refreshScale,
