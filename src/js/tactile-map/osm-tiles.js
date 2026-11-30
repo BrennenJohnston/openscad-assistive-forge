@@ -331,13 +331,19 @@ function snapEnds(lines, snapUnits) {
   }
 }
 
-/** Ways on different levels of the ground cross without meeting. */
+/**
+ * Ways on different levels of the ground cross without meeting. A building
+ * passage (`tunnel=building_passage`) runs through a building at ground
+ * level, so the ground's ways meet it.
+ */
 const levelOf = (t) =>
   [
     t.layer || '0',
     t.level || '',
     t.bridge && t.bridge !== 'no' ? 'bridge' : '',
-    t.tunnel && t.tunnel !== 'no' ? 'tunnel' : '',
+    t.tunnel && t.tunnel !== 'no' && t.tunnel !== 'building_passage'
+      ? 'tunnel'
+      : '',
   ].join('|');
 
 /** Where two segments cross inside both, or null. */

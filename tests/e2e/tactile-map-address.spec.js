@@ -305,6 +305,69 @@ test.describe('the address section', () => {
     expect(overpass).toEqual([]);
   });
 
+  test('a route search that finds nothing says so beside its own field in the first step, and a station found is named a station', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // Trimmed from Nominatim's answers of 2026-11-29: the station by its
+    // name, and nothing at all for IHDD.
+    const STATION = {
+      place_id: 3,
+      osm_type: 'node',
+      osm_id: 8511481731,
+      lat: '47.6498518',
+      lon: '-122.3037660',
+      category: 'railway',
+      type: 'station',
+      importance: 0.4,
+      name: 'University of Washington',
+      display_name:
+        'University of Washington, 3720, Montlake Boulevard Northeast, South Campus, University District, Seattle, King County, Washington, 98105, United States',
+    };
+    await page.route('https://nominatim.openstreetmap.org/search*', (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q') || '';
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(/station/i.test(q) ? [STATION] : []),
+      });
+    });
+    await page.goto('/?example=tactile-map&type=route');
+    await expect(page.locator('#tactileMapPanel')).toBeVisible({
+      timeout: 20000,
+    });
+    await dismissSavePrompt(page);
+
+    await page
+      .locator('#tactileMapAddress')
+      .fill('University of Washington Station, Seattle WA');
+    await page.locator('#tactileMapSearch').click();
+    await expect(page.locator('label[for="tactileMapPlace1"]')).toHaveText(
+      `Station: ${STATION.display_name}`,
+      { timeout: 15000 }
+    );
+    // Nominatim's policy: one search a second; the app refuses a faster one.
+    await page.waitForTimeout(1100);
+    await page.locator('#tactileMapTo').fill('IHDD');
+    await page.locator('#tactileMapToSearch').click();
+    const note = page.locator('#tactileMapToNote');
+    await expect(note).toBeVisible({ timeout: 15000 });
+    await expect(note).toHaveText(
+      'No place found for IHDD. Try adding the city or a postal code.'
+    );
+    await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
+      'Step 1 of 5: From and To'
+    );
+    await expect(page.locator('#tactileMapSteps-step-1')).toContainText(
+      'No place found for IHDD.'
+    );
+    await expect(page.locator('#tactileMapTo')).toHaveAttribute(
+      'aria-describedby',
+      'tactileMapToHelp tactileMapToNote'
+    );
+  });
+
   test('the page with the address section passes an axe scan, with results shown', async ({
     page,
   }) => {

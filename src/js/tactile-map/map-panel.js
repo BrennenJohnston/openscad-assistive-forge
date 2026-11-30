@@ -552,6 +552,7 @@ class MapPanel {
       onChange: () => this.steps?.refresh(),
       plateSize: () => this.draftSize(),
       planJourneys: (ask) => this.journeys(ask),
+      walkJoins: (args) => this.walkJoins(args),
       onSteep: (on, gradePct) => {
         this.markSteep(on, gradePct).catch((err) => {
           this.sayAddress(err?.message || String(err), true);
@@ -2245,6 +2246,12 @@ class MapPanel {
       this.pullArea = pullMapData;
     }
     return this.pullArea(where);
+  }
+
+  /** Whether a walk joins two places in the data, as the route draft walks. */
+  async walkJoins({ elements, from, to }) {
+    const { walkBetween } = await import('./walk-graph.js');
+    return walkBetween({ elements, from, to }) !== null;
   }
 
   /**

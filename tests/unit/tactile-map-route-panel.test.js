@@ -41,6 +41,7 @@ import {
 } from '../../src/js/tactile-map/map-panel.js';
 import { ADDRESS_STRINGS as S } from '../../src/js/tactile-map/address-section.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
+import { announce } from '../../src/js/announcer.js';
 import { stateManager } from '../../src/js/state.js';
 import { sampleStationPlan } from '../../src/js/tactile-map/plan.js';
 
@@ -147,9 +148,11 @@ describe('the second address', () => {
     const label = document.querySelector('label[for="tactileMapTo"]');
     expect(label.textContent).toBe('To');
     expect($('tactileMapTo').type).toBe('search');
+    // Its help, and the line where its own search's outcome stands.
     expect($('tactileMapTo').getAttribute('aria-describedby')).toBe(
-      'tactileMapToHelp'
+      'tactileMapToHelp tactileMapToNote'
     );
+    expect($('tactileMapToNote').hidden).toBe(true);
     expect($('tactileMapToHelp').textContent).toBe(S.toHelp);
     expect($('tactileMapToSearch').textContent).toBe('Search');
     expect($('tactileMapToResults').hidden).toBe(true);
@@ -278,8 +281,9 @@ describe('Make a route map', () => {
     );
   });
 
-  it('says there is no walk when nothing joins the places', async () => {
-    mount({ pullArea: vi.fn(async () => ({ elements: [], bytes: 2 })) });
+  it('says there is no walk when nothing joins the places, after looking twice as wide and four times as wide', async () => {
+    const pullArea = vi.fn(async () => ({ elements: [], bytes: 2 }));
+    mount({ pullArea });
     await pickFrom();
     await pickTo();
     $('tactileMapMake').click();
@@ -291,6 +295,36 @@ describe('Make a route map', () => {
       SETTLE
     );
     expect(opened).toBeNull();
+    expect(pullArea).toHaveBeenCalledTimes(3);
+    const heights = pullArea.mock.calls.map(
+      ([{ box }]) => box.north - box.south
+    );
+    expect(heights[1]).toBeGreaterThan(heights[0]);
+    expect(heights[2]).toBeGreaterThan(heights[1]);
+  });
+
+  it('looks wider when no walk joins the places in the ground around them, says so, and drafts the walk the wider ground holds', async () => {
+    // The ways that join two places can run outside the box around them:
+    // the first answer holds none of them, the wider one the whole walk.
+    const pullArea = vi
+      .fn()
+      .mockResolvedValueOnce({ elements: [], bytes: 2 })
+      .mockResolvedValue({ elements: ELEMENTS(), bytes: 188956 });
+    mount({ pullArea });
+    await pickFrom();
+    await pickTo();
+    $('tactileMapMake').click();
+    await vi.waitFor(() => expect(opened).not.toBeNull(), SETTLE);
+    expect(pullArea).toHaveBeenCalledTimes(2);
+    const [first, second] = pullArea.mock.calls.map(([{ box }]) => box);
+    expect(second.south).toBeLessThan(first.south);
+    expect(second.north).toBeGreaterThan(first.north);
+    expect(announce).toHaveBeenCalledWith(
+      S.lookingWider('Husky Union Building', 'Bill & Melinda Gates Center'),
+      { source: 'tactile-map' }
+    );
+    expect(getMapData().box).toEqual(second);
+    expect(addressStatus()).toMatch(/^Route map ready: a 244 m walk /);
   });
 });
 

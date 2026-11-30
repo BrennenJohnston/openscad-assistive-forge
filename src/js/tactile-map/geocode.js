@@ -62,12 +62,69 @@ function numbersOf(hit) {
   return [...listed, ...named].filter(Boolean).map((s) => s.toLowerCase());
 }
 
+/** Street classes, which a person calls a street whatever the class. */
+const STREETS = new Set([
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'unclassified',
+  'residential',
+  'living_street',
+  'motorway_link',
+  'trunk_link',
+  'primary_link',
+  'secondary_link',
+  'tertiary_link',
+]);
+
+/** Words for a category and type the type's own words would not say well. */
+const KIND_WORDS = Object.freeze({
+  'highway:service': 'service road',
+  'highway:pedestrian': 'pedestrian street',
+  'highway:footway': 'path',
+  'highway:path': 'path',
+  'highway:cycleway': 'path',
+  'highway:bridleway': 'path',
+  'highway:bus_stop': 'bus stop',
+  'railway:station': 'station',
+  'railway:halt': 'station',
+  'railway:subway_entrance': 'station entrance',
+  'public_transport:station': 'station',
+  'public_transport:stop_position': 'stop',
+  'public_transport:platform': 'stop',
+  'place:suburb': 'neighborhood',
+  'place:neighbourhood': 'neighborhood',
+  'place:quarter': 'neighborhood',
+  'place:house': 'address',
+  'boundary:administrative': 'area',
+});
+
+/**
+ * What a found place is, in a few plain words, from the geocoder's category
+ * and type: "station", "street", "service road", "library". A type of "yes"
+ * (a building tagged only as a building) says its category.
+ *
+ * @param {{ category?: string, type?: string }} hit
+ * @returns {string}
+ */
+export function kindWords({ category = '', type = '' } = {}) {
+  const c = String(category);
+  const t = String(type);
+  if (KIND_WORDS[`${c}:${t}`]) return KIND_WORDS[`${c}:${t}`];
+  if (c === 'highway' && STREETS.has(t)) return 'street';
+  if (c === 'building') return 'building';
+  if (c === 'landuse' || c === 'boundary') return 'area';
+  return (t === 'yes' || !t ? c : t).replace(/_/g, ' ').trim();
+}
+
 /**
  * A geocoder with its own clock and fetch (injected for tests) and its own
  * one-a-second gate.
  *
  * @param {{ fetch?: Function, now?: () => number }} [deps]
- * @returns {{ searchPlaces: (query: string, options?: { signal?: AbortSignal }) => Promise<Array<{ name: string, lat: number, lon: number, kind: string, missingNumber?: string }>> }}
+ * @returns {{ searchPlaces: (query: string, options?: { signal?: AbortSignal }) => Promise<Array<{ name: string, lat: number, lon: number, kind: string, what: string, missingNumber?: string }>> }}
  */
 export function createGeocoder({
   fetch: fetchImpl = globalThis.fetch,
@@ -134,6 +191,7 @@ export function createGeocoder({
         lat: Number(hit.lat),
         lon: Number(hit.lon),
         kind: String(hit.type ?? hit.category ?? ''),
+        what: kindWords(hit),
       };
       if (asked && !numbersOf(hit).includes(asked.toLowerCase())) {
         place.missingNumber = asked;

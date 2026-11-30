@@ -11,6 +11,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   createGeocoder,
+  kindWords,
   typedNumber,
 } from '../../src/js/tactile-map/geocode.js';
 
@@ -100,6 +101,7 @@ describe('createGeocoder().searchPlaces', () => {
       lat: 47.6067142,
       lon: -122.3326983,
       kind: 'library',
+      what: 'library',
     });
     expect(places.map((p) => p.kind)).toEqual([
       'library',
@@ -108,6 +110,45 @@ describe('createGeocoder().searchPlaces', () => {
       'waste_basket',
       'fountain',
     ]);
+    expect(places.map((p) => p.what)).toEqual([
+      'library',
+      'cafe',
+      'toilets',
+      'waste basket',
+      'fountain',
+    ]);
+  });
+
+  it('says what a place is in plain words: a station, a street, a service road, a building', () => {
+    // The pairs Nominatim answered on 2026-11-29 for "University of
+    // Washington Station, Seattle WA" and "1701 NE Columbia Rd".
+    expect(kindWords({ category: 'railway', type: 'station' })).toBe(
+      'station'
+    );
+    expect(kindWords({ category: 'highway', type: 'unclassified' })).toBe(
+      'street'
+    );
+    expect(kindWords({ category: 'highway', type: 'service' })).toBe(
+      'service road'
+    );
+    expect(kindWords({ category: 'highway', type: 'residential' })).toBe(
+      'street'
+    );
+    expect(kindWords({ category: 'highway', type: 'footway' })).toBe('path');
+    expect(kindWords({ category: 'building', type: 'university' })).toBe(
+      'building'
+    );
+    expect(kindWords({ category: 'building', type: 'yes' })).toBe('building');
+    expect(kindWords({ category: 'place', type: 'neighbourhood' })).toBe(
+      'neighborhood'
+    );
+    expect(kindWords({ category: 'amenity', type: 'waste_basket' })).toBe(
+      'waste basket'
+    );
+    expect(kindWords({ category: 'boundary', type: 'administrative' })).toBe(
+      'area'
+    );
+    expect(kindWords({})).toBe('');
   });
 
   it('marks each place that lacks the house number typed, as the street alone does when the map data has no such number', async () => {

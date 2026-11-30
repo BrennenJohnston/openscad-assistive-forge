@@ -35,7 +35,10 @@ import {
   getMapPlace,
   getMapPlan,
 } from '../../src/js/tactile-map/map-panel.js';
-import { ADDRESS_STRINGS } from '../../src/js/tactile-map/address-section.js';
+import {
+  ADDRESS_STRINGS,
+  placeLabels,
+} from '../../src/js/tactile-map/address-section.js';
 import { STEP_STRINGS } from '../../src/js/tactile-map/steps.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
 import {
@@ -221,6 +224,68 @@ describe('the address section', () => {
     expect(getMapPlace()).toBeNull();
   });
 
+  it('shows what a search found under its own field, where the person looks, not only in a later step', async () => {
+    const note = () => document.getElementById('tactileMapAddressNote');
+    let answer = async () => [];
+    mount(vi.fn(() => answer()));
+    expect(note().hidden).toBe(true);
+    expect(input().getAttribute('aria-describedby')).toBe(
+      'tactileMapAddressHelp tactileMapAddressNote'
+    );
+    // The line stands in step 1 beside the field, not in step 4's box.
+    expect(
+      document.getElementById('tactileMapSteps-step-1').contains(note())
+    ).toBe(true);
+    type('IHDD');
+    searchBtn().click();
+    expect(note().textContent).toBe('Searching for IHDD...');
+    await vi.waitFor(() =>
+      expect(note().textContent).toBe(
+        'No place found for IHDD. Try adding the city or a postal code.'
+      )
+    );
+    expect(note().hidden).toBe(false);
+    // Shown, not live: the announcer says the sentence once.
+    expect(note().getAttribute('aria-live')).toBeNull();
+    answer = async () => PLACES;
+    type('1000 4th Ave, Seattle, WA');
+    searchBtn().click();
+    await vi.waitFor(() => expect(radios()).toHaveLength(5));
+    expect(note().hidden).toBe(true);
+    expect(note().textContent).toBe('');
+  });
+
+  it('names what each place found is before its name, and numbers two that would still read the same', async () => {
+    const at = { lat: 47.65, lon: -122.3 };
+    const places = [
+      {
+        ...at,
+        name: 'University of Washington, 3720, Montlake Boulevard Northeast, Seattle',
+        what: 'station',
+      },
+      { ...at, name: 'Northeast Columbia Road, Seattle', what: 'street' },
+      { ...at, name: 'Northeast Columbia Road, Seattle', what: 'service road' },
+      { ...at, name: 'Fountain, Seattle', what: 'fountain' },
+      { ...at, name: 'Fountain, Seattle', what: 'fountain' },
+    ];
+    expect(placeLabels(places)).toEqual([
+      'Station: University of Washington, 3720, Montlake Boulevard Northeast, Seattle',
+      'Street: Northeast Columbia Road, Seattle',
+      'Service road: Northeast Columbia Road, Seattle',
+      'Fountain: Fountain, Seattle (1 of 2)',
+      'Fountain: Fountain, Seattle (2 of 2)',
+    ]);
+    mount(vi.fn(async () => places));
+    type('anything');
+    searchBtn().click();
+    await vi.waitFor(() => expect(radios()).toHaveLength(5));
+    const words = radios().map(
+      (r) => results().querySelector(`label[for="${r.id}"]`).textContent
+    );
+    expect(words).toEqual(placeLabels(places));
+    expect(new Set(words).size).toBe(5);
+  });
+
   it('says when no place has the number typed: each place marked, one sentence on what to do, said after the list', async () => {
     const street = {
       name: 'Northeast Columbia Road, South Campus, University District, Seattle, King County, Washington, 98195, United States',
@@ -233,9 +298,15 @@ describe('the address section', () => {
     type('1701 NE Columbia Rd, Seattle, WA 98195');
     searchBtn().click();
     await vi.waitFor(() => expect(radios()).toHaveLength(2));
+    // Two pieces of one street read the same, so each is numbered.
     expect(
-      results().querySelector(`label[for="${radios()[0].id}"]`).textContent
-    ).toBe(`${street.name} (no number 1701 in the map data)`);
+      radios().map(
+        (r) => results().querySelector(`label[for="${r.id}"]`).textContent
+      )
+    ).toEqual([
+      `${street.name} (no number 1701 in the map data) (1 of 2)`,
+      `${street.name} (no number 1701 in the map data) (2 of 2)`,
+    ]);
     const sentence =
       "No place numbered 1701 is in the map data, so the places found lack it. Search the building's name instead, or pick one and drag the destination onto the right building in the editor.";
     expect(status()).toBe(sentence);
