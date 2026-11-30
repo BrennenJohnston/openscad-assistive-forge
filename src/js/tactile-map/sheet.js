@@ -42,6 +42,12 @@ export const TITLE_PLACEMENTS = Object.freeze([
   { key: 'none', name: 'No raised title' },
 ]);
 
+/**
+ * The smallest map face a sheet of a typed size keeps (mm): room for the
+ * ground and a symbol or two inside the bands.
+ */
+export const FACE_MIN_MM = Object.freeze({ w: 50, h: 40 });
+
 /** Which way the plate lies for a place map, landscape first. */
 export const ORIENTATIONS = Object.freeze([
   { key: 'landscape', name: 'Landscape' },
@@ -256,6 +262,93 @@ export function sheetOnBed(input, bed) {
     if (same) break;
   }
   return sheet;
+}
+
+/**
+ * The sheet of a size typed for the whole printed map: the face is what the
+ * size leaves inside the bands. The title band is worked out at the size
+ * itself, as `sheetOnBed` works it out at the sheet it builds: wrapped to
+ * the first plate column when the bed cuts the sheet into columns, and a
+ * plate deep when it goes on plates of its own (a band that does so at the
+ * size still does once it is that deep, so the passes settle). The face
+ * never goes under FACE_MIN_MM: a size too small for its bands gives a
+ * larger sheet. `least` is the smallest size these bands take: no narrower
+ * than the least face, or the title's longest word whole on a line, with
+ * the side bands; no shorter, at this width, than the least face under the
+ * band.
+ *
+ * @param {Omit<Parameters<typeof sheetOf>[0], 'face'> & { size: { w: number, h: number } }} input
+ * @param {{ w: number, d: number }} bed
+ * @returns {ReturnType<typeof sheetOf> & { least: { w: number, h: number } }}
+ */
+export function sheetForSize(input, bed) {
+  const { size } = input;
+  // The bands without a title: what the sides and the margin take.
+  const plain = sheetOf({ ...input, face: { ...FACE_MIN_MM }, title: '' });
+  const sides = { w: plain.w - FACE_MIN_MM.w, h: plain.h - FACE_MIN_MM.h };
+  const faceW = Math.max(FACE_MIN_MM.w, round3(size.w - sides.w));
+  const sheetW = round3(faceW + sides.w);
+  const bandAt = (sheetH) => {
+    let wrap = { bandMinMm: 0, titleWidthMm: null, titleWordMaxMm: null };
+    let band = sheetOf({
+      ...input,
+      ...wrap,
+      face: { w: faceW, h: 1 },
+    }).titleBand;
+    for (let pass = 0; pass < 4 && band; pass += 1) {
+      const layout = planPlates({
+        w: sheetW,
+        h: sheetH,
+        bed,
+        titleBandMm: band.h,
+      });
+      wrap = {
+        titleWidthMm:
+          layout.cols > 1
+            ? layout.plateW - plain.marginMm - SEAM_CLEAR_MM
+            : null,
+        titleWordMaxMm:
+          layout.cols > 1 ? layout.plateW - plain.marginMm - 0.5 : null,
+        bandMinMm: layout.titlePlates.length ? PLATE_MIN_MM.h : 0,
+      };
+      const next = sheetOf({
+        ...input,
+        ...wrap,
+        face: { w: faceW, h: 1 },
+      }).titleBand;
+      const same =
+        next.h === band.h && next.lines.join('|') === band.lines.join('|');
+      band = next;
+      if (same) break;
+    }
+    return { wrap, bandH: band ? band.h : 0 };
+  };
+  const { wrap, bandH } = bandAt(size.h);
+  const faceH = Math.max(FACE_MIN_MM.h, round3(size.h - sides.h - bandH));
+  const sheet = sheetOf({ ...input, ...wrap, face: { w: faceW, h: faceH } });
+  // The least width: the least face, or the title's longest word whole.
+  const words = String(input.title || '')
+    .trim()
+    .toUpperCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const letterMm = input.letterMm ?? 16;
+  const longest =
+    sheet.placement === 'band' && words.length
+      ? Math.max(
+          ...words.map((word) =>
+            signRowWidthMm(word, {
+              charHeightMm: letterMm,
+              letterSpacing: LETTER_SPACING,
+            })
+          )
+        )
+      : 0;
+  const leastW = round3(Math.max(FACE_MIN_MM.w, Math.ceil(longest)) + sides.w);
+  const leastH = round3(
+    FACE_MIN_MM.h + sides.h + bandAt(FACE_MIN_MM.h + sides.h + bandH).bandH
+  );
+  return { ...sheet, least: { w: leastW, h: leastH } };
 }
 
 /**
