@@ -216,6 +216,11 @@ describe("the map's PDF", () => {
     expect(pdf.text).toMatch(/\(the waiting area\) Tj/);
     expect(pdf.text).toMatch(/\(Pine\) Tj/);
     expect(pdf.text).toMatch(/\(Plate A1, 240 x 180 mm, at full size\) Tj/);
+    // The first page says the whole map's size and its pieces, as each
+    // plate's page says its own, in ink.
+    expect(pdf.text).toMatch(
+      /BT 0\.00 0\.00 0\.00 rg [^\n]*\(The whole map, 480 x 360 mm, in 4 plates, scaled to \d+ %\) Tj/
+    );
     // The names shrink with the whole map on its page (the 480 x 360 sheet
     // at 0.52 on Letter: 8 pt would be 4.2, held at 5) and stand at 8 pt
     // on a plate drawn at full size.
