@@ -233,7 +233,7 @@ export const ADDRESS_STRINGS = Object.freeze({
     `${mb} MB of map data arrived. A scale with less ground makes a lighter map.`,
   /** A11Y: the status line after a route draft. */
   routeReady: (m, from, to, crossings, steps, w, h) =>
-    `Route map ready: a ${m} m walk from ${from} to ${to}, ${crossings === 1 ? '1 crossing' : `${crossings} crossings`} and ${steps === 1 ? '1 flight of steps' : `${steps} flights of steps`} on the way. The map is ${w} x ${h} mm, fitted to the walk.`,
+    `Route map ready: a ${m} m walk from ${from} to ${to}, ${crossings === 1 ? '1 crossing' : `${crossings} crossings`} and ${steps === 1 ? '1 flight of steps' : `${steps} flights of steps`} on the way. The map is ${w} x ${h} mm, its title and margin included.`,
   /** A11Y: no walk joins the two places. */
   noWalk: (from, to) =>
     `No walking route joins ${from} and ${to} in this map data. Try other places, or use a file of the area instead.`,
@@ -916,7 +916,8 @@ export function createAddressSection({
   const parts = {
     where: [label, help, row, note, results],
     to: [toLabel, toHelp, toRow, toNote, toResults],
-    scale: [scaleChoice, orientationChoice],
+    // Width and height say which way the plate lies (the size step).
+    scale: [scaleChoice],
     travel: [travelChoice, transitBox],
     steps: [stepsChoice],
     landmarks: [
@@ -1723,11 +1724,13 @@ export function createAddressSection({
      * A walk's two places and the data around them, on foot only; null
      * before both places are picked or by bus and train. Says nothing.
      */
-    async routeArea() {
+    async routeArea({ anyTravel = false } = {}) {
       if (mode !== 'route' || !place || !dest) return null;
-      if (getTravel().mode !== 'walk') return null;
-      const { answer, box } = await pullRoute(place, dest);
-      return { elements: answer.elements, box, from: place, to: dest };
+      if (!anyTravel && getTravel().mode !== 'walk') return null;
+      const ends = walkEnds();
+      if (!ends.from || !ends.to) return null;
+      const { answer, box } = await pullRoute(ends.from, ends.to);
+      return { elements: answer.elements, box, from: ends.from, to: ends.to };
     },
     getScale: () => currentScale(),
     /** The plate's size changed: the ground each choice covers did too. */

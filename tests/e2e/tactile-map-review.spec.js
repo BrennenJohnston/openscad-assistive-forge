@@ -327,37 +327,41 @@ test.describe('the review map, 1280 x 720', () => {
     const ring = await picture.evaluate(
       (el) => getComputedStyle(el).outlineColor
     );
-    const png = await page.locator('.map-review-stage').screenshot();
     // Read from the pixels: the band just inside the stage's left edge, under
-    // its 1 px border, is the ring's color down its whole height.
-    const share = await page.evaluate(
-      async ({ b64, ring }) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const bmp = await createImageBitmap(
-          new Blob([bytes], { type: 'image/png' })
-        );
-        const cv = new OffscreenCanvas(bmp.width, bmp.height);
-        const cx = cv.getContext('2d');
-        cx.drawImage(bmp, 0, 0);
-        const { data, width, height } = cx.getImageData(
-          0,
-          0,
-          bmp.width,
-          bmp.height
-        );
-        const want = ring.match(/\d+/g).slice(0, 3).map(Number);
-        let hit = 0;
-        let all = 0;
-        for (let y = 8; y < height - 8; y += 1) {
-          const i = (y * width + 2) * 4;
-          all += 1;
-          if (want.every((v, k) => Math.abs(data[i + k] - v) <= 24)) hit += 1;
-        }
-        return hit / all;
-      },
-      { b64: png.toString('base64'), ring }
-    );
-    expect(share).toBeGreaterThan(0.95);
+    // its 1 px border, is the ring's color down its whole height. Read again
+    // for a few seconds: under load a frame can catch the map mid-draw over
+    // the edge, while a ring that is not there reads near nothing each time.
+    const ringShare = async () => {
+      const png = await page.locator('.map-review-stage').screenshot();
+      return page.evaluate(
+        async ({ b64, ring }) => {
+          const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          const bmp = await createImageBitmap(
+            new Blob([bytes], { type: 'image/png' })
+          );
+          const cv = new OffscreenCanvas(bmp.width, bmp.height);
+          const cx = cv.getContext('2d');
+          cx.drawImage(bmp, 0, 0);
+          const { data, width, height } = cx.getImageData(
+            0,
+            0,
+            bmp.width,
+            bmp.height
+          );
+          const want = ring.match(/\d+/g).slice(0, 3).map(Number);
+          let hit = 0;
+          let all = 0;
+          for (let y = 8; y < height - 8; y += 1) {
+            const i = (y * width + 2) * 4;
+            all += 1;
+            if (want.every((v, k) => Math.abs(data[i + k] - v) <= 24)) hit += 1;
+          }
+          return hit / all;
+        },
+        { b64: png.toString('base64'), ring }
+      );
+    };
+    await expect.poll(ringShare, { timeout: 8000 }).toBeGreaterThan(0.95);
   });
 
   test("gives the 3D view's place to the drawing editor and takes it back on going back to the first step", async ({
@@ -375,7 +379,7 @@ test.describe('the review map, 1280 x 720', () => {
     await page.locator('[data-action="tool-place-destination"]').click();
     const at = await clientOf(page, CLINIC);
     await page.mouse.click(at.x, at.y);
-    await goToStep(page, 4);
+    await goToStep(page, 5);
     await expect(page.locator('#mapReviewSurface')).toBeVisible();
     await page.locator('#tactileMapMake').click();
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
@@ -429,7 +433,7 @@ test.describe('the review map, 1280 x 720', () => {
     });
     await goToStep(page, 2);
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-      'Step 2 of 5: Choose the route'
+      'Step 2 of 6: Choose the route'
     );
     await expect(page.locator('#mapReviewHelp')).toHaveText(
       /^Arrows move between dots and routes;/
@@ -494,7 +498,7 @@ test.describe('the review map, 1280 x 720', () => {
     // The chosen walk alone after the routes step, and the draft draws it.
     await goToStep(page, 3);
     await expect(page.locator('.map-review-route')).toHaveCount(1);
-    await goToStep(page, 4);
+    await goToStep(page, 5);
     await page.locator('#tactileMapMake').click();
     await expect(page.locator('#tactileMapAddressStatus')).toHaveText(
       new RegExp(
@@ -502,6 +506,76 @@ test.describe('the review map, 1280 x 720', () => {
       ),
       { timeout: 60_000 }
     );
+  });
+
+  test('frames the ground the map covers from the size step, cut where its plates meet, and follows a size typed', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    await page.locator('[data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    const next = page.locator('#tactileMapSteps-next');
+    const heading = page.locator('#tactileMapSteps-heading');
+    const frame = page.locator('.map-review-frame');
+    const said = page.locator('#mapReviewSaid');
+    const go = async (n, name) => {
+      await expect(next).toBeEnabled({ timeout: 30_000 });
+      await next.click();
+      await expect(heading).toHaveText(`Step ${n} of 6: ${name}`);
+    };
+    await go(2, 'Choose the route');
+    await go(3, 'What to show');
+    await expect(frame).toHaveCount(0);
+    await go(4, 'Size and printer');
+    await expect(frame).toHaveCount(1);
+    await expect(page.locator('.map-review-cut')).toHaveCount(2);
+    const ground = async () =>
+      (await said.textContent())
+        .match(
+          /The frame shows the ground the map covers: ([\d,]+) x ([\d,]+) m, in 4 plates\.$/
+        )
+        .slice(1)
+        .map((n) => Number(n.replace(/,/g, '')));
+    await expect.poll(ground).toHaveLength(2);
+    const [w1, h1] = await ground();
+    // The view stands on the whole frame.
+    const inside = async () => {
+      const f = await frame.boundingBox();
+      const p = await page.locator('.map-review-picture').boundingBox();
+      return (
+        f.x >= p.x - 1 &&
+        f.y >= p.y - 1 &&
+        f.x + f.width <= p.x + p.width + 1 &&
+        f.y + f.height <= p.y + p.height + 1
+      );
+    };
+    await expect.poll(inside).toBe(true);
+    // The frame takes no pointer: the map under its middle answers a click.
+    const box = await frame.boundingBox();
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document.elementFromPoint(x, y)?.closest('.map-review-cover') ?? null,
+        [box.x + box.width / 2, box.y + box.height / 2]
+      )
+    ).toBeNull();
+    // A narrower map: the walk still across it, more ground up and down, and
+    // the view follows the frame.
+    await page.fill('#tactileMapSizeW', '300');
+    await page.locator('#tactileMapSizeW').press('Tab');
+    await expect.poll(async () => (await ground())[1]).toBeGreaterThan(h1);
+    expect(Math.abs((await ground())[0] - w1)).toBeLessThanOrEqual(1);
+    await expect.poll(inside).toBe(true);
+    // Back before the size step: no frame.
+    await page.locator('#tactileMapSteps-back').click();
+    await expect(heading).toHaveText('Step 3 of 6: What to show');
+    await expect(frame).toHaveCount(0);
+    await expect(said).not.toContainText('The frame');
   });
 
   test('passes an axe scan with the map shown', async ({ page }) => {

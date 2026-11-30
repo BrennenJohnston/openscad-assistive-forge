@@ -269,7 +269,7 @@ describe('the map types and their steps', () => {
     expect(
       document.getElementById('tactileMapPanel').getAttribute('data-map-type')
     ).toBe('route');
-    expect(stepHeading().textContent).toBe('Step 1 of 5: From and To');
+    expect(stepHeading().textContent).toBe('Step 1 of 6: From and To');
     expect(document.activeElement).toBe(stepHeading());
     // The route's first step holds both places, labeled From and To.
     const first = document.getElementById('tactileMapSteps-step-1');
@@ -295,12 +295,21 @@ describe('the map types and their steps', () => {
     expect(step(1).querySelector('#tactileMapTo')).toBeNull();
     expect(document.getElementById('tactileMapTo')).toBeNull();
     expect(step(2).querySelector('#tactileMapScale')).toBeTruthy();
+    // The size and the bed beside the scale; width and height say which way
+    // the plate lies, so no orientation.
+    expect(step(2).querySelector('#tactileMapSizeW')).toBeTruthy();
+    expect(step(2).querySelector('#tactileMapSizeH')).toBeTruthy();
+    expect(step(2).querySelector('#tactileMapBed')).toBeTruthy();
+    expect(document.getElementById('tactileMapOrientation')).toBeNull();
     expect(step(3).querySelector('#tactileMapDetail')).toBeTruthy();
     expect(step(3).querySelector('#tactileMapGroups')).toBeTruthy();
     expect(step(3).querySelector('#tactileMapSteep')).toBeTruthy();
     expect(step(4).querySelector('#tactileMapMake')).toBeTruthy();
     expect(step(4).querySelector('#tactileMapLoadFile')).toBeTruthy();
-    expect(step(5).querySelector('#tactileMapBed')).toBeTruthy();
+    expect(step(5).querySelector('#tactileMapBed')).toBeNull();
+    // Only the bed moves: the plates' summary and the sheet's settings stay.
+    expect(step(5).querySelector('#tactileMapSummary')).toBeTruthy();
+    expect(step(2).querySelector('#tactileMapSummary')).toBeNull();
     expect(step(5).querySelector('#tactileMapRenderAll')).toBeTruthy();
     expect(step(5).querySelector('#tactileMapEditDrawing')).toBeTruthy();
     expect([1, 2, 3, 4, 5].map((n) => step(n).hidden)).toEqual([
@@ -318,6 +327,32 @@ describe('the map types and their steps', () => {
     // A place map shows the empty plate from the start.
     expect(getMapPlan().meta.waiting).toBe(true);
     expect(params().title_text).toBe('Station');
+  });
+
+  it('describes the print bed where it is chosen: by the plates under the size for a place or route map, by the first sentence of Check and print for a drawing', () => {
+    const bed = () => document.getElementById('tactileMapBed');
+    const describedBy = () =>
+      document.getElementById(bed().getAttribute('aria-describedby'));
+    const intro = () => document.getElementById('tactileMapHelp').textContent;
+    const rest =
+      ' Choose a plate to preview and export it; Whole map shows everything at once.';
+    mount({ type: 'place' });
+    expect(describedBy().id).toBe('tactileMapSizeResult');
+    expect(intro()).toBe(
+      'The map splits into equal plates for the print bed chosen in step 2.' +
+        rest
+    );
+    mount({ type: 'route' });
+    expect(describedBy().id).toBe('tactileMapSizeResult');
+    expect(intro()).toBe(
+      'The map splits into equal plates for the print bed chosen in step 4.' +
+        rest
+    );
+    mount({ type: 'drawing' });
+    expect(describedBy().id).toBe('tactileMapHelp');
+    expect(intro()).toBe(
+      'Pick your printer’s bed and the map splits into equal plates.' + rest
+    );
   });
 
   it("lays a route map's second step out as how you travel, then the choice of steps on the way, allowed and marked first", () => {
@@ -737,7 +772,7 @@ describe('the map panel', () => {
     };
   };
 
-  it('offers Trim the empty edges above Print bed: checked for a place map, unchecked for a drawing, not for a route', () => {
+  it('offers Trim the empty edges above Print bed for a drawing, unchecked; a place or route map prints at its size, untrimmed', () => {
     const box = () => document.getElementById('tactileMapTrim');
     expect(box()).not.toBeNull();
     expect(box().checked).toBe(false);
@@ -754,7 +789,10 @@ describe('the map panel', () => {
       box().compareDocumentPosition(bed) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     mount({ type: 'place' });
-    expect(box().checked).toBe(true);
+    expect(box()).toBeNull();
+    expect(
+      document.getElementById('tactileMapPanel').__forgeMapPanel.trim
+    ).toBe(false);
     mount({ type: 'route' });
     expect(box()).toBeNull();
   });
@@ -785,6 +823,12 @@ describe('the map panel', () => {
     // on the sheet, 110 up from its bottom.
     expect(params().cone_marks).toBe('700:1100');
     expect(files[files.length - 1].svg).toMatch(/viewBox="0 0 280 160"/);
+    // The README says the sheet was cut to its shapes.
+    document.getElementById('tactileMapRenderAll').click();
+    const { readme } = await readZip();
+    expect(readme).toContain(
+      'each 140 x 160 mm, trimmed to the shapes with a 10 mm margin'
+    );
     box.checked = false;
     box.dispatchEvent(new Event('change', { bubbles: true }));
     await vi.waitFor(
@@ -1658,7 +1702,9 @@ describe('render every plate and download', () => {
     expect(await zip.file('plate_grid.svg').async('string')).toContain(
       '>B2</text>'
     );
-    expect(status()).toBe('All 4 plates are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.');
+    expect(status()).toBe(
+      'All 4 plates are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.'
+    );
     expect(announce).toHaveBeenCalledWith(
       'All 4 plates are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.',
       expect.anything()
@@ -2001,7 +2047,9 @@ describe('the drawing door', () => {
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith({ w: 170, h: 120 });
     document.getElementById('tactileMapPanel').__forgeMapPanel.setType('place');
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith(null);
-    document.getElementById('tactileMapPanel').__forgeMapPanel.setType('drawing');
+    document
+      .getElementById('tactileMapPanel')
+      .__forgeMapPanel.setType('drawing');
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith({ w: 170, h: 120 });
     destroyMapPanel();
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith(null);
@@ -2121,6 +2169,31 @@ describe('the map data row', () => {
     });
     fileInput.dispatchEvent(new Event('change', { bubbles: true }));
   }
+
+  it('says the ground each scale covers across the size typed, and frames that ground around the address with the plates’ cut lines', async () => {
+    await pickPlace();
+    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    const said = (r) =>
+      document.getElementById(r.getAttribute('aria-describedby')).textContent;
+    const width = document.getElementById('tactileMapSizeW');
+    width.value = '300';
+    width.dispatchEvent(new Event('change', { bubbles: true }));
+    // A 300 x 380 mm sheet leaves a face 280 x 360 mm inside its 10 mm
+    // margins: at A block, 1:1000, a millimeter a meter.
+    expect(panel.sizedSheet().face).toEqual({ w: 280, h: 360 });
+    expect(said(scaleRadios()[1])).toBe(
+      '280 m across on this plate. A 10 mm symbol stands for 10 m. Sidewalks and crossings draw.'
+    );
+    // The ground framed around the address, cut where the four plates of
+    // 150 x 190 mm meet.
+    expect(panel.coverNow()).toEqual({
+      center: { lat: PLACE.lat, lon: PLACE.lon },
+      widthM: 280,
+      heightM: 360,
+      seams: { x: [140], y: [180] },
+      plates: 4,
+    });
+  });
 
   it('offers the scales by the ground they fit, A block ticked, each saying what it fits on the plate; a custom ratio from 200 to 10000; the detail tiers; the attribution link', () => {
     expect(document.querySelector('#tactileMapScale legend').textContent).toBe(
@@ -2549,9 +2622,9 @@ describe('the map Make the map drafts', () => {
     await vi.waitFor(() => expect(getMapData()).not.toBeNull());
   }
 
-  it('lays out the same sheet and the same marks on every call, whatever the last call left behind', async () => {
-    // 3600 Ferry Pl NE from its map tiles, with braille wedges: enough
-    // numbers that some stand in the margin's band, across plates' seams.
+  // 3600 Ferry Pl NE from its map tiles, with braille wedges: enough
+  // numbers that some stand in the margin's band, across plates' seams.
+  async function draftFerry() {
     const FERRY = {
       name: 'Center on Human Development and Disability South, 3600, Ferry Place Northeast, Seattle',
       lat: 47.6481285,
@@ -2602,7 +2675,11 @@ describe('the map Make the map drafts', () => {
     document.querySelector('#tactileMapResults input[type="radio"]').click();
     make().click();
     await vi.waitFor(() => expect(opened).not.toBeNull(), { timeout: 15000 });
-    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    return document.getElementById('tactileMapPanel').__forgeMapPanel;
+  }
+
+  it('lays out the same sheet and the same marks on every call, whatever the last call left behind', async () => {
+    const panel = await draftFerry();
     const once = () => {
       const { sheet, labeled } = panel.clearedPlan(panel.labeled());
       return JSON.stringify({
@@ -2618,6 +2695,30 @@ describe('the map Make the map drafts', () => {
     expect(once()).toBe(settled);
     panel.bandNeeds = { top: 40, right: 40, bottom: 40, left: 40 };
     expect(once()).toBe(settled);
+  });
+
+  it('drafts again at the same size: with no size typed, a band of numbers goes around the whole face and does not carry into the next draft', async () => {
+    const panel = await draftFerry();
+    const sheetOf = () => {
+      const sheet = panel.sheetNow();
+      return [sheet.w, sheet.h];
+    };
+    // The face is the plate's whole fit; the band of numbers is on the
+    // sheet around it, and the size fields say that sheet.
+    expect(panel.plan.size).toEqual({ w: 480, h: 360 });
+    const first = sheetOf();
+    expect(first[1]).toBeGreaterThan(380);
+    expect([
+      Number(document.getElementById('tactileMapSizeW').value),
+      Number(document.getElementById('tactileMapSizeH').value),
+    ]).toEqual(first);
+    // Something in steps 1 to 3 changed: the next press drafts again.
+    opened = null;
+    panel.draftKey = null;
+    make().click();
+    await vi.waitFor(() => expect(opened).not.toBeNull(), { timeout: 15000 });
+    expect(panel.plan.size).toEqual({ w: 480, h: 360 });
+    expect(sheetOf()).toEqual(first);
   });
 
   it('stands first in its step, the status box under it, then the file door and the credit', () => {
@@ -3187,7 +3288,9 @@ describe('the PDF for the transcriber', () => {
     button.click();
     await vi.waitFor(() => expect(downloads.length).toBe(2), SETTLE);
     expect(mediaBox(downloads[1].bytes)).toEqual([841.89, 595.28]);
-    expect(status()).toBe('tactile_map_print.pdf is ready; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.');
+    expect(status()).toBe(
+      'tactile_map_print.pdf is ready; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.'
+    );
   });
 
   it("leaves the tape's braille off the key page: the labels page draws it as dots, and the PDF's fonts cannot spell it", async () => {

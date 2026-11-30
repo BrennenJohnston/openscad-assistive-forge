@@ -74,7 +74,8 @@ const TO = {
 
 /** Make the map and wait for the draft, or fail on the sentence that ends it. */
 async function makeTheMap(page) {
-  await goToStep(page, 4);
+  const names = await page.locator('#tactileMapSteps nav li').allTextContents();
+  await goToStep(page, names.findIndex((n) => /Make the map/.test(n)) + 1);
   const box = page.locator('#tactileMapAddressStatus');
   const started = Date.now();
   await page.locator('#tactileMapMake').click();

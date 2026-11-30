@@ -228,6 +228,10 @@
   --map-review-destination: var(--red-9);
   --map-review-route: var(--drawing-editor-level-2);
   --map-review-route-other: var(--drawing-editor-level-2);
+  /* The ground the map will cover: its frame and cut lines in the accent the
+     chosen tool wears, the ground outside dimmed toward the page. */
+  --map-review-frame: var(--color-accent);
+  --map-review-outside: var(--map-review-ground);
 }
 
 /* ============================================================================

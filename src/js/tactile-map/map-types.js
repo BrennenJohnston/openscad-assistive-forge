@@ -34,6 +34,7 @@ export const MAP_TYPES = Object.freeze([
       'From and To',
       'Choose the route',
       'What to show',
+      'Size and printer',
       'Make the map',
       'Check and print',
     ]),

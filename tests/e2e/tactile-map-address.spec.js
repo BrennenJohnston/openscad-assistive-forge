@@ -363,7 +363,7 @@ test.describe('the address section', () => {
       'No place found for IHDD. Search for a place near it, or press Place the destination and click the map where it is.'
     );
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-      'Step 1 of 5: From and To'
+      'Step 1 of 6: From and To'
     );
     await expect(page.locator('#tactileMapSteps-step-1')).toContainText(
       'No place found for IHDD.'

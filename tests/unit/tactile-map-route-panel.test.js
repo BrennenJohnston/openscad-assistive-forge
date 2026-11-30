@@ -253,14 +253,14 @@ describe('Make a route map', () => {
         'Bill & Melinda Gates Center',
         1,
         1,
-        172,
-        360
+        192,
+        380
       ) + ' The key has 9 symbols and 4 numbered places.'
     );
     // The destination is keyed by its cone and named in its own row, so it
     // takes no number.
     expect(addressStatus()).toBe(
-      'Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way. The map is 172 x 360 mm, fitted to the walk. The key has 9 symbols and 4 numbered places.'
+      'Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way. The map is 192 x 380 mm, its title and margin included. The key has 9 symbols and 4 numbered places.'
     );
     // The model is told the sheet: the fitted face and the 10 mm band
     // around it (no title typed, so no title band).
@@ -475,7 +475,7 @@ describe('a route by bus and train', () => {
     await pickTo();
     next().click();
     expect($('tactileMapSteps-heading').textContent).toBe(
-      'Step 2 of 5: Choose the route'
+      'Step 2 of 6: Choose the route'
     );
   }
 
@@ -655,4 +655,97 @@ describe('a route by bus and train', () => {
     expect($('tactileMapJourneys').hidden).toBe(true);
     expect(next().disabled).toBe(true);
   });
+});
+
+describe('the size and the printer', () => {
+  const panel = () =>
+    document.getElementById('tactileMapPanel').__forgeMapPanel;
+  const heading = () => $('tactileMapSteps-heading').textContent;
+  const next = () => $('tactileMapSteps-next');
+  async function toSizeStep() {
+    mount();
+    await pickFrom();
+    await pickTo();
+    for (let n = 2; n <= 4; n += 1) {
+      await vi.waitFor(() => expect(next().disabled).toBe(false), SETTLE);
+      next().click();
+      await vi.waitFor(
+        () => expect(heading()).toMatch(new RegExp(`^Step ${n} of 6`)),
+        SETTLE
+      );
+    }
+    await vi.waitFor(
+      () => expect($('tactileMapSizeW').value).not.toBe(''),
+      SETTLE
+    );
+  }
+
+  it(
+    'stands as step 4 of a route map with the print bed, filled with the size the walk fits; Check and print keeps no bed',
+    { timeout: 60_000 },
+    async () => {
+      await toSizeStep();
+      expect(heading()).toBe('Step 4 of 6: Size and printer');
+      const four = $('tactileMapSteps-step-4');
+      expect(four.querySelector('#tactileMapSizeW')).toBeTruthy();
+      expect(four.querySelector('#tactileMapBed')).toBeTruthy();
+      expect(
+        $('tactileMapSteps-step-6').querySelector('#tactileMapBed')
+      ).toBeNull();
+      expect(four.querySelector('legend').textContent).toBe('Map size');
+      // The walk's fitted 172 x 360 face with its 10 mm margins, no title.
+      expect($('tactileMapSizeW').value).toBe('192');
+      expect($('tactileMapSizeH').value).toBe('380');
+      expect($('tactileMapSizeW').min).toBe('100');
+      expect($('tactileMapSizeH').max).toBe('450');
+      expect($('tactileMapSizeW').getAttribute('aria-describedby')).toBe(
+        'tactileMapSizeHelp'
+      );
+      expect($('tactileMapSizeHelp').textContent).toBe(
+        'The whole printed map, its title and margin included: 100 x 75 to 600 x 450 mm.'
+      );
+      expect($('tactileMapSizeResult').textContent).toBe(
+        '192 x 380 mm, about 1:1,200: a 10 mm symbol stands for 12 m. On a 256 x 256 mm bed: 2 plates of 192 x 190 mm.'
+      );
+    }
+  );
+
+  const type = (id, value) => {
+    $(id).value = String(value);
+    $(id).dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it(
+    'makes the map at the size typed: the sheet that size exactly, the walk centered at the scale its face holds',
+    { timeout: 60_000 },
+    async () => {
+      await toSizeStep();
+      type('tactileMapSizeW', 400);
+      expect($('tactileMapSizeW').value).toBe('400');
+      expect($('tactileMapSizeResult').textContent).toMatch(/^400 x 380 mm, /);
+      await vi.waitFor(() => expect(next().disabled).toBe(false), SETTLE);
+      next().click();
+      $('tactileMapMake').click();
+      await vi.waitFor(
+        () => expect(addressStatus()).toMatch(/^Route map ready: /),
+        SETTLE
+      );
+      const sheet = panel().sheetNow();
+      expect([sheet.w, sheet.h]).toEqual([400, 380]);
+      expect(panel().plan.size).toEqual(sheet.face);
+    }
+  );
+
+  it(
+    'raises a size under the least to it, and says so once',
+    { timeout: 60_000 },
+    async () => {
+      await toSizeStep();
+      type('tactileMapSizeW', 40);
+      expect($('tactileMapSizeW').value).toBe('100');
+      expect($('tactileMapSizeResult').textContent).toMatch(
+        /^At least 100 x 75 mm for this map's title and margin\. 100 x 380 mm, /
+      );
+    }
+  );
 });

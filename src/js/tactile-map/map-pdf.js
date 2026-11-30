@@ -298,11 +298,22 @@ export function mapPdf({
   w.page(size.w, size.h);
   w.text(M, 6, HEADING_PT, mapName, { bold: true });
   if (lead) w.text(M, 10.5, 7, lead, { color: FAINT });
-  const top = 14;
+  // The whole map's size and its pieces, as each plate's page says its own.
+  const sizeAt = lead ? 14.5 : 10.5;
+  const top = sizeAt + 4;
   const scale = Math.min(
     (size.w - 2 * M) / whole.size.w,
     (size.h - top - M) / whole.size.h,
     1
+  );
+  const pieces = layout?.plates?.length || 1;
+  w.text(
+    M,
+    sizeAt,
+    BODY_PT,
+    `The whole map, ${whole.size.w} x ${whole.size.h} mm, in ${pieces === 1 ? 'one plate' : `${pieces} plates`}, ${scale >= 1 ? 'at full size' : `scaled to ${Math.round(scale * 100)} %`}`,
+    // In ink: the faint lead's color would carry on into it.
+    { color: INK }
   );
   drawPlate(w, whole, { x: M, y: top, scale, colors, seams: layout?.plates });
 

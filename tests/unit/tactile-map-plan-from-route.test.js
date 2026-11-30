@@ -18,10 +18,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   draftRoutePlan,
+  fitRoute,
   ROUTE_GAP_MM,
 } from '../../src/js/tactile-map/plan-from-route.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
-import { walkOptions } from '../../src/js/tactile-map/walk-graph.js';
+import {
+  walkBetween,
+  walkOptions,
+} from '../../src/js/tactile-map/walk-graph.js';
 import {
   buildLevelRings,
   settingsForSet,
@@ -283,6 +287,54 @@ describe('a route map draft', () => {
     const metres = lengthOf(route.points) / plan.meta.geo.mmPerM;
     expect(metres).toBeCloseTo(chosen.lengthM, 0);
     expect(Math.abs(metres - options[0].lengthM)).toBeGreaterThan(10);
+  });
+
+  it('fits the walk without drafting the map: the plate the draft is drawn on', () => {
+    const walk = walkBetween({ elements: ELEMENTS, from: HUB, to: GATES });
+    const { fitted, k } = fitRoute({ elements: ELEMENTS, walk, size: SIZE });
+    const { plan } = draft();
+    expect(fitted).toEqual(plan.size);
+    expect(fitted).toEqual({ w: 172, h: 360 });
+    expect(k).toBeCloseTo(plan.meta.geo.mmPerM, 9);
+  });
+
+  it('keeps a size given, the walk in its middle at the fitted scale, the ground beyond its corridor still off', () => {
+    const fitted = draft();
+    const big = draftRoutePlan({
+      elements: ELEMENTS,
+      from: HUB,
+      to: GATES,
+      size: { w: 400, h: 360 },
+      keepSize: true,
+    });
+    expect(big.plan.size).toEqual({ w: 400, h: 360 });
+    expect(big.plan.meta.geo.mmPerM).toBeCloseTo(
+      fitted.plan.meta.geo.mmPerM,
+      9
+    );
+    // What the draft centers (the walk and both buildings) stands in the
+    // middle: the walk keeps the offset from the face's center it has on
+    // the fitted map.
+    const offset = (plan) => {
+      const pts = plan.features.find((f) => f.class === 'route').points;
+      const xs = pts.map(([x]) => x);
+      const ys = pts.map(([, y]) => y);
+      return [
+        (Math.min(...xs) + Math.max(...xs)) / 2 - plan.size.w / 2,
+        (Math.min(...ys) + Math.max(...ys)) / 2 - plan.size.h / 2,
+      ];
+    };
+    const [bx, by] = offset(big.plan);
+    const [fx, fy] = offset(fitted.plan);
+    expect(bx).toBeCloseTo(fx, 0);
+    expect(by).toBeCloseTo(fy, 0);
+    // The corridor rule: what is on is what the fitted map has on.
+    const on = (plan) =>
+      plan.features
+        .filter((f) => f.on)
+        .map((f) => f.class)
+        .sort();
+    expect(on(big.plan)).toEqual(on(fitted.plan));
   });
 
   it('names the plan after the two places', () => {

@@ -8,12 +8,14 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  FACE_MIN_MM,
   MARGIN_MM,
   ORIENTATIONS,
   TITLE_PLACEMENTS,
   plateRows,
   rowsText,
   sheetOf,
+  sheetForSize,
   sheetOnBed,
   shiftRings,
   titleBandOf,
@@ -209,6 +211,94 @@ describe('the sheet', () => {
     expect(rowsText(plateRows(titleRows(tall, 16), title1, tall.h))).toBe(
       '100:395:160:0:FERRY PLACE'
     );
+  });
+});
+
+describe('a sheet of a size typed for the whole map', () => {
+  it('gives back the face that makes the size: 500 x 421 with a one-line title holds the 480 x 360 face', () => {
+    const s = sheetForSize(
+      { size: { w: 500, h: 421 }, marginMm: 10, title: 'Ferry Place' },
+      x1c
+    );
+    expect(s.w).toBe(500);
+    expect(s.h).toBe(421);
+    expect(s.face).toEqual(FACE);
+  });
+
+  it('prints exactly the size typed, whatever the title, the margin and the bed', () => {
+    const titles = [
+      '',
+      'Ferry Place',
+      'University of Washington station to the Center on Human Development and Disability',
+    ];
+    let checked = 0;
+    for (const size of [
+      { w: 600, h: 450 },
+      { w: 480, h: 360 },
+      { w: 300, h: 220 },
+      { w: 192, h: 380 },
+    ]) {
+      for (const title of titles) {
+        for (const marginMm of [10, 25]) {
+          for (const bed of BED_PRESETS) {
+            const s = sheetForSize({ size, title, marginMm }, bed);
+            if (s.least.w > size.w || s.least.h > size.h) continue;
+            checked += 1;
+            expect(
+              [s.w, s.h],
+              `${size.w} x ${size.h}, "${title}", ${marginMm} mm, ${bed.key}`
+            ).toEqual([size.w, size.h]);
+          }
+        }
+      }
+    }
+    // Every size here holds most of these titles: the check is not empty.
+    expect(checked).toBeGreaterThan(60);
+  });
+
+  it('keeps the face no smaller than its least, so a size too small for its bands gives a larger sheet', () => {
+    const s = sheetForSize(
+      {
+        size: { w: 100, h: 75 },
+        marginMm: 10,
+        title: 'University of Washington station',
+      },
+      x1c
+    );
+    expect(s.face.w).toBeGreaterThanOrEqual(FACE_MIN_MM.w);
+    expect(s.face.h).toBeGreaterThanOrEqual(FACE_MIN_MM.h);
+    expect(s.h).toBeGreaterThan(75);
+    expect(s.least.h).toBeGreaterThan(75);
+  });
+
+  it("says the least size: the title's longest word whole on a line, and the least face's height under the band", () => {
+    const s = sheetForSize(
+      { size: { w: 480, h: 360 }, marginMm: 10, title: 'Ferry Place' },
+      x1c
+    );
+    // FERRY at 16 mm capitals is wider than the least face: the width it
+    // takes, with the two 10 mm bands, is the least width.
+    expect(s.least.w).toBeGreaterThan(FACE_MIN_MM.w + 20);
+    const narrow = sheetForSize(
+      { size: { w: s.least.w, h: 360 }, marginMm: 10, title: 'Ferry Place' },
+      x1c
+    );
+    expect(narrow.w).toBe(s.least.w);
+    expect(
+      narrow.titleBand.lines.every(
+        (l) =>
+          !/^[A-Z]+$/.test(l) || ['FERRY', 'PLACE', 'FERRY PLACE'].includes(l)
+      )
+    ).toBe(true);
+    // No title: the least face with its bands.
+    const bare = sheetForSize(
+      { size: { w: 480, h: 360 }, marginMm: 10, title: '' },
+      x1c
+    );
+    expect(bare.least).toEqual({
+      w: FACE_MIN_MM.w + 20,
+      h: FACE_MIN_MM.h + 20,
+    });
   });
 });
 

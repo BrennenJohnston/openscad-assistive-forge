@@ -120,12 +120,12 @@ test('a route map from the Husky Union Building to the Bill & Melinda Gates Cent
   await page.locator('#tactileMapTo').fill('Bill & Melinda Gates Center');
   await page.locator('#tactileMapToSearch').click();
   await page.locator('#tactileMapToPlace1').check();
-  await goToStep(page, 4);
+  await goToStep(page, 5);
   const make = page.locator('#tactileMapMake');
   await expect(make).toHaveText('Make the map');
   await make.click();
   await expect(status).toHaveText(
-    /^Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way\. The map is 172 x 360 mm, fitted to the walk\. The key has \d+ symbols? and \d+ numbered places?\.$/,
+    /^Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way\. The map is 192 x 380 mm, its title and margin included\. The key has \d+ symbols? and \d+ numbered places?\.$/,
     { timeout: 30000 }
   );
   const editor = page.locator('#drawingEditorSurface .drawing-editor');
@@ -266,7 +266,7 @@ test('a route by bus and train: the journeys found on a press, the walk to the 7
     .check();
   await goToStep(page, 2);
   await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
-    'Step 2 of 5: Choose the route'
+    'Step 2 of 6: Choose the route'
   );
   // By keyboard: the mode is a radio group.
   await page.locator('#tactileMapTravel-walk').focus();
@@ -288,7 +288,7 @@ test('a route by bus and train: the journeys found on a press, the walk to the 7
   await expect(page.locator('#tactileMapWhichWalk-to')).toBeChecked();
   await expect(page.locator('#tactileMapSteps-next')).toBeEnabled();
 
-  await goToStep(page, 4);
+  await goToStep(page, 5);
   await page.locator('#tactileMapMake').click();
   const status = page.locator('#tactileMapAddressStatus');
   await expect(status).toHaveText(
