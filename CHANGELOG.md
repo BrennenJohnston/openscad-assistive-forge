@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.10.0] - 2026-11-30
+
 ### Added
 
 - A tactile map's first steps show a map of the area in place of the 3D view.
