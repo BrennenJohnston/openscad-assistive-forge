@@ -400,10 +400,38 @@ test.describe('the review map, 1280 x 720', () => {
     await page.locator('[data-action="tool-place-destination"]').click();
     const at = await clientOf(page, CLINIC);
     await page.mouse.click(at.x, at.y);
+    // The picture's help changes for the routes only once NVDA has moved on
+    // from the picture: not while it has the focus, nor at the blur.
+    await page.locator('.map-review-picture').focus();
+    await page.evaluate(() => {
+      const svg = document.querySelector('.map-review-picture');
+      window.__helpEarly = 0;
+      svg.addEventListener(
+        'blur',
+        () => {
+          window.__blurAt = performance.now();
+        },
+        { once: true }
+      );
+      new MutationObserver(() => {
+        const since = performance.now() - (window.__blurAt ?? Infinity);
+        if (document.activeElement === svg || since < 200) {
+          window.__helpEarly += 1;
+        }
+      }).observe(document.getElementById('mapReviewHelp'), {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
     await goToStep(page, 2);
     await expect(page.locator('#tactileMapSteps-heading')).toHaveText(
       'Step 2 of 5: Choose the route'
     );
+    await expect(page.locator('#mapReviewHelp')).toHaveText(
+      /^Arrows move between dots and routes;/
+    );
+    expect(await page.evaluate(() => window.__helpEarly)).toBe(0);
     const radios = page.locator('#tactileMapRouteList input[type="radio"]');
     await expect(radios.first()).toBeChecked({ timeout: 30_000 });
     const count = await radios.count();

@@ -149,7 +149,7 @@ export const CARRY_SHARE = 0.02;
 export const LABEL_PX = 13;
 /** The narrowest view fitted to routes, in meters: a short walk still has room. */
 const ROUTE_VIEW_M = 250;
-/** How long the picture's description copy waits after the focus leaves. */
+/** How long the picture's description waits after the focus leaves it. */
 const WHERE_AFTER_BLUR_MS = 250;
 /** The most tiles the picture holds; the ones farthest from the view go first. */
 export const MAX_TILES_DRAWN = 80;
@@ -639,6 +639,27 @@ export function createReviewMap({
     refreshSaid();
   }
 
+  // The picture's description, its help and the copy of the line under it,
+  // changes only once NVDA has moved on from the picture: while it is
+  // focused, or just after the focus leaves it, NVDA reads the whole
+  // description again for a change that is already said.
+  let blurredAt = -Infinity;
+  let describeLater = null;
+  const helpText = () =>
+    routesAll && routes.length > 1 ? S.helpRoutes : S.help;
+  function syncDescription() {
+    clearTimeout(describeLater);
+    describeLater = null;
+    if (document.activeElement === svg) return;
+    const wait = WHERE_AFTER_BLUR_MS - (performance.now() - blurredAt);
+    if (wait > 0) {
+      describeLater = setTimeout(syncDescription, wait);
+      return;
+    }
+    where.textContent = said.textContent;
+    help.textContent = helpText();
+  }
+
   function refreshSaid() {
     said.textContent = dotKeys
       .map((k) =>
@@ -647,7 +668,7 @@ export function createReviewMap({
           : S.dotMissing(dotName(k))
       )
       .join(' ');
-    if (document.activeElement !== svg) where.textContent = said.textContent;
+    syncDescription();
   }
 
   function dotShape(which) {
@@ -876,7 +897,7 @@ export function createReviewMap({
   }
 
   function setHelp() {
-    help.textContent = routesAll && routes.length > 1 ? S.helpRoutes : S.help;
+    syncDescription();
   }
 
   function placeDots() {
@@ -1124,21 +1145,17 @@ export function createReviewMap({
     const dot = dots.get(which);
     say(S.dotSaid(dotName(which), dot.words));
   }
-  // The copy waits until the focus has moved on: changed at the blur itself,
-  // it is still the focused picture's description to NVDA, read once more.
-  let whereLater = null;
   svg.addEventListener('blur', () => {
-    clearTimeout(whereLater);
-    whereLater = setTimeout(() => {
-      whereLater = null;
-      if (document.activeElement !== svg) where.textContent = said.textContent;
-    }, WHERE_AFTER_BLUR_MS);
+    blurredAt = performance.now();
+    syncDescription();
   });
+  // Back before the wait is over: the description as it now is, at once.
   svg.addEventListener('focus', () => {
-    if (whereLater === null) return;
-    clearTimeout(whereLater);
-    whereLater = null;
+    if (describeLater === null) return;
+    clearTimeout(describeLater);
+    describeLater = null;
     where.textContent = said.textContent;
+    help.textContent = helpText();
   });
 
   svg.addEventListener('keydown', (event) => {
@@ -1308,7 +1325,7 @@ export function createReviewMap({
       resize?.disconnect();
       toggleWatch.disconnect();
       clearTimeout(labelTimer);
-      clearTimeout(whereLater);
+      clearTimeout(describeLater);
       footWatch.unwatch();
       root.remove();
     },
