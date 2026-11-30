@@ -233,7 +233,7 @@ export const ADDRESS_STRINGS = Object.freeze({
     `${mb} MB of map data arrived. A scale with less ground makes a lighter map.`,
   /** A11Y: the status line after a route draft. */
   routeReady: (m, from, to, crossings, steps, w, h) =>
-    `Route map ready: a ${m} m walk from ${from} to ${to}, ${crossings === 1 ? '1 crossing' : `${crossings} crossings`} and ${steps === 1 ? '1 flight of steps' : `${steps} flights of steps`} on the way. The map is ${w} x ${h} mm, fitted to the walk.`,
+    `Route map ready: a ${m} m walk from ${from} to ${to}, ${crossings === 1 ? '1 crossing' : `${crossings} crossings`} and ${steps === 1 ? '1 flight of steps' : `${steps} flights of steps`} on the way. The map is ${w} x ${h} mm, its title and margin included.`,
   /** A11Y: no walk joins the two places. */
   noWalk: (from, to) =>
     `No walking route joins ${from} and ${to} in this map data. Try other places, or use a file of the area instead.`,

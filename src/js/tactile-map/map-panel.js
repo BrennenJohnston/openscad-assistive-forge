@@ -211,6 +211,16 @@ export const SIZE_STRINGS = Object.freeze({
     `At least ${min.w} x ${min.h} mm for this map's title and margin.`,
 });
 
+/**
+ * A11Y: Check and print's first sentence, by where the bed was chosen: in
+ * the step itself for a drawing, beside the size for a place or route map.
+ */
+export const PLATES_INTRO = Object.freeze({
+  here: 'Pick your printer’s bed and the map splits into equal plates. Choose a plate to preview and export it; Whole map shows everything at once.',
+  sized: (step) =>
+    `The map splits into equal plates for the print bed chosen in step ${step}. Choose a plate to preview and export it; Whole map shows everything at once.`,
+});
+
 /** How long the routes wait after a dot moves before they are found again. */
 const ROUTES_WAIT_MS = 400;
 const PLATE_TIMEOUT_MS = 60_000;
@@ -934,12 +944,15 @@ class MapPanel {
 
   /** Whether step `i` is the one that holds the size. */
   sizeShownAt(i) {
-    if (!this.sizeOn()) return false;
-    const steps = mapType(this.mapType).steps;
-    const at = steps.indexOf(
+    return this.sizeOn() && i === this.sizeStep();
+  }
+
+  /** The index of the step that holds the size and the bed; -1 for a drawing. */
+  sizeStep() {
+    if (!this.sizeOn()) return -1;
+    return mapType(this.mapType).steps.indexOf(
       this.mapType === 'route' ? 'Size and printer' : 'How much ground'
     );
-    return i === at;
   }
 
   /**
@@ -1739,13 +1752,10 @@ class MapPanel {
     };
     this.parts = parts;
 
-    const help = el(
-      'p',
-      'braille-panel-help',
-      'Pick your printer’s bed and the map splits into equal plates. Choose a plate to preview and export it; Whole map shows everything at once.'
-    );
+    const help = el('p', 'braille-panel-help', PLATES_INTRO.here);
     help.id = 'tactileMapHelp';
     add('intro', help);
+    this.refs.intro = help;
 
     // The trim: the empty plate around what prints cut away, the band kept.
     const trimRow = el('div', 'braille-panel-toggle-row');
@@ -2347,6 +2357,18 @@ class MapPanel {
     };
     const [s1, s2, s3, s4, s5, s6] = this.steps.sections;
     this.fileSlot = null;
+    // The bed's plates are said where the bed is chosen: under the size for
+    // a place or route map, in Check and print's first sentence for a drawing.
+    const sized = this.sizeStep() >= 0;
+    this.refs.select?.setAttribute(
+      'aria-describedby',
+      sized ? 'tactileMapSizeResult' : 'tactileMapHelp'
+    );
+    if (this.refs.intro) {
+      this.refs.intro.textContent = sized
+        ? PLATES_INTRO.sized(this.sizeStep() + 1)
+        : PLATES_INTRO.here;
+    }
     // A route map fits its walk already: no trim switch for it.
     for (const node of p.trim || []) node.remove();
     if (type.key === 'place') {
@@ -3159,6 +3181,8 @@ class MapPanel {
     ));
     const warnings = this.warningsOf(laid);
     this.draft = { counts, warnings: warnings.length };
+    // The size the fields show: the whole sheet, its title and margin in.
+    const sheet = this.sheetNow();
     this.sayAddress(
       ADDRESS_STRINGS.routeReady(
         Math.round(counts.lengthM),
@@ -3166,8 +3190,8 @@ class MapPanel {
         to,
         counts.crossings,
         counts.steps,
-        plan.size.w,
-        plan.size.h
+        Math.round(sheet.w),
+        Math.round(sheet.h)
       ) +
         (judged.warning ? ` ${judged.warning}` : '') +
         (travel?.words ? ADDRESS_STRINGS.journeyNote(travel.words) : '') +

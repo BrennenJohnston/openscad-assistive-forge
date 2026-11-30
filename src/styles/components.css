@@ -16489,6 +16489,13 @@ body.tutorial-body-locked {
   color: var(--color-text-primary);
 }
 
+/* The map size's fields: wide enough for three digits and the spin buttons,
+   the label beside on one line (the app's number rule would stretch the
+   field across the panel and squeeze its label to a word a line). */
+.tactile-map-size .braille-panel-number {
+  width: 8em;
+}
+
 .tactile-map-panel .braille-panel-choice .braille-panel-toggle-row {
   min-height: var(--size-touch-target);
 }

@@ -329,6 +329,32 @@ describe('the map types and their steps', () => {
     expect(params().title_text).toBe('Station');
   });
 
+  it('describes the print bed where it is chosen: by the plates under the size for a place or route map, by the first sentence of Check and print for a drawing', () => {
+    const bed = () => document.getElementById('tactileMapBed');
+    const describedBy = () =>
+      document.getElementById(bed().getAttribute('aria-describedby'));
+    const intro = () => document.getElementById('tactileMapHelp').textContent;
+    const rest =
+      ' Choose a plate to preview and export it; Whole map shows everything at once.';
+    mount({ type: 'place' });
+    expect(describedBy().id).toBe('tactileMapSizeResult');
+    expect(intro()).toBe(
+      'The map splits into equal plates for the print bed chosen in step 2.' +
+        rest
+    );
+    mount({ type: 'route' });
+    expect(describedBy().id).toBe('tactileMapSizeResult');
+    expect(intro()).toBe(
+      'The map splits into equal plates for the print bed chosen in step 4.' +
+        rest
+    );
+    mount({ type: 'drawing' });
+    expect(describedBy().id).toBe('tactileMapHelp');
+    expect(intro()).toBe(
+      'Pick your printer’s bed and the map splits into equal plates.' + rest
+    );
+  });
+
   it("lays a route map's second step out as how you travel, then the choice of steps on the way, allowed and marked first", () => {
     mount({ type: 'route' });
     const two = document.getElementById('tactileMapSteps-step-2');
