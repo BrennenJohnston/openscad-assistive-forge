@@ -213,6 +213,9 @@ const shortName = (place, fallback) =>
  * @param {number} [args.symbolSizeMm] - the symbol set's size, for the spacing
  * @param {object|null} [args.walk] - the walk the person chose among the
  *   options (walk-graph.js walkOptions); without it, the shortest walk
+ * @param {boolean} [args.keepSize] - the face is the size given, the walk at
+ *   its fitted scale in the middle and the ground beyond its corridor left
+ *   off; without it, the side the walk does not fill shrinks to it
  * @returns {{ plan: object|null, walk: object|null, counts: object|null }}
  */
 export function draftRoutePlan({
@@ -227,6 +230,7 @@ export function draftRoutePlan({
   switches = null,
   symbolSizeMm = DEFAULT_SETTINGS.symbolSizeMm,
   walk: chosen = null,
+  keepSize = false,
 } = {}) {
   const walk = chosen ?? walkBetween({ elements, from, to, avoidSteps });
   if (!walk || walk.points.length < 2) {
@@ -259,10 +263,12 @@ export function draftRoutePlan({
   const k = Math.min(size.w / spanE, size.h / spanN);
   // The plate at that scale: the side the walk does not fill shrinks to it,
   // never below the smallest map the model takes.
-  const plate = {
-    w: Math.min(size.w, Math.max(PLATE_MIN_MM.w, Math.ceil(spanE * k))),
-    h: Math.min(size.h, Math.max(PLATE_MIN_MM.h, Math.ceil(spanN * k))),
-  };
+  const plate = keepSize
+    ? { w: size.w, h: size.h }
+    : {
+        w: Math.min(size.w, Math.max(PLATE_MIN_MM.w, Math.ceil(spanE * k))),
+        h: Math.min(size.h, Math.max(PLATE_MIN_MM.h, Math.ceil(spanN * k))),
+      };
   const mm = (p) =>
     toMm(projectLatLon(p.lat, p.lon, center), plate, k).map(round3);
 
