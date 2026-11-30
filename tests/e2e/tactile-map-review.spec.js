@@ -505,6 +505,76 @@ test.describe('the review map, 1280 x 720', () => {
     );
   });
 
+  test('frames the ground the map covers from the size step, cut where its plates meet, and follows a size typed', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    await pickStation(page);
+    await page.locator('[data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    const next = page.locator('#tactileMapSteps-next');
+    const heading = page.locator('#tactileMapSteps-heading');
+    const frame = page.locator('.map-review-frame');
+    const said = page.locator('#mapReviewSaid');
+    const go = async (n, name) => {
+      await expect(next).toBeEnabled({ timeout: 30_000 });
+      await next.click();
+      await expect(heading).toHaveText(`Step ${n} of 6: ${name}`);
+    };
+    await go(2, 'Choose the route');
+    await go(3, 'What to show');
+    await expect(frame).toHaveCount(0);
+    await go(4, 'Size and printer');
+    await expect(frame).toHaveCount(1);
+    await expect(page.locator('.map-review-cut')).toHaveCount(2);
+    const ground = async () =>
+      (await said.textContent())
+        .match(
+          /The frame shows the ground the map covers: ([\d,]+) x ([\d,]+) m, in 4 plates\.$/
+        )
+        .slice(1)
+        .map((n) => Number(n.replace(/,/g, '')));
+    await expect.poll(ground).toHaveLength(2);
+    const [w1, h1] = await ground();
+    // The view stands on the whole frame.
+    const inside = async () => {
+      const f = await frame.boundingBox();
+      const p = await page.locator('.map-review-picture').boundingBox();
+      return (
+        f.x >= p.x - 1 &&
+        f.y >= p.y - 1 &&
+        f.x + f.width <= p.x + p.width + 1 &&
+        f.y + f.height <= p.y + p.height + 1
+      );
+    };
+    await expect.poll(inside).toBe(true);
+    // The frame takes no pointer: the map under its middle answers a click.
+    const box = await frame.boundingBox();
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document.elementFromPoint(x, y)?.closest('.map-review-cover') ?? null,
+        [box.x + box.width / 2, box.y + box.height / 2]
+      )
+    ).toBeNull();
+    // A narrower map: the walk still across it, more ground up and down, and
+    // the view follows the frame.
+    await page.fill('#tactileMapSizeW', '300');
+    await page.locator('#tactileMapSizeW').press('Tab');
+    await expect.poll(async () => (await ground())[1]).toBeGreaterThan(h1);
+    expect(Math.abs((await ground())[0] - w1)).toBeLessThanOrEqual(1);
+    await expect.poll(inside).toBe(true);
+    // Back before the size step: no frame.
+    await page.locator('#tactileMapSteps-back').click();
+    await expect(heading).toHaveText('Step 3 of 6: What to show');
+    await expect(frame).toHaveCount(0);
+    await expect(said).not.toContainText('The frame');
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);

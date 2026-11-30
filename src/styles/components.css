@@ -19852,6 +19852,31 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   stroke-dasharray: none;
 }
 
+/* The ground the map will cover takes no pointer: a click or a drag on it
+   reaches the map under it. */
+.map-review-cover {
+  pointer-events: none;
+}
+
+.map-review-outside {
+  fill: var(--map-review-outside);
+  fill-opacity: 0.6;
+}
+
+.map-review-frame {
+  fill: none;
+  stroke: var(--map-review-frame);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-review-cut {
+  stroke: var(--map-review-frame);
+  stroke-width: 2px;
+  stroke-dasharray: 8 6;
+  vector-effect: non-scaling-stroke;
+}
+
 .map-review-route-label {
   cursor: pointer;
   font-size: var(--font-size-sm);

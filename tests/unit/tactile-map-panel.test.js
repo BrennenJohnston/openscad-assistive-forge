@@ -2170,6 +2170,31 @@ describe('the map data row', () => {
     fileInput.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  it('says the ground each scale covers across the size typed, and frames that ground around the address with the plates’ cut lines', async () => {
+    await pickPlace();
+    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    const said = (r) =>
+      document.getElementById(r.getAttribute('aria-describedby')).textContent;
+    const width = document.getElementById('tactileMapSizeW');
+    width.value = '300';
+    width.dispatchEvent(new Event('change', { bubbles: true }));
+    // A 300 x 380 mm sheet leaves a face 280 x 360 mm inside its 10 mm
+    // margins: at A block, 1:1000, a millimeter a meter.
+    expect(panel.sizedSheet().face).toEqual({ w: 280, h: 360 });
+    expect(said(scaleRadios()[1])).toBe(
+      '280 m across on this plate. A 10 mm symbol stands for 10 m. Sidewalks and crossings draw.'
+    );
+    // The ground framed around the address, cut where the four plates of
+    // 150 x 190 mm meet.
+    expect(panel.coverNow()).toEqual({
+      center: { lat: PLACE.lat, lon: PLACE.lon },
+      widthM: 280,
+      heightM: 360,
+      seams: { x: [140], y: [180] },
+      plates: 4,
+    });
+  });
+
   it('offers the scales by the ground they fit, A block ticked, each saying what it fits on the plate; a custom ratio from 200 to 10000; the detail tiers; the attribution link', () => {
     expect(document.querySelector('#tactileMapScale legend').textContent).toBe(
       'Map scale'

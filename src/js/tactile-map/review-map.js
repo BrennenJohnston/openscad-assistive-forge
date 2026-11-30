@@ -97,6 +97,9 @@ export const REVIEW_STRINGS = Object.freeze({
   /** A11Y: the line under the map, and said as a dot is reached or put down. */
   dotSaid: (dot, words) => `${dot}: ${words}.`,
   dotMissing: (dot) => `${dot}: not on the map yet.`,
+  /** A11Y: the line under the map, after the dots, once the map's size is set. */
+  cover: (wM, hM, plates) =>
+    `The frame shows the ground the map covers: ${wM.toLocaleString('en-US')} x ${hM.toLocaleString('en-US')} m, in ${plates === 1 ? 'one plate' : `${plates} plates`}.`,
   /** A11Y: said as a carried dot is put down. */
   dotMoved: (dot, words) => `${dot} moved: ${words}.`,
   /** A11Y: said when Escape puts a carried dot back. */
@@ -324,9 +327,15 @@ export function createReviewMap({
     class: 'map-review-labels',
     'aria-hidden': 'true',
   });
+  // The ground the map will cover: over the street map, so the ground
+  // outside it dims, and under the routes and the dots, which stay bright.
+  const coverLayer = svgEl('g', {
+    class: 'map-review-cover',
+    'aria-hidden': 'true',
+  });
   const routeLayer = svgEl('g', { class: 'map-review-routes' });
   const dotLayer = svgEl('g', { class: 'map-review-dots' });
-  svg.append(defs, tileLayer, labelLayer, routeLayer, dotLayer);
+  svg.append(defs, tileLayer, labelLayer, coverLayer, routeLayer, dotLayer);
   const note = el('p', 'map-review-note');
   note.id = 'mapReviewNote';
   note.hidden = true;
@@ -383,6 +392,10 @@ export function createReviewMap({
   // The view stands fitted to the routes until the person moves it: a new
   // size for the picture (a drawer or a column closing) fits them again.
   let routesFitted = false;
+  // The ground the map will cover, its plates' cut lines, and whether the
+  // view stands fitted to it (as to the routes, until the person moves it).
+  let cover = null;
+  let coverFitted = false;
 
   const box = () => svg.getBoundingClientRect();
   const scaleNow = () => {
@@ -423,6 +436,7 @@ export function createReviewMap({
         delete dot.world;
       }
       drawRoutes();
+      drawCover();
     }
   }
 
@@ -454,12 +468,14 @@ export function createReviewMap({
   /** A view the person asked for: it no longer stands fitted to the routes. */
   function moveView(next) {
     routesFitted = false;
+    coverFitted = false;
     setView(next);
   }
 
   /** The view after the picture changed size: the routes fitted again, or kept. */
   function refitOrKeep() {
-    if (routesFitted && routes.length) fitRoutes();
+    if (coverFitted && cover) fitCover();
+    else if (routesFitted && routes.length) fitRoutes();
     else setView(view);
   }
 
@@ -680,13 +696,22 @@ export function createReviewMap({
   }
 
   function refreshSaid() {
-    said.textContent = dotKeys
-      .map((k) =>
+    said.textContent = [
+      ...dotKeys.map((k) =>
         dots.has(k)
           ? S.dotSaid(dotName(k), dots.get(k).words)
           : S.dotMissing(dotName(k))
-      )
-      .join(' ');
+      ),
+      ...(cover
+        ? [
+            S.cover(
+              Math.round(cover.widthM),
+              Math.round(cover.heightM),
+              cover.plates
+            ),
+          ]
+        : []),
+    ].join(' ');
     syncDescription();
   }
 
@@ -1010,6 +1035,79 @@ export function createReviewMap({
     setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
   }
 
+  /** The cover's box in world units: its corner, width and height. */
+  function coverBox() {
+    const [cx, cy] = worldOf(cover.center);
+    const u = unitsPerMeter(cover.center.lat);
+    const w = cover.widthM * u;
+    const h = cover.heightM * u;
+    return { x: cx - w / 2, y: cy - h / 2, w, h, u };
+  }
+
+  /**
+   * The frame of the ground the map covers, the ground outside it dimmed
+   * (a ring far wider than any view, the frame its hole), and the lines
+   * where the plates are cut. North is up on both, as the draft has it.
+   */
+  function drawCover() {
+    coverLayer.replaceChildren();
+    if (!cover || !origin) return;
+    const { x, y, w, h, u } = coverBox();
+    const far = UNITS * FAR_TILES;
+    const [fx, fy] = [x + w / 2 - far, y + h / 2 - far];
+    coverLayer.append(
+      svgEl('path', {
+        class: 'map-review-outside',
+        'fill-rule': 'evenodd',
+        d: `M${fx} ${fy}h${2 * far}v${2 * far}h${-2 * far}Z M${x} ${y}h${w}v${h}h${-w}Z`,
+      })
+    );
+    for (const m of cover.seams.x) {
+      const at = x + m * u;
+      coverLayer.append(
+        svgEl('line', {
+          class: 'map-review-cut',
+          x1: at,
+          y1: y,
+          x2: at,
+          y2: y + h,
+        })
+      );
+    }
+    for (const m of cover.seams.y) {
+      const at = y + m * u;
+      coverLayer.append(
+        svgEl('line', {
+          class: 'map-review-cut',
+          x1: x,
+          y1: at,
+          x2: x + w,
+          y2: at,
+        })
+      );
+    }
+    coverLayer.append(
+      svgEl('rect', { class: 'map-review-frame', x, y, width: w, height: h })
+    );
+  }
+
+  /** The view around the frame, a dot's margin round it, as fitRoutes. */
+  function fitCover() {
+    if (!cover) return;
+    ensureOrigin(cover.center);
+    const { x, y, w: w0, h: h0 } = coverBox();
+    const b = box();
+    const aspect = b.width > 0 ? b.height / b.width : 0.75;
+    const keepW = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.width || 1));
+    const keepH = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.height || 1));
+    const w = Math.max(w0 / keepW, h0 / keepH / aspect);
+    const cx = x + w0 / 2;
+    const cy = y + h0 / 2;
+    setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
+    routesFitted = false;
+    coverFitted = true;
+  }
+
   /** The view around the routes and the dots, closer than around a lone dot. */
   function fitRoutes() {
     const list = [
@@ -1052,7 +1150,7 @@ export function createReviewMap({
   for (const [key, b] of toolButtons) {
     b.addEventListener('click', () => setTool(tool === key ? 'select' : key));
   }
-  fitBtn.addEventListener('click', () => fit());
+  fitBtn.addEventListener('click', () => (cover ? fitCover() : fit()));
   zoomInBtn.addEventListener('click', () =>
     moveView(zoomedView(view, ZOOM_STEP))
   );
@@ -1312,6 +1410,22 @@ export function createReviewMap({
       setHelp();
       drawRoutes();
       if (fitThem && routes.length) fitRoutes();
+    },
+    /**
+     * The ground the map will cover: framed, the ground outside it dimmed,
+     * the plates' cut lines across it (meters from its west and north
+     * edges), and said in the line under the map. Null takes it away.
+     *
+     * @param {{center: {lat: number, lon: number}, widthM: number, heightM: number, seams: {x: number[], y: number[]}, plates: number}|null} next
+     * @param {{fit?: boolean}} [options] - fit: the view moves to the frame;
+     *   a view still fitted to the last frame follows the new one
+     */
+    setCover(next, { fit: fitIt = false } = {}) {
+      cover = next;
+      if (!cover) coverFitted = false;
+      drawCover();
+      refreshSaid();
+      if (cover && (fitIt || coverFitted)) fitCover();
     },
     /** A dot from a search, with the words that name it; null takes it off. */
     setDot(which, place, words) {

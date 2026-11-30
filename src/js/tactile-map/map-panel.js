@@ -612,6 +612,8 @@ class MapPanel {
         this.syncDots();
         this.scheduleRoutes();
         this.forgetFit();
+        this.refitShown();
+        this.syncCover();
         this.steps?.refresh();
       },
       plateSize: () => this.draftSize(),
@@ -1049,6 +1051,9 @@ class MapPanel {
       refs.result.textContent = `${words} ${refs.result.textContent}`;
       announce(words, { source: SOURCE });
     }
+    // A place map's scale choices say the ground across this size's face.
+    if (this.mapType === 'place') this.address?.refreshScale?.();
+    this.syncCover();
   }
 
   /** Millimeters a meter at a face: the walk's fit, or the place map's scale. */
@@ -1060,6 +1065,76 @@ class MapPanel {
     }
     const ratio = this.address?.getScale?.()?.ratio;
     return ratio ? 1000 / ratio : 0;
+  }
+
+  /**
+   * The size step on show fits the size again: a dot moved, the scale
+   * changed or the routes were found again. Only there, so a step that
+   * pulls the map data (Make the map) never pulls for the fit too.
+   */
+  refitShown() {
+    if (!this.sizeShownAt(this.stepShown)) return;
+    this.fitSize().catch((err) => {
+      announceError(err?.message || String(err), { source: SOURCE });
+    });
+  }
+
+  /**
+   * The ground the map will cover, for the review map's frame: the face the
+   * size leaves, at the scale the draft takes (the walk's fit, or the place
+   * map's scale), around the center the draft takes, with the plates' cut
+   * lines in meters from its west and north edges. Null while nothing says
+   * where or how large.
+   */
+  coverNow() {
+    if (!this.sizeOn()) return null;
+    const sheet = this.sizedSheet();
+    const face = sheet.face;
+    let center = null;
+    let k = 0;
+    if (this.mapType === 'route') {
+      if (!this.fitWalk) return null;
+      const { walk, elements, fitRoute } = this.fitWalk;
+      ({ center, k } = fitRoute({ elements, walk, size: face }));
+    } else {
+      const place = this.address?.getPlace?.();
+      const ratio = this.address?.getScale?.()?.ratio;
+      if (!place || !ratio) return null;
+      center = { lat: place.lat, lon: place.lon };
+      k = 1000 / ratio;
+    }
+    if (!(k > 0)) return null;
+    const seams = this.seamsOf(sheet);
+    const inside = (list, max) => list.filter((v) => v > 0 && v < max);
+    const { plates } = planPlates({
+      w: sheet.w,
+      h: sheet.h,
+      bed: this.bed(),
+      titleBandMm: sheet.titleBand?.h || 0,
+    });
+    return {
+      center,
+      widthM: face.w / k,
+      heightM: face.h / k,
+      seams: {
+        x: inside(seams.x, face.w).map((v) => v / k),
+        y: inside(seams.y, face.h).map((v) => v / k),
+      },
+      plates: plates.length,
+    };
+  }
+
+  /** The review map's frame: from the size step on, while the map shows. */
+  syncCover() {
+    if (!this.review) return;
+    const wanted =
+      this.sizeOn() &&
+      this.stepShown != null &&
+      this.stepShown >= this.sizeStep();
+    const cover = wanted ? this.coverNow() : null;
+    const fit = Boolean(cover && this.coverFitPending && this.reviewWanted());
+    if (fit) this.coverFitPending = false;
+    this.review.setCover(cover, { fit });
   }
 
   /** A size typed in one field: held to its range, the other field kept. */
@@ -2334,11 +2409,10 @@ class MapPanel {
         this.syncReview();
         this.showRoutes();
         if (i === 1) this.scheduleRoutes(0);
-        if (this.sizeShownAt(i)) {
-          this.fitSize().catch((err) => {
-            announceError(err?.message || String(err), { source: SOURCE });
-          });
-        }
+        // The size step opens on the frame of the ground the map covers.
+        if (this.sizeShownAt(i)) this.coverFitPending = true;
+        this.refitShown();
+        this.syncCover();
       },
       onBackFromFirst: () => this.chooseAgain(),
     });
@@ -2681,6 +2755,7 @@ class MapPanel {
         : ROUTE_STRINGS.none
     );
     this.showRoutes();
+    this.refitShown();
     this.steps?.refresh();
   }
 
@@ -2779,6 +2854,7 @@ class MapPanel {
     if (!review || !this.reviewWanted()) return;
     review.show();
     this.syncDots();
+    this.syncCover();
   }
 
   /**
