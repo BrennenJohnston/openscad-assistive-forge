@@ -194,6 +194,50 @@ const shortName = (place, fallback) =>
   placeTitle(place?.name || fallback || '');
 
 /**
+ * How a walk fits a face: the walk and both buildings with MARGIN_M round
+ * them, north up, at the largest scale the face holds them at; and the plate
+ * that fits them, the side they do not fill shrunk to them, never below the
+ * smallest map the model takes.
+ *
+ * @param {{ elements: object[], walk: { points: Array<{lat: number, lon: number}>, from: {buildingId: number|string|null}, to: {buildingId: number|string|null} }, size: { w: number, h: number } }} args
+ * @returns {{ center: {lat: number, lon: number}, k: number, fitted: { w: number, h: number } }}
+ *   k: millimeters a meter
+ */
+export function fitRoute({ elements = [], walk, size }) {
+  const wayById = new Map(
+    elements.filter((e) => e?.type === 'way').map((e) => [e.id, e])
+  );
+  const outline = (id) => (id == null ? [] : wayById.get(id)?.geometry || []);
+  const all = [
+    ...walk.points,
+    ...outline(walk.from?.buildingId),
+    ...outline(walk.to?.buildingId),
+  ];
+  const lats = all.map((p) => p.lat);
+  const lons = all.map((p) => p.lon);
+  const center = {
+    lat: (Math.min(...lats) + Math.max(...lats)) / 2,
+    lon: (Math.min(...lons) + Math.max(...lons)) / 2,
+  };
+  const [east, north] = projectLatLon(
+    Math.max(...lats),
+    Math.max(...lons),
+    center
+  );
+  const spanE = 2 * Math.abs(east) + 2 * MARGIN_M;
+  const spanN = 2 * Math.abs(north) + 2 * MARGIN_M;
+  const k = Math.min(size.w / spanE, size.h / spanN);
+  return {
+    center,
+    k,
+    fitted: {
+      w: Math.min(size.w, Math.max(PLATE_MIN_MM.w, Math.ceil(spanE * k))),
+      h: Math.min(size.h, Math.max(PLATE_MIN_MM.h, Math.ceil(spanN * k))),
+    },
+  };
+}
+
+/**
  * Build the draft of a route map.
  *
  * @param {object} args
@@ -237,38 +281,11 @@ export function draftRoutePlan({
     return { plan: null, walk: null, counts: null };
   }
 
-  // The extent: the walk and both buildings, with a margin, north up.
+  const { center, k, fitted } = fitRoute({ elements, walk, size });
+  const plate = keepSize ? { w: size.w, h: size.h } : fitted;
   const wayById = new Map(
     elements.filter((e) => e?.type === 'way').map((e) => [e.id, e])
   );
-  const outline = (id) => (id == null ? [] : wayById.get(id)?.geometry || []);
-  const all = [
-    ...walk.points,
-    ...outline(walk.from.buildingId),
-    ...outline(walk.to.buildingId),
-  ];
-  const lats = all.map((p) => p.lat);
-  const lons = all.map((p) => p.lon);
-  const center = {
-    lat: (Math.min(...lats) + Math.max(...lats)) / 2,
-    lon: (Math.min(...lons) + Math.max(...lons)) / 2,
-  };
-  const [east, north] = projectLatLon(
-    Math.max(...lats),
-    Math.max(...lons),
-    center
-  );
-  const spanE = 2 * Math.abs(east) + 2 * MARGIN_M;
-  const spanN = 2 * Math.abs(north) + 2 * MARGIN_M;
-  const k = Math.min(size.w / spanE, size.h / spanN);
-  // The plate at that scale: the side the walk does not fill shrinks to it,
-  // never below the smallest map the model takes.
-  const plate = keepSize
-    ? { w: size.w, h: size.h }
-    : {
-        w: Math.min(size.w, Math.max(PLATE_MIN_MM.w, Math.ceil(spanE * k))),
-        h: Math.min(size.h, Math.max(PLATE_MIN_MM.h, Math.ceil(spanN * k))),
-      };
   const mm = (p) =>
     toMm(projectLatLon(p.lat, p.lon, center), plate, k).map(round3);
 

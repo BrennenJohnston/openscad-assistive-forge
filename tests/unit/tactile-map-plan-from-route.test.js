@@ -18,10 +18,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   draftRoutePlan,
+  fitRoute,
   ROUTE_GAP_MM,
 } from '../../src/js/tactile-map/plan-from-route.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
-import { walkOptions } from '../../src/js/tactile-map/walk-graph.js';
+import {
+  walkBetween,
+  walkOptions,
+} from '../../src/js/tactile-map/walk-graph.js';
 import {
   buildLevelRings,
   settingsForSet,
@@ -283,6 +287,15 @@ describe('a route map draft', () => {
     const metres = lengthOf(route.points) / plan.meta.geo.mmPerM;
     expect(metres).toBeCloseTo(chosen.lengthM, 0);
     expect(Math.abs(metres - options[0].lengthM)).toBeGreaterThan(10);
+  });
+
+  it('fits the walk without drafting the map: the plate the draft is drawn on', () => {
+    const walk = walkBetween({ elements: ELEMENTS, from: HUB, to: GATES });
+    const { fitted, k } = fitRoute({ elements: ELEMENTS, walk, size: SIZE });
+    const { plan } = draft();
+    expect(fitted).toEqual(plan.size);
+    expect(fitted).toEqual({ w: 172, h: 360 });
+    expect(k).toBeCloseTo(plan.meta.geo.mmPerM, 9);
   });
 
   it('keeps a size given, the walk in its middle at the fitted scale, the ground beyond its corridor still off', () => {
