@@ -721,4 +721,68 @@ test.describe('the review map held sideways, 667 x 375', () => {
     await expect(page.locator('.app-header')).toBeVisible();
     await expect(own).toBeHidden();
   });
+
+  test('fits the routes again when the Customizer closes, until the map is moved', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page);
+    const toggle = page.locator('#mobileDrawerToggle');
+    const drawer = async (open) => {
+      if (((await toggle.getAttribute('aria-expanded')) === 'true') !== open) {
+        await page
+          .locator(open ? '.map-review-customizer' : '#mobileDrawerToggle')
+          .click();
+      }
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+    };
+    await drawer(true);
+    await pickStation(page);
+    await drawer(false);
+    await page.locator('.map-review [data-action="zoom-out"]').click();
+    await page.locator('[data-action="tool-place-destination"]').click();
+    const at = await clientOf(page, CLINIC);
+    await page.mouse.click(at.x, at.y);
+    await drawer(true);
+    await page.locator('#tactileMapSteps-next').click();
+    await expect(
+      page.locator('#tactileMapRouteList input[type="radio"]').first()
+    ).toBeChecked({ timeout: 30_000 });
+    await drawer(false);
+    // Fitted with the Customizer open, the routes would shrink to about an
+    // eighth of the map's width once it closes (measured 13 percent); fitted
+    // again, on this short map limited by its height, about a fifth (23
+    // percent), and both dots stand inside it.
+    const spread = () =>
+      page.evaluate(() => {
+        const pic = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const boxes = [...document.querySelectorAll('.map-review-route')].map(
+          (p) => p.getBoundingClientRect()
+        );
+        const left = Math.min(...boxes.map((b) => b.left));
+        const right = Math.max(...boxes.map((b) => b.right));
+        const inside = [...document.querySelectorAll('.map-review-dot')].every(
+          (d) => {
+            const b = d.getBoundingClientRect();
+            const x = b.left + b.width / 2;
+            const y = b.bottom - 4;
+            return (
+              x > pic.left && x < pic.right && y > pic.top && y < pic.bottom
+            );
+          }
+        );
+        return { share: (right - left) / pic.width, inside };
+      });
+    await expect.poll(async () => (await spread()).share).toBeGreaterThan(0.18);
+    expect((await spread()).inside).toBe(true);
+    // Moved by the person, the view stays as they left it.
+    await page.locator('.map-review [data-action="zoom-out"]').click();
+    const moved = await viewOf(page);
+    await drawer(true);
+    await drawer(false);
+    expect((await viewOf(page)).w).toBeCloseTo(moved.w, 0);
+  });
 });

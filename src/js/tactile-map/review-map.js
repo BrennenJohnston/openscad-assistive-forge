@@ -149,6 +149,8 @@ export const CARRY_SHARE = 0.02;
 export const LABEL_PX = 13;
 /** The narrowest view fitted to routes, in meters: a short walk still has room. */
 const ROUTE_VIEW_M = 250;
+/** The margin around routes fitted to the view, in screen pixels. */
+const ROUTE_MARGIN_PX = 44;
 /** How long the picture's description waits after the focus leaves it. */
 const WHERE_AFTER_BLUR_MS = 250;
 /** The most tiles the picture holds; the ones farthest from the view go first. */
@@ -284,7 +286,7 @@ export function createReviewMap({
   ].map(([glyph, name, by]) => {
     const b = button(glyph, 'drawing-editor-pan', 'pan');
     b.setAttribute('aria-label', name);
-    b.addEventListener('click', () => setView(pannedView(view, ...by)));
+    b.addEventListener('click', () => moveView(pannedView(view, ...by)));
     return b;
   });
   zoom.append(fitBtn, zoomInBtn, zoomOutBtn, ...panButtons);
@@ -376,6 +378,11 @@ export function createReviewMap({
   let routes = [];
   let routeChosen = -1;
   let routesAll = true;
+  // Where the routes' labels stand on the picture, for the names to keep off.
+  let routeBoxes = [];
+  // The view stands fitted to the routes until the person moves it: a new
+  // size for the picture (a drawer or a column closing) fits them again.
+  let routesFitted = false;
 
   const box = () => svg.getBoundingClientRect();
   const scaleNow = () => {
@@ -442,6 +449,18 @@ export function createReviewMap({
       w,
       h,
     };
+  }
+
+  /** A view the person asked for: it no longer stands fitted to the routes. */
+  function moveView(next) {
+    routesFitted = false;
+    setView(next);
+  }
+
+  /** The view after the picture changed size: the routes fitted again, or kept. */
+  function refitOrKeep() {
+    if (routesFitted && routes.length) fitRoutes();
+    else setView(view);
   }
 
   function setView(next) {
@@ -603,7 +622,7 @@ export function createReviewMap({
         r: 22,
       })),
       // Nor under the credit or a note, which stand over the picture.
-      blocked: overPicture(),
+      blocked: [...overPicture(), ...routeBoxes],
     })) {
       const text = svgEl('text', {
         class: `map-review-label map-review-label--${l.cls}`,
@@ -770,6 +789,7 @@ export function createReviewMap({
   /** The routes' lines and labels, the chosen one drawn last, on top. */
   function drawRoutes() {
     routeLayer.replaceChildren();
+    routeBoxes = [];
     for (const r of routes) r.node = null;
     if (!origin || routes.length === 0) return;
     for (const r of routes) r.world = r.points.map(worldOf);
@@ -845,11 +865,16 @@ export function createReviewMap({
     const scale = scaleNow();
     if (!(scale > 0) || !view) return;
     const screen = ([x, y]) => [(x - view.x) * scale, (y - view.y) * scale];
-    // A dot's 22 px target, and a pin's head above its point.
-    const taken = [...dots.values()].map((d) => {
-      const [sx, sy] = screen(d.point);
-      return [sx - 22, sy - 34, sx + 22, sy + 22];
-    });
+    // A dot's 22 px target, a pin's head above its point, and the credit
+    // and a note over the picture.
+    const taken = [
+      ...[...dots.values()].map((d) => {
+        const [sx, sy] = screen(d.point);
+        return [sx - 22, sy - 34, sx + 22, sy + 22];
+      }),
+      ...overPicture(),
+    ];
+    routeBoxes = [];
     // Each label's 44 px target, so no two targets lie over each other.
     const boxAt = (r, p) => {
       const [sx, sy] = screen(p);
@@ -884,6 +909,7 @@ export function createReviewMap({
       r.node.removeAttribute('display');
       r.at = spot;
       taken.push(boxAt(r, r.at));
+      routeBoxes.push(boxAt(r, r.at));
     }
     routes.forEach((r, i) => {
       if (!r.node || r.off) return;
@@ -967,6 +993,7 @@ export function createReviewMap({
   function fit(places = [...dots.values()].map((d) => latLonOf(d.point))) {
     const list = places.filter(Boolean);
     if (!list.length) return;
+    routesFitted = false;
     ensureOrigin(list[0]);
     const pts = list.map(worldOf);
     const xs = pts.map((p) => p[0]);
@@ -998,14 +1025,19 @@ export function createReviewMap({
     const aspect = b.width > 0 ? b.height / b.width : 0.75;
     const w0 = Math.max(...xs) - Math.min(...xs);
     const h0 = Math.max(...ys) - Math.min(...ys);
+    // A margin of a dot's target and a pin's head on each side, in screen
+    // pixels, so the dots stand whole even on a short map.
+    const keepW = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.width || 1));
+    const keepH = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.height || 1));
     const w = Math.max(
       ROUTE_VIEW_M * unitsPerMeter(list[0].lat),
-      w0 * 1.3,
-      (h0 * 1.3) / aspect
+      w0 / keepW,
+      h0 / keepH / aspect
     );
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
+    routesFitted = true;
   }
 
   // ── Tools ──────────────────────────────────────────────────────────────
@@ -1022,16 +1054,16 @@ export function createReviewMap({
   }
   fitBtn.addEventListener('click', () => fit());
   zoomInBtn.addEventListener('click', () =>
-    setView(zoomedView(view, ZOOM_STEP))
+    moveView(zoomedView(view, ZOOM_STEP))
   );
   zoomOutBtn.addEventListener('click', () =>
-    setView(zoomedView(view, 1 / ZOOM_STEP))
+    moveView(zoomedView(view, 1 / ZOOM_STEP))
   );
 
   // ── The pointer ────────────────────────────────────────────────────────
   const pinch = createPinch({
     getView: () => view,
-    setView,
+    setView: moveView,
     getBox: () => box(),
     getNatural: () => null,
   });
@@ -1076,7 +1108,7 @@ export function createReviewMap({
       highlighted = drag.dot;
       placeDots();
     } else {
-      setView(viewAfterDrag(drag.start, box(), dx, dy));
+      moveView(viewAfterDrag(drag.start, box(), dx, dy));
     }
   });
   const endPointer = (event) => {
@@ -1110,7 +1142,7 @@ export function createReviewMap({
       if (!view) return;
       event.preventDefault();
       const [x, y] = toWorld(event);
-      setView(
+      moveView(
         zoomedView(view, event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, { x, y })
       );
     },
@@ -1192,7 +1224,7 @@ export function createReviewMap({
     }
     if (dir && (event.shiftKey || tool === 'hand')) {
       event.preventDefault();
-      setView(pannedView(view, ...ARROW_PANS[event.key]));
+      moveView(pannedView(view, ...ARROW_PANS[event.key]));
       return;
     }
     if (dir) {
@@ -1227,7 +1259,7 @@ export function createReviewMap({
   const resize =
     typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
-          if (view && shown) setView(view);
+          if (view && shown) refitOrKeep();
         })
       : null;
   resize?.observe(svg);
@@ -1249,7 +1281,7 @@ export function createReviewMap({
       requestAnimationFrame(() => {
         if (shown) footWatch.watch();
       });
-      if (view) setView(view);
+      if (view) refitOrKeep();
       else if (dots.size) fit();
     },
     hide() {
