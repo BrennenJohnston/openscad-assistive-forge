@@ -21,6 +21,7 @@ import {
   tileRange,
   tileUrl,
   joinCrossings,
+  snapEnds,
 } from '../../src/js/tactile-map/osm-tiles.js';
 import { pullMapData } from '../../src/js/tactile-map/map-data.js';
 import { OVERPASS_HOSTS } from '../../src/js/tactile-map/overpass.js';
@@ -50,13 +51,21 @@ const urlOf = (z, x, y) =>
 function tileFetch() {
   return vi.fn(async (url) => {
     const key = Object.keys(TILE).find((k) => url === urlOf(...k.split('/')));
-    if (!key) return { ok: true, status: 204, arrayBuffer: async () => new ArrayBuffer(0) };
+    if (!key)
+      return {
+        ok: true,
+        status: 204,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
     const bytes = TILE[key];
     return {
       ok: true,
       status: 200,
       arrayBuffer: async () =>
-        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+        bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength
+        ),
     };
   });
 }
@@ -65,7 +74,7 @@ const tagged = (elements, key, value) =>
   elements.filter((e) => e.tags[key] === value);
 
 describe('the tiles over an area', () => {
-  it("names the service and asks for its zoom 15 tiles", () => {
+  it('names the service and asks for its zoom 15 tiles', () => {
     expect(TILES_NAME).toBe("OpenStreetMap US's map tiles");
     expect(TILE_URL).toBe(
       'https://tiles.openstreetmap.us/vector/sourdough/{z}/{x}/{y}.mvt'
@@ -95,7 +104,9 @@ describe('pullTiles', () => {
     const ways = elements.filter((e) => e.type === 'way');
     const nodes = elements.filter((e) => e.type === 'node');
     // 18 sidewalk lines touch the box (MEASURED 2026-11-01).
-    expect(tagged(ways, 'footway', 'sidewalk').length).toBeGreaterThanOrEqual(15);
+    expect(tagged(ways, 'footway', 'sidewalk').length).toBeGreaterThanOrEqual(
+      15
+    );
     expect(tagged(ways, 'footway', 'crossing').length).toBeGreaterThan(40);
     expect(tagged(ways, 'highway', 'steps').length).toBeGreaterThan(30);
     expect(tagged(nodes, 'highway', 'crossing').length).toBeGreaterThan(40);
@@ -104,25 +115,32 @@ describe('pullTiles', () => {
     // are 12 stops: 6 sit in both the highways and the transit layers.
     expect(nodes.filter((n) => n.tags.entrance).length).toBe(134);
     expect(
-      nodes.filter((n) => n.tags.highway === 'bus_stop' || n.tags.public_transport)
-        .length
+      nodes.filter(
+        (n) => n.tags.highway === 'bus_stop' || n.tags.public_transport
+      ).length
     ).toBe(12);
-    const gates = ways.find((w) => w.tags.name === 'Bill & Melinda Gates Center');
+    const gates = ways.find(
+      (w) => w.tags.name === 'Bill & Melinda Gates Center'
+    );
     expect(gates.tags.building).toBeTruthy();
-    expect(gates.geometry[0]).toEqual(gates.geometry[gates.geometry.length - 1]);
+    expect(gates.geometry[0]).toEqual(
+      gates.geometry[gates.geometry.length - 1]
+    );
     // Nothing a map does not read is kept.
     for (const e of elements) {
       expect(e.tags._minzoom).toBeUndefined();
       expect(e.tags.lit).toBeUndefined();
     }
     expect(result.host).toBe("OpenStreetMap US's map tiles");
-    expect(result.bytes).toBe(TILE['15/5251/11437'].length + TILE['15/5252/11437'].length);
+    expect(result.bytes).toBe(
+      TILE['15/5251/11437'].length + TILE['15/5252/11437'].length
+    );
     expect(result.attribution).toBe(
       'Map data from OpenStreetMap contributors, ODbL'
     );
   });
 
-  it('reads the curbs from the barriers layer and keeps a crossing\'s markings and a traffic island', async () => {
+  it("reads the curbs from the barriers layer and keeps a crossing's markings and a traffic island", async () => {
     const { elements } = await pullTiles({ box: BOX, fetch: tileFetch() });
     const nodes = elements.filter((e) => e.type === 'node');
     const ways = elements.filter((e) => e.type === 'way');
@@ -148,13 +166,16 @@ describe('pullTiles', () => {
     const nodes = elements.filter((e) => e.type === 'node').map((e) => e.id);
     expect(new Set(ways).size).toBe(ways.length);
     expect(new Set(nodes).size).toBe(nodes.length);
-    for (const id of [...ways, ...nodes]) expect(Number.isInteger(id)).toBe(true);
+    for (const id of [...ways, ...nodes])
+      expect(Number.isInteger(id)).toBe(true);
   });
 
   it('joins a building cut by the tile edge into one outline', async () => {
     const { elements } = await pullTiles({ box: BOX, fetch: tileFetch() });
     const edge = -122.2998046875;
-    const tennis = elements.filter((e) => e.tags.name === 'Nordstrom Tennis Center');
+    const tennis = elements.filter(
+      (e) => e.tags.name === 'Nordstrom Tennis Center'
+    );
     expect(tennis).toHaveLength(1);
     const lons = tennis[0].geometry.map((p) => p.lon);
     expect(Math.min(...lons)).toBeLessThan(edge);
@@ -223,8 +244,12 @@ describe('pullTiles', () => {
     const footways = elements.filter(
       (e) => e.type === 'way' && e.tags.highway === 'footway'
     );
-    const west = footways.filter((w) => w.geometry.some((p) => p.lon < edge - 1e-6));
-    const east = footways.filter((w) => w.geometry.some((p) => p.lon > edge + 1e-6));
+    const west = footways.filter((w) =>
+      w.geometry.some((p) => p.lon < edge - 1e-6)
+    );
+    const east = footways.filter((w) =>
+      w.geometry.some((p) => p.lon > edge + 1e-6)
+    );
     const onEdge = (w) =>
       w.geometry.filter((p) => Math.abs(p.lon - edge) < 1e-7).map(key);
     const shared = west
@@ -239,7 +264,11 @@ describe('pullTiles', () => {
   });
 
   it('keeps only what lies within a circle around a place', async () => {
-    const { elements } = await pullTiles({ ...GATES, radiusM: 250, fetch: tileFetch() });
+    const { elements } = await pullTiles({
+      ...GATES,
+      radiusM: 250,
+      fetch: tileFetch(),
+    });
     const m = (p) =>
       Math.hypot(
         (p.lat - GATES.lat) * 110540,
@@ -248,15 +277,31 @@ describe('pullTiles', () => {
     for (const e of elements) {
       if (e.type === 'node') expect(m(e)).toBeLessThanOrEqual(251);
     }
-    expect(elements.some((e) => e.tags.name === 'Nordstrom Tennis Center')).toBe(false);
-    expect(elements.some((e) => e.tags.name === 'Bill & Melinda Gates Center')).toBe(true);
+    expect(
+      elements.some((e) => e.tags.name === 'Nordstrom Tennis Center')
+    ).toBe(false);
+    expect(
+      elements.some((e) => e.tags.name === 'Bill & Melinda Gates Center')
+    ).toBe(true);
   });
 
   it('says refused when the service refuses, rate when it asks to slow down, and no-answer when it is silent past its wait or the device is offline', async () => {
-    const refusing = vi.fn(async () => ({ ok: false, status: 403, arrayBuffer: async () => new ArrayBuffer(0) }));
-    await expect(pullTiles({ box: BOX, fetch: refusing })).rejects.toMatchObject({ code: 'refused' });
-    const slowDown = vi.fn(async () => ({ ok: false, status: 429, arrayBuffer: async () => new ArrayBuffer(0) }));
-    await expect(pullTiles({ box: BOX, fetch: slowDown })).rejects.toMatchObject({ code: 'rate' });
+    const refusing = vi.fn(async () => ({
+      ok: false,
+      status: 403,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }));
+    await expect(
+      pullTiles({ box: BOX, fetch: refusing })
+    ).rejects.toMatchObject({ code: 'refused' });
+    const slowDown = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }));
+    await expect(
+      pullTiles({ box: BOX, fetch: slowDown })
+    ).rejects.toMatchObject({ code: 'rate' });
 
     const blocked = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
@@ -285,21 +330,32 @@ describe('pullTiles', () => {
       status: 200,
       arrayBuffer: async () => new Uint8Array([0x1a, 0xff, 0xff]).buffer,
     }));
-    await expect(pullTiles({ box: BOX, fetch: garbled })).rejects.toMatchObject({ code: 'no-data' });
+    await expect(pullTiles({ box: BOX, fetch: garbled })).rejects.toMatchObject(
+      { code: 'no-data' }
+    );
   });
 
   it('gives a draft of the Gates Center with its sidewalks on and its entrances, from the same builder as the Overpass data', async () => {
-    const { elements } = await pullTiles({ ...GATES, radiusM: 250, fetch: tileFetch() });
+    const { elements } = await pullTiles({
+      ...GATES,
+      radiusM: 250,
+      fetch: tileFetch(),
+    });
     const { plan, counts } = draftPlan({
       elements,
       center: GATES,
       radiusM: 250,
       landmarks: ['entrance', 'transit-stop'],
       size: { w: 480, h: 360 },
-      place: { name: 'Bill & Melinda Gates Center, 3800, East Stevens Way Northeast', ...GATES },
+      place: {
+        name: 'Bill & Melinda Gates Center, 3800, East Stevens Way Northeast',
+        ...GATES,
+      },
     });
     expect(plan.features.some((f) => f.class === 'walkway' && f.on)).toBe(true);
-    expect(plan.features.some((f) => f.class === 'entrance' && f.on)).toBe(true);
+    expect(plan.features.some((f) => f.class === 'entrance' && f.on)).toBe(
+      true
+    );
     expect(counts.on).toBeGreaterThan(0);
   });
 });
@@ -395,7 +451,12 @@ describe('pullMapData: the tiles first, the Overpass servers when they fail', ()
   it('takes the tiles and never asks an Overpass server when the tiles answer', async () => {
     const overpass = vi.fn();
     const onWait = vi.fn();
-    const result = await pullMapData({ ...where, fetch: tileFetch(), overpass, onWait });
+    const result = await pullMapData({
+      ...where,
+      fetch: tileFetch(),
+      overpass,
+      onWait,
+    });
     expect(result.host).toBe("OpenStreetMap US's map tiles");
     expect(result.elements.length).toBeGreaterThan(100);
     expect(overpass).not.toHaveBeenCalled();
@@ -403,11 +464,20 @@ describe('pullMapData: the tiles first, the Overpass servers when they fail', ()
   });
 
   it("moves to OpenStreetMap's main server at once when the tiles fail, saying so, and passes the pull on", async () => {
-    const refusing = vi.fn(async () => ({ ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) }));
+    const refusing = vi.fn(async () => ({
+      ok: false,
+      status: 503,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }));
     const answer = { elements: [], bytes: 1, ms: 1, host: "VK Maps' server" };
     const overpass = vi.fn(async () => answer);
     const onWait = vi.fn();
-    const result = await pullMapData({ ...where, fetch: refusing, overpass, onWait });
+    const result = await pullMapData({
+      ...where,
+      fetch: refusing,
+      overpass,
+      onWait,
+    });
     expect(result).toBe(answer);
     expect(onWait).toHaveBeenCalledTimes(1);
     expect(onWait).toHaveBeenCalledWith(0, OVERPASS_HOSTS[0].name, {
@@ -415,7 +485,11 @@ describe('pullMapData: the tiles first, the Overpass servers when they fail', ()
       reason: 'refused',
     });
     const passed = overpass.mock.calls[0][0];
-    expect([passed.lat, passed.lon, passed.radiusM]).toEqual([where.lat, where.lon, 250]);
+    expect([passed.lat, passed.lon, passed.radiusM]).toEqual([
+      where.lat,
+      where.lon,
+      250,
+    ]);
     expect(passed.onWait).toBe(onWait);
     expect(passed.fetch).toBe(refusing);
   });
@@ -429,6 +503,57 @@ describe('pullMapData: the tiles first, the Overpass servers when they fail', ()
       pullMapData({ ...where, fetch: blocked, overpass, online: () => false })
     ).rejects.toMatchObject({ code: 'no-answer' });
     expect(overpass).not.toHaveBeenCalled();
+  });
+});
+
+describe('the ends of walks snap onto the walks they meet', () => {
+  const line = (...points) => ({ points });
+
+  it('onto a point of the other line when one is that close, else onto a new point in its segment', () => {
+    const street = line([0, 0], [100, 0]);
+    const nearCorner = line([0.5, 0.5], [0.5, 30]);
+    const nearMiddle = line([50, 0.4], [50, 30]);
+    // In the lines' order: the street last, so its own ends find the paths
+    // already on it.
+    snapEnds([nearCorner, nearMiddle, street], 1);
+    expect(nearCorner.points[0]).toBe(street.points[0]);
+    expect(street.points).toHaveLength(3);
+    expect(street.points[1]).toEqual([50, 0]);
+    expect(nearMiddle.points[0]).toBe(street.points[1]);
+  });
+
+  it('lets a later end meet the point an earlier end put into a line', () => {
+    const street = line([0, 0], [100, 0]);
+    const first = line([50, 0.5], [50, 30]);
+    const second = line([50.4, -0.6], [50.4, -30]);
+    snapEnds([street, first, second], 1);
+    expect(second.points[0]).toBe(first.points[0]);
+    expect(street.points).toHaveLength(3);
+  });
+
+  it('leaves an end alone when nothing lies within reach', () => {
+    const street = line([0, 0], [100, 0]);
+    const far = line([50, 5], [50, 30]);
+    snapEnds([street, far], 1);
+    expect(far.points[0]).toEqual([50, 5]);
+    expect(street.points).toHaveLength(2);
+  });
+
+  it('snaps a town of lines in moments, each end looking only near itself', () => {
+    // 40,000 short walks over a 4 km square: looking at every segment for
+    // every end took minutes at this size.
+    const lines = [];
+    for (let i = 0; i < 200; i += 1) {
+      for (let j = 0; j < 200; j += 1) {
+        lines.push(line([i * 100, j * 100], [i * 100 + 99.5, j * 100]));
+      }
+    }
+    const started = performance.now();
+    snapEnds(lines, 1);
+    expect(performance.now() - started).toBeLessThan(5000);
+    // The first walk ends half a unit short of the next one along: it meets
+    // that walk's first point.
+    expect(lines[0].points[1]).toBe(lines[200].points[0]);
   });
 });
 
@@ -485,13 +610,10 @@ describe('ways that cross on one level meet where they cross', () => {
       [50, 0],
       [50, 100],
     ]);
-    const passage = shape(
-      { highway: 'service', tunnel: 'building_passage' },
-      [
-        [0, 50],
-        [100, 50],
-      ]
-    );
+    const passage = shape({ highway: 'service', tunnel: 'building_passage' }, [
+      [0, 50],
+      [100, 50],
+    ]);
     expect(joinCrossings([crossing, passage])).toBe(1);
     expect(passage.points[1]).toEqual([50, 50]);
     expect(crossing.points[1]).toEqual([50, 50]);

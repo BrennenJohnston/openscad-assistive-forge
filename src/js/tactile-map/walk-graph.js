@@ -506,16 +506,36 @@ function sharedM(a, b) {
 
 /** How far a walk runs along each named street, by its pieces' middles. */
 function alongStreets(walk, elements) {
-  const named = elements.filter(
-    (e) => e.type === 'way' && e.tags?.highway && e.tags?.name && e.geometry
-  );
+  // Each named street with its box grown by ALONG_M, so a piece measures
+  // only the streets near it: a town holds thousands of named streets.
+  const lat0 = walk.points[0]?.lat ?? 0;
+  const padLat = ALONG_M / 110540;
+  const padLon = ALONG_M / (111320 * Math.cos((lat0 * Math.PI) / 180));
+  const named = elements
+    .filter(
+      (e) => e.type === 'way' && e.tags?.highway && e.tags?.name && e.geometry
+    )
+    .map((w) => {
+      const lats = w.geometry.map((p) => p.lat);
+      const lons = w.geometry.map((p) => p.lon);
+      return {
+        w,
+        s: Math.min(...lats) - padLat,
+        n: Math.max(...lats) + padLat,
+        west: Math.min(...lons) - padLon,
+        east: Math.max(...lons) + padLon,
+      };
+    });
   const along = new Map();
   for (let i = 1; i < walk.points.length; i += 1) {
     const a = walk.points[i - 1];
     const b = walk.points[i];
     const mid = { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 };
     let best = null;
-    for (const w of named) {
+    for (const { w, s, n, west, east } of named) {
+      if (mid.lat < s || mid.lat > n || mid.lon < west || mid.lon > east) {
+        continue;
+      }
       // To the street's line, not its corners, which may lie far apart.
       const d = toOutlineM(mid, w.geometry);
       if (d < ALONG_M && (!best || d < best.d)) {

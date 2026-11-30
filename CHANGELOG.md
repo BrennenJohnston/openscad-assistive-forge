@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two places of one name read differently.
 - After a tactile map search that finds nothing, the focus stays in its field
   instead of falling to the page, and a screen reader hears the outcome once.
+- A tactile map of a large area reads its map data in seconds instead of
+  minutes: a walk between places 6 km apart took ten minutes, now four
+  seconds.
 
 ## [5.9.0] - 2026-11-28
 
