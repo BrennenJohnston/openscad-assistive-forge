@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A route map on foot offers up to three walks between its two places, each
   said by the street it goes by, its length, crossings and steps, and drawn
   on the map of the area; the map is made from the walk you choose.
+- A place or route map has a width and a height of its own, title and margin
+  included, beside the print bed that cuts it into plates, so a small map
+  can print on a large bed in one piece. The map of the area frames the
+  ground the map covers and dashes where the plates meet, and the print's
+  first page says the map's size.
 
 ### Fixed
 
