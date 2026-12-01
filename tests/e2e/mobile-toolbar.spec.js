@@ -35,8 +35,9 @@ const HEIGHTS = [915, 810];
 // twice a button wide: the same 93 and 135.
 const TOP_CHROME = { simplified: 93, standard: 135 };
 const BASE_TOP_CHROME = { simplified: 147, standard: 187 };
-// A phone held sideways, as phone-drawers.js and layout.css ask for it. A
-// browser that reports no touch pointer (Playwright's Firefox) never matches.
+// A touch screen held sideways. (layout.css gives a mouse under 768 px wide
+// the same layout; ui-schema.spec.js checks that.) A browser that reports no
+// touch pointer (Playwright's Firefox) never matches.
 const SIDEWAYS_QUERY =
   '(orientation: landscape) and (pointer: coarse) and (max-height: 500px)';
 const skipUnlessSideways = async (page) =>

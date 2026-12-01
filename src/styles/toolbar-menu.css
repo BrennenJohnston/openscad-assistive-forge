@@ -153,7 +153,7 @@
    on screen if it ever opens without one. A phone keeps the sheet below,
    held either way: sideways it can be wider than 768px (phone-drawers.js
    has the same query). */
-@media (min-width: 768px) and (not ((orientation: landscape) and (pointer: coarse) and (max-height: 500px))) {
+@media (min-width: 768px) and (not ((orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)))) {
   .toolbar-menu-content {
     position: absolute;
     left: var(--menu-anchor-x, 0);
@@ -394,7 +394,7 @@
 /* A phone's menu is a sheet from the bottom edge with its title and close
    button, upright or held sideways at any width. */
 @media (max-width: 767px),
-  (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+  (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
   .toolbar-menu-modal {
     align-items: flex-end;
     justify-content: stretch;
