@@ -26,14 +26,35 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { downloadFile } from '../../scripts/lib/download-file.mjs';
+import {
+  downloadFile,
+  downloadFileWithRetry,
+} from '../../scripts/lib/download-file.mjs';
 
 let server;
 let base;
 let dir;
+const asked = { flaky: 0, denied: 0 };
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
+    if (req.url === '/flaky') {
+      asked.flaky += 1;
+      if (asked.flaky <= 2) {
+        res.writeHead(401);
+        res.end('not now');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+      res.end('fonts');
+      return;
+    }
+    if (req.url === '/denied') {
+      asked.denied += 1;
+      res.writeHead(401);
+      res.end('never');
+      return;
+    }
     if (req.url === '/hop2') {
       res.writeHead(301, { Location: '/hop' });
       res.end();
@@ -82,6 +103,39 @@ describe('a redirect never opens the file it is about to delete', () => {
       'HTTP 404'
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(existsSync(dest)).toBe(false);
+  });
+});
+
+// GitHub's file link for the fonts answered some CI runners with a 401
+// that cleared within seconds; one more try got the file.
+describe('a failed download is tried again after a wait', () => {
+  it('two 401s and then the file: the third try saves it', async () => {
+    const dest = join(dir, 'c.bin');
+    const lines = [];
+    await downloadFileWithRetry(`${base}/flaky`, dest, {
+      waitsMs: [1, 1, 1],
+      log: (line) => lines.push(line),
+    });
+    expect(readFileSync(dest, 'utf8')).toBe('fonts');
+    expect(asked.flaky).toBe(3);
+    expect(lines).toEqual([
+      '  Try 1 of 4 failed (Failed to download: HTTP 401); trying again in 0.001 s',
+      '  Try 2 of 4 failed (Failed to download: HTTP 401); trying again in 0.001 s',
+    ]);
+  });
+
+  it('a link that always refuses fails after the last try, with its status', async () => {
+    const dest = join(dir, 'd.bin');
+    const lines = [];
+    await expect(
+      downloadFileWithRetry(`${base}/denied`, dest, {
+        waitsMs: [1, 1, 1],
+        log: (line) => lines.push(line),
+      })
+    ).rejects.toThrow('HTTP 401');
+    expect(asked.denied).toBe(4);
+    expect(lines).toHaveLength(3);
     expect(existsSync(dest)).toBe(false);
   });
 });

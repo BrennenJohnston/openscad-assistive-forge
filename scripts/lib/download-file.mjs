@@ -27,6 +27,10 @@ import { unlink } from 'node:fs/promises';
 const MAX_REDIRECTS = 10;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
+// GitHub's file links answered about a third of the CI runners' requests
+// with a 401 on 2026-11-30, and a request a few seconds later got the file.
+const RETRY_WAITS_MS = [5000, 15000, 30000];
+
 /**
  * @param {string} url - http(s) URL to fetch
  * @param {string} dest - Destination file path
@@ -90,4 +94,34 @@ export function downloadFile(url, dest, options = {}) {
       reject(err);
     });
   });
+}
+
+/**
+ * downloadFile, tried again after each wait in `waitsMs` when it fails.
+ * Every failed try is logged; the last one's error is thrown.
+ *
+ * @param {string} url
+ * @param {string} dest
+ * @param {object} [options] - downloadFile's options, and:
+ * @param {number[]} [options.waitsMs] - The wait before each further try
+ * @param {(line: string) => void} [options.log]
+ * @returns {Promise<void>}
+ */
+export async function downloadFileWithRetry(url, dest, options = {}) {
+  const { waitsMs = RETRY_WAITS_MS, log = console.warn, ...rest } = options;
+  const tries = waitsMs.length + 1;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await downloadFile(url, dest, rest);
+      return;
+    } catch (error) {
+      if (attempt === tries) throw error;
+      const waitMs = waitsMs[attempt - 1];
+      log(
+        `  Try ${attempt} of ${tries} failed (${error.message}); ` +
+          `trying again in ${waitMs / 1000} s`
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
 }

@@ -43,7 +43,7 @@ Downloads **Liberation fonts** for OpenSCAD `text()` support. WASM binaries are 
 npm run setup-wasm
 ```
 
-This fetches Liberation fonts (~2MB) into `public/fonts/` with SHA-256 checksum verification. The WASM files (`openscad.js` + `openscad.wasm`) are already tracked in the repository.
+This fetches Liberation fonts (~2MB) into `public/fonts/` with SHA-256 checksum verification; a failed download is tried three more times, after 5, 15 and 30 seconds. The WASM files (`openscad.js` + `openscad.wasm`) are already tracked in the repository.
 
 It also fetches the four official OpenSCAD snapshots the app offers as alternative engines, named with their checksums in `public/wasm/engines.json`: each zip (about 3 MB) is downloaded once into `build/engines-cache/`, checked, and its two files are written to `public/wasm/engines/<id>/` with an `INTEGRITY.json`, all of it ignored by git. With `--strict` (the build's own run) a missing or mismatched engine fails the build; without it the script warns and the app runs with the Forge engine.
 
