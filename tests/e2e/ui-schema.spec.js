@@ -1990,6 +1990,60 @@ for (const size of SIDEWAYS_SIZES.filter((s) => s.width < 768)) {
   });
 }
 
+// A mouse in a window as short and narrow as a phone held sideways (a laptop
+// zoomed to 200 %) gets the same layout: the upright phone's layout left the
+// Customizer's fields 2 to 17 px of the screen under a header of two rows.
+// No touch screen is asked for, so every browser runs it.
+for (const size of SIDEWAYS_SIZES.filter((s) => s.width < 768)) {
+  test.describe(`A mouse in a window of ${size.width} x ${size.height}`, () => {
+    test.use({ viewport: size, hasTouch: false });
+
+    test('S6: the sideways layout, the Customizer a column with its fields in view', async ({
+      page,
+    }) => {
+      test.setTimeout(WASM_READY_TIMEOUT + 60_000);
+      expectRule('S6');
+      await openPhoneProject(page, LOOKS[0]);
+      await page.waitForTimeout(500);
+      const rows = await page.evaluate(readSidewaysRows);
+      expect
+        .soft(rows.headerRows, `the header on one row (${rows.headerTops})`)
+        .toBe(1);
+      expect
+        .soft(rows.menusInSettingsRow, 'the menus in the Preview Settings row')
+        .toBe(true);
+      const toggle = page.locator('#mobileDrawerToggle');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await page.waitForTimeout(600);
+      const m = await page.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect();
+        const sheet = box(document.getElementById('paramPanel'));
+        const search = box(document.getElementById('paramSearchInput'));
+        return {
+          left: sheet.left,
+          width: sheet.width,
+          searchTop: search.top,
+          searchBottom: search.bottom,
+          headerBottom: box(document.querySelector('#paramPanel .panel-header'))
+            .bottom,
+          barTop: box(document.getElementById('actionsBar')).top,
+        };
+      });
+      expect.soft(m.left, 'from the left edge').toBeLessThanOrEqual(0.5);
+      expect
+        .soft(m.width / size.width, 'at most half the width')
+        .toBeLessThanOrEqual(0.5);
+      expect
+        .soft(
+          [m.searchTop >= m.headerBottom - 1, m.searchBottom <= m.barTop + 1],
+          `the search field whole between the sheet's header and the bar (${Math.round(m.searchTop)} to ${Math.round(m.searchBottom)}, room ${Math.round(m.headerBottom)} to ${Math.round(m.barTop)})`
+        )
+        .toEqual([true, true]);
+    });
+  });
+}
+
 // Held sideways in the Alt View the settings row is at its fullest: the menu
 // bar, the settings arrow and the look's own controls share it, with their
 // words from 740 px. At 640 px (the shortest phone held sideways) and at

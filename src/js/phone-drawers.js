@@ -16,11 +16,13 @@
 const DESKTOP_MIN_WIDTH_PX = 768;
 
 /**
- * A phone held sideways: a touch screen, landscape, a phone's height. It can
- * be wider than a small desktop window; layout.css uses the same query.
+ * A phone held sideways: landscape at a phone's height, on a touch screen or
+ * under the desktop width. A touch screen held sideways can be wider than a
+ * small desktop window; a mouse in a window that short and narrow (a laptop
+ * zoomed to 200 %) needs the same layout. layout.css uses the same query.
  */
 export const SIDEWAYS_PHONE_QUERY =
-  '(orientation: landscape) and (pointer: coarse) and (max-height: 500px)';
+  '(orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px))';
 
 /**
  * @returns {boolean} True when the page is on a phone held sideways.

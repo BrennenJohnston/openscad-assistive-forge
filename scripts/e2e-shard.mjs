@@ -233,8 +233,9 @@ export const MEASURED_SECONDS = {
   // four sideways cases in the Alt View (the settings row at 640 and 844
   // px, the ready badge against the status line at 740 and 844): 30 s
   // locally, booked at CI's pace for the file's phone cases (about 1.4
-  // times).
-  'ui-schema.spec.js': 1710.5,
+  // times). Then two cases with a mouse at 667 x 375 and 740 x 360: 22 s
+  // locally, booked the same way.
+  'ui-schema.spec.js': 1741.5,
   'wasm-smoke.spec.js': 35.6,
   'welcome-spotlight.spec.js': 37.4,
   'welcome-surface.spec.js': 18.6,

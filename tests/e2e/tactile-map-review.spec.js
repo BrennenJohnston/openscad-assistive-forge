@@ -719,8 +719,9 @@ test.describe('the review map on a phone, 412 x 915', () => {
   });
 });
 
-// A phone held sideways, as layout.css asks for it. A browser that reports
-// no touch pointer (Playwright's Firefox) never matches.
+// A touch screen held sideways. (layout.css gives a mouse under 768 px wide
+// the same layout.) A browser that reports no touch pointer (Playwright's
+// Firefox) never matches.
 const SIDEWAYS_QUERY =
   '(orientation: landscape) and (pointer: coarse) and (max-height: 500px)';
 

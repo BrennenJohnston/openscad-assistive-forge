@@ -1623,7 +1623,7 @@ body[data-app-surface='welcome'] #uiModeToggle {
    edge sets its width. High contrast and a request for reduced transparency
    keep it solid. Classic lays the Customizer out as a pane of its own.
    ============================================================================ */
-@media (max-width: 767px) and (not ((orientation: landscape) and (pointer: coarse) and (max-height: 500px))) {
+@media (max-width: 767px) and (not ((orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)))) {
   :root body:not([data-ui-mode='classic']) .param-panel {
     background-color: transparent;
   }
@@ -5071,15 +5071,17 @@ body[data-mobile-toolbar='relocated']
 }
 
 /* ============================================================================
-   A phone held sideways (a touch screen, landscape, a phone's height)
+   A phone held sideways (landscape at a phone's height, on a touch screen
+   or under 768px wide)
    ============================================================================
    The screen is short, so the header keeps to one row, and the camera
    controls open over the preview's right edge as a see-through column,
    stacked as on the desktop, so the preview keeps its width. The input
    decides as well as the width: a phone held sideways can be wider than a
-   small desktop window and still needs these rules.
+   small desktop window and still needs these rules, and a mouse in a window
+   that short and under 768px wide (a laptop zoomed to 200%) gets them too.
    ============================================================================ */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
   /* One row: the Customizer button and Main Page at the left, the switch,
      GitHub and Keys at the right. */
   .header-content {
@@ -5131,7 +5133,7 @@ body[data-mobile-toolbar='relocated']
    the HC toggle: the box keeps its button's width (a short row shows it at
    its end instead), and below 740 the toggle's word goes the way the other
    words do, its "[HC]" already saying it. */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
   :root[data-ui-variant='mono']
     body[data-menu-bar='settings-row']
     .preview-drawer-header {
@@ -5148,13 +5150,13 @@ body[data-mobile-toolbar='relocated']
   }
 }
 
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (max-width: 739px) {
+@media (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) and (max-width: 739px) {
   :root[data-ui-variant='mono'] .contrast-label {
     display: none;
   }
 }
 
-@media (max-width: 767px) and (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+@media (max-width: 767px) and (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
   /* The bottom bar on one row: the drawers' toggles, then Generate. */
   :root .preview-panel .actions-bar {
     flex-direction: row;
@@ -5293,7 +5295,7 @@ body[data-mobile-toolbar='relocated']
   }
 }
 
-@media (min-width: 768px) and (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+@media (min-width: 768px) and (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
   /* Open, the camera panel lies over the preview's right edge, see-through,
      and its closed strip's place is kept, so the preview keeps its width. */
   .main-interface {
