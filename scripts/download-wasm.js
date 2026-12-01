@@ -14,7 +14,7 @@ import { existsSync, createWriteStream, createReadStream } from 'fs';
 import { join, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
-import { downloadFile } from './lib/download-file.mjs';
+import { downloadFileWithRetry } from './lib/download-file.mjs';
 import { setupEngines } from './lib/engines.mjs';
 import { createGunzip } from 'zlib';
 
@@ -184,7 +184,7 @@ async function downloadFonts(fontsDir) {
     // Download the archive
     console.log('  Downloading font archive...');
     console.log(`  URL: ${FONTS_RELEASE_URL}`);
-    await downloadFile(FONTS_RELEASE_URL, archivePath);
+    await downloadFileWithRetry(FONTS_RELEASE_URL, archivePath);
     console.log('✓ Downloaded font archive');
 
     // Verify checksum integrity
