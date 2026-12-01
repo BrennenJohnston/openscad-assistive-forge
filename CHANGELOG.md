@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.10.1] - 2026-12-01
+
+### Fixed
+
+- With a mouse, a window under 768 px wide and at most 500 px tall, such as
+  a laptop zoomed to 200 %, gets the sideways layout: the header keeps one
+  row and the Customizer opens as a column with its fields in view.
+
 ## [5.10.0] - 2026-11-30
 
 ### Added
