@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.10.2] - 2026-12-01
+
 ### Fixed
 
 - A page opened while a new version is still reaching the host waits a few
