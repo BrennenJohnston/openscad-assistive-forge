@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A number whose first spot on its building would cross a cut between
+  plates looks for another spot on the building before it goes to the
+  margin, so the destination's building keeps its number on a map of
+  several plates.
+
 ## [5.10.2] - 2026-12-01
 
 ### Fixed
