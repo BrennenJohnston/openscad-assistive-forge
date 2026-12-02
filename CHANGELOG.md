@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A code file the site does not have now answers "not found", which a
+  browser never keeps, in place of the app's page, which it kept for a year:
+  a page opened during an update gets the file once it arrives, in a private
+  window too.
 - When part of the map maker did not load, each place says in plain words
   what that stopped and that a reload brings it back, where the person is:
   the search, a file, the routes, the size, the map of the area, the feature

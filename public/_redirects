@@ -1,6 +1,10 @@
 # Cloudflare Pages Redirects Configuration
-# SPA fallback - all routes serve index.html
 # See: https://developers.cloudflare.com/pages/configuration/redirects/
-
-# Serve index.html for all routes (SPA support)
-/*    /index.html   200
+#
+# No catch-all rule. The app lives at / alone (a link carries its choices
+# after a ?), and Pages already answers any other path it does not have with
+# the app, as it does for a site with no top-level 404.html. A catch-all
+# rewrite to /index.html would also answer a missing code file under
+# /assets/ with the app's page, under the year-long cache header of a real
+# file, and the browser keeps that; public/assets/404.html answers such a
+# file "not found" instead, which the host marks never to keep.
