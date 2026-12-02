@@ -157,6 +157,7 @@ import {
   BIG_BYTES,
   DETAIL_START,
   createAddressSection,
+  makeFailedSentence,
 } from './address-section.js';
 import { applyDetail, judgeSymbols, switchesFor } from './detail-levels.js';
 import {
@@ -606,7 +607,7 @@ class MapPanel {
       onSymbolSet: (key) => this.symbolSetChanged(key),
       onDraft: () =>
         this.makeDraft().catch((err) => {
-          this.sayAddress(err?.message || String(err), true);
+          this.sayAddress(makeFailedSentence(err), true);
         }),
       onChange: () => {
         this.syncDots();

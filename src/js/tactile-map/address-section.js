@@ -274,7 +274,30 @@ export const ADDRESS_STRINGS = Object.freeze({
   /** A11Y: the tiles did not answer. */
   tilesNoAnswer:
     'The height tiles did not answer. Steep sidewalks are not marked this time.',
+  /**
+   * A11Y: Make the map when a code file of the app did not load. A page keeps
+   * that failure for its life, so the way back is a reload.
+   */
+  partNotLoaded:
+    'Part of the app did not load, so the map was not made. Check your connection, then reload the page.',
 });
+
+/** A code file that did not load, in the words of Chromium, Firefox and Safari. */
+const MODULE_NOT_LOADED =
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+
+/**
+ * What Make the map says when it fails: a code file that did not load in
+ * plain words, without its address; any other fault as it is.
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function makeFailedSentence(error) {
+  const message = error?.message || String(error);
+  return MODULE_NOT_LOADED.test(message)
+    ? ADDRESS_STRINGS.partNotLoaded
+    : message;
+}
 
 export const GRADE = Object.freeze({ min: 3, max: 12, step: 0.5, value: 5 });
 

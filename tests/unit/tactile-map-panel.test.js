@@ -2678,6 +2678,41 @@ describe('the map Make the map drafts', () => {
     return document.getElementById('tactileMapPanel').__forgeMapPanel;
   }
 
+  it("says in plain words when the editor's code file did not load, without its address", async () => {
+    const notLoaded = new TypeError(
+      'Failed to fetch dynamically imported module: https://forge.example/assets/surface-B7221thK.js'
+    );
+    mount({
+      type: 'place',
+      searchPlaces: vi.fn(async () => [PLACE]),
+      pullArea: vi.fn(async () => ({
+        elements: trimmed(),
+        bytes: 5363,
+        ms: 1,
+      })),
+      getEditor: async () => {
+        throw notLoaded;
+      },
+    });
+    const input = document.getElementById('tactileMapAddress');
+    input.value = 'Central Library';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('tactileMapSearch').click();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelectorAll('#tactileMapResults input[type="radio"]')
+      ).toHaveLength(1)
+    );
+    document.querySelector('#tactileMapResults input[type="radio"]').click();
+    make().click();
+    await vi.waitFor(() =>
+      expect(addressStatus()).toBe(
+        'Part of the app did not load, so the map was not made. Check your connection, then reload the page.'
+      )
+    );
+    expect(addressStatus()).not.toContain('assets/');
+  });
+
   it('lays out the same sheet and the same marks on every call, whatever the last call left behind', async () => {
     const panel = await draftFerry();
     const once = () => {
