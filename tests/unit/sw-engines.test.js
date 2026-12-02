@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 const SOURCE = readFileSync(
   path.resolve(__dirname, '../../public/sw.js'),
@@ -20,7 +20,8 @@ const SOURCE = readFileSync(
 const ORIGIN = 'https://forge.example';
 const ENGINE_URL = `${ORIGIN}/wasm/engines/official-2026-10-18/openscad.wasm?v=45ce2aedc3356ea1`;
 
-function load(initialCaches, { client = null } = {}) {
+function load(initialCaches, { client = null, clients = null } = {}) {
+  const pages = clients ?? (client ? [client] : []);
   const stores = new Map(
     Object.entries(initialCaches).map(([name, entries]) => [
       name,
@@ -61,16 +62,19 @@ function load(initialCaches, { client = null } = {}) {
     skipWaiting: async () => {},
     clients: {
       claim: async () => {},
-      matchAll: async () => (client ? [client] : []),
-      get: async (id) => (client && id === client.id ? client : null),
+      matchAll: async () => pages,
+      get: async (id) => pages.find((page) => page.id === id) ?? null,
     },
   };
+  // The test's own clock and timers, so a case can use vitest's fake ones.
   const context = vm.createContext({
     self,
     caches,
     fetch,
     URL,
     Promise,
+    Date: globalThis.Date,
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
     console: { log() {}, warn() {}, error() {} },
   });
   new vm.Script(SOURCE).runInContext(context);
@@ -175,7 +179,15 @@ describe('the service worker and the downloaded engines', () => {
 });
 
 describe('the service worker after a deploy', () => {
+  // The worker asks again for about 15 s before it takes a file as gone.
+  const RETRIES_MS = 15_000;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("does not store the host's HTML fallback under an asset's address, and sends the page to reload once", async () => {
+    vi.useFakeTimers();
     const client = {
       id: 'page-1',
       url: `${ORIGIN}/`,
@@ -186,23 +198,148 @@ describe('the service worker after a deploy', () => {
       { client }
     );
     fetch.mockImplementation(async () => fallbackHtml());
-    const answer = await dispatchFetch(
+    const first = dispatchFetch(
       handlers,
       `${ORIGIN}/assets/index-old.css`,
       'default',
       'page-1'
     );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    const answer = await first;
     expect(answer.from).toBe('fallback');
     const stored = [...stores.values()].flatMap((store) => [...store.keys()]);
     expect(stored).not.toContain(`${ORIGIN}/assets/index-old.css`);
     expect(client.navigate).toHaveBeenCalledWith(`${ORIGIN}/`);
-    await dispatchFetch(
+    const second = dispatchFetch(
       handlers,
       `${ORIGIN}/assets/index-old.js`,
       'default',
       'page-1'
     );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await second;
     expect(client.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for a file the host has not got yet, past the browser copy, and answers the real one without a reload', async () => {
+    vi.useFakeTimers();
+    const client = {
+      id: 'page-3',
+      url: `${ORIGIN}/`,
+      navigate: vi.fn(async () => {}),
+    };
+    const { handlers, stores, fetch } = load({}, { client });
+    fetch
+      .mockImplementationOnce(async () => fallbackHtml())
+      .mockImplementationOnce(async () => fallbackHtml())
+      .mockImplementation(async () => realFile('application/javascript'));
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/late-abc.js`,
+      'default',
+      'page-3'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    const answer = await pending;
+    expect(answer.from).toBe('network');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[1][1]).toMatchObject({ cache: 'reload' });
+    const stored = [...stores.values()].flatMap((store) => [...store.keys()]);
+    expect(stored).toContain(`${ORIGIN}/assets/late-abc.js`);
+    expect(client.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a file that never comes: the page reloads once, and only after the retries', async () => {
+    vi.useFakeTimers();
+    const client = {
+      id: 'page-4',
+      url: `${ORIGIN}/?example=tactile-map`,
+      navigate: vi.fn(async () => {}),
+    };
+    const { handlers, fetch } = load({}, { client });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-4'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS - 1_000);
+    expect(client.navigate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await pending;
+    expect(client.navigate).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it('a new page at the same address within a minute of a reload is not reloaded again', async () => {
+    vi.useFakeTimers();
+    // The reloaded page has a new id, and the app has dropped ?example= from
+    // its address by the time a file fails.
+    const before = {
+      id: 'page-5',
+      url: `${ORIGIN}/?example=tactile-map`,
+      navigate: vi.fn(async () => {}),
+    };
+    const after = {
+      id: 'page-6',
+      url: `${ORIGIN}/`,
+      navigate: vi.fn(async () => {}),
+    };
+    const { handlers, fetch } = load({}, { clients: [before, after] });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const first = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-5'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await first;
+    expect(before.navigate).toHaveBeenCalledTimes(1);
+    const second = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-6'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await second;
+    expect(after.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a minute after a reload the same address may be reloaded again', async () => {
+    vi.useFakeTimers();
+    const before = {
+      id: 'page-7',
+      url: `${ORIGIN}/`,
+      navigate: vi.fn(async () => {}),
+    };
+    const later = {
+      id: 'page-8',
+      url: `${ORIGIN}/`,
+      navigate: vi.fn(async () => {}),
+    };
+    const { handlers, fetch } = load({}, { clients: [before, later] });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const first = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-7'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await first;
+    await vi.advanceTimersByTimeAsync(60_000);
+    const second = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-8'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await second;
+    expect(later.navigate).toHaveBeenCalledTimes(1);
   });
 
   it('does not store an HTML fallback for a font either, and leaves the page alone', async () => {

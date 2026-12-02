@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A page opened while a new version is still reaching the host waits a few
+  seconds for its files instead of reloading itself again and again; a file
+  that never comes costs one reload at most, and Make the map says in plain
+  words when part of the app did not load.
+
 ## [5.10.1] - 2026-12-01
 
 ### Fixed

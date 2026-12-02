@@ -224,9 +224,32 @@ function isFallbackHtml(request, response) {
   return !(pathname === '/' || /\.html?$/.test(pathname));
 }
 
-// The pages already sent to reload in this worker's life, by client id: once
-// each, so a build whose own files were missing cannot reload without end.
-const reloadedClients = new Set();
+/**
+ * A deploy takes some seconds to reach every part of the host, and in that
+ * time a file of the new build can be answered with the page. So the worker
+ * asks again, after each of these waits, before it takes the file as gone.
+ * 'reload' goes past the browser's own copy: the host sends the page under a
+ * real file's year-long cache header, and the browser keeps it.
+ */
+const FALLBACK_RETRY_WAITS_MS = [1000, 2000, 4000, 8000];
+
+async function askPastFallback(request, response) {
+  for (const waitMs of FALLBACK_RETRY_WAITS_MS) {
+    if (!isFallbackHtml(request, response)) break;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    response = await fetch(request, { cache: 'reload' });
+  }
+  return response;
+}
+
+/**
+ * A page sent to reload is not sent again within this time. A reload makes a
+ * new page with a new client id, so only the address can end a chain of
+ * reloads. The address is the path alone: the app drops its ?example= and
+ * other parameters from the address once it has read them.
+ */
+const STALE_RELOAD_WINDOW_MS = 60000;
+const lastStaleReloadAt = new Map();
 
 /**
  * A page whose built file the host no longer has is an older build still
@@ -235,13 +258,15 @@ const reloadedClients = new Set();
  * page and its files.
  */
 async function reloadStaleClient(clientId) {
-  if (!clientId || reloadedClients.has(clientId) || !self.clients.get) return;
-  reloadedClients.add(clientId);
+  if (!clientId || !self.clients.get) return;
   const client = await self.clients.get(clientId);
-  if (client && typeof client.navigate === 'function') {
-    console.warn('[Service Worker] A page runs a build the host has moved on from; reloading it');
-    await client.navigate(client.url);
-  }
+  if (!client || typeof client.navigate !== 'function') return;
+  const address = new URL(client.url).pathname;
+  const last = lastStaleReloadAt.get(address);
+  if (last !== undefined && Date.now() - last < STALE_RELOAD_WINDOW_MS) return;
+  lastStaleReloadAt.set(address, Date.now());
+  console.warn('[Service Worker] A page runs a build the host has moved on from; reloading it');
+  await client.navigate(client.url);
 }
 
 /**
@@ -283,7 +308,10 @@ async function cacheFirst(request, clientId) {
   }
   
   try {
-    const response = await fetch(request);
+    let response = await fetch(request);
+    if (response && isFallbackHtml(request, response) && isShellFile(request.url)) {
+      response = await askPastFallback(request, response);
+    }
     if (response && isFallbackHtml(request, response)) {
       if (isShellFile(request.url)) await reloadStaleClient(clientId);
       return response;
@@ -337,7 +365,10 @@ async function networkFirst(request, clientId) {
   const cache = await caches.open(CACHE_NAME);
   
   try {
-    const response = await fetch(request);
+    let response = await fetch(request);
+    if (response && isFallbackHtml(request, response) && isShellFile(request.url)) {
+      response = await askPastFallback(request, response);
+    }
     if (response && isFallbackHtml(request, response)) {
       if (isShellFile(request.url)) await reloadStaleClient(clientId);
       return response;
