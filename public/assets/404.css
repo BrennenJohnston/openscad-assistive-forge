@@ -1,0 +1,12 @@
+/* The not-found page stands alone, outside the build, so the app's tokens
+   are not on it: the browser's own colors for the system's light or dark
+   setting, and the app's 44 px touch target for the one link. */
+body {
+  font-family: system-ui, sans-serif;
+}
+
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
