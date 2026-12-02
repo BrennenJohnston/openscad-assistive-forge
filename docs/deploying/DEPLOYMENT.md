@@ -155,15 +155,9 @@ The CSP is in **enforcing mode**. See `public/_headers` for the full policy. Key
 
 `X-Frame-Options: SAMEORIGIN` allows same-origin iframe embedding (vs `DENY` which blocks all). `style-src` does not need `'unsafe-inline'`: CodeMirror injects its CSS in a `<style>` element that this policy blocks, and the app re-homes those rules into a constructable stylesheet, which CSP does not govern. Expect exactly one `style-src-elem` console violation, from that blocked element.
 
-### SPA Routing
+### Missing Paths
 
-`public/_redirects`:
-
-```
-/*    /index.html   200
-```
-
-Ensures client-side routing works on page refresh.
+Pages answers a path the site does not have with the app, as it does for any site with no top-level `404.html`; the app lives at `/` alone, its links carrying their choices after a `?`. `public/_redirects` holds no catch-all rule: one would also answer a missing code file under `/assets/` with the app's page, under the year-long cache header of a real file, which a browser keeps. `public/assets/404.html` answers such a file "not found" instead (404, which Pages marks `no-store`), so a page opened while an update is still spreading over the host can ask again and get the file.
 
 ---
 
@@ -399,12 +393,11 @@ Keep a ZIP of the last known-good `dist/` folder. In emergency:
 
 ### 404 on Page Refresh
 
-**Cause:** SPA routing not configured.
+**Cause:** A `404.html` at the top of `dist/`: Pages then answers every missing path with it instead of the app.
 
 **Fix:**
-1. Check `_redirects` file exists in `dist/`
-2. Verify rewrite rules are working
-3. Test: `curl -I https://your-domain.com/some-path` should return 200
+1. Check no `404.html` sits at the top of `dist/` (the one in `dist/assets/` is meant)
+2. Test: `curl -I https://your-domain.com/some-path` should return 200
 
 ### WASM Fails to Load
 
@@ -422,7 +415,7 @@ Keep a ZIP of the last known-good `dist/` folder. In emergency:
 **Diagnosis:**
 1. Open DevTools Network tab, filter by `.ttf`
 2. Check if font requests return `Content-Type: font/ttf` (not `text/html`)
-3. If fonts return HTML content, the SPA `_redirects` rule is masking a 404
+3. If fonts return HTML content, the host's answer for a missing path (the app's page) is masking a 404
 
 **Fix:**
 1. Ensure the `prebuild` hook is present in `package.json`

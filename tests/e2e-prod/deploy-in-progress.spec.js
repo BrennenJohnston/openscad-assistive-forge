@@ -4,10 +4,12 @@ import path from 'path';
 import { startHostLike } from './helpers/host-like-server.js';
 
 // A deploy reaches the host's parts one at a time. For some seconds a page of
-// the new build can be answered with the site's page in place of one of its
-// own files, under the year-long cache header of a real /assets/ file. The
+// the new build can ask for one of its own files and find it missing. The
 // page must wait for the file, not reload itself again and again, and a file
-// that never comes must cost one reload at most.
+// that never comes must cost one reload at most. The host answers a missing
+// code file "not found", never kept; a catch-all rewrite to the site's page
+// would answer it with the page under a real file's year-long cache header,
+// which the browser keeps.
 
 const ASSETS = path.join(process.cwd(), 'dist', 'assets');
 const MAP_PAGE = '/?example=tactile-map&type=place';
@@ -121,5 +123,43 @@ test.describe('A page opened while a deploy is still spreading', () => {
     expect(loads.join(' '), 'no load was the crash recovery').not.toContain(
       'recovery'
     );
+  });
+});
+
+test.describe('A code file the host does not have', () => {
+  test('answers not found, never kept, and any other address opens the app', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await page.goto(`${host.url}/manifest.json`);
+    const name = 'never-there.js';
+    const statuses = await page.evaluate(async (url) => {
+      const out = [];
+      for (let i = 0; i < 2; i += 1) {
+        const answer = await fetch(url);
+        await answer.text();
+        out.push(answer.status);
+      }
+      return out;
+    }, `/assets/${name}`);
+    expect(statuses, 'each ask is answered not found').toEqual([404, 404]);
+    expect(
+      host.requests.filter((r) => r.name === name).map((r) => r.answer),
+      'the browser asked the host both times: it kept nothing'
+    ).toEqual(['not-found', 'not-found']);
+
+    const elsewhere = await page.evaluate(async () => {
+      const answer = await fetch('/somewhere/else');
+      return {
+        status: answer.status,
+        app: (await answer.text()).includes('id="mainInterface"'),
+      };
+    });
+    expect(
+      elsewhere,
+      'an address the site does not have opens the app'
+    ).toEqual({ status: 200, app: true });
+    await context.close();
   });
 });

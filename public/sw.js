@@ -211,8 +211,9 @@ function isShellFile(url) {
 }
 
 /**
- * The host answers a path it does not have with the page itself (200,
- * text/html). For a script, a stylesheet, a worker or a font that answer is
+ * The host answers a path it does not have with a page: a code file under
+ * /assets/ with its not-found page (404), any other path with the app's
+ * page (200). For a script, a stylesheet, a worker or a font that answer is
  * not the file: it must not be stored, and it means the page asking runs a
  * build the host has moved on from.
  */
