@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A code file the site does not have now answers "not found", which a
+  browser never keeps, in place of the app's page, which it kept for a year:
+  a page opened during an update gets the file once it arrives, in a private
+  window too.
 - The drawing editor's Class menu lists Off first, then the classes from A to
   Z, and the buttons that turn a whole class on or off follow the same order.
 

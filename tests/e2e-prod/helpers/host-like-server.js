@@ -3,11 +3,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 // A local server over the built `dist` that answers the way the host does:
-// the headers of `public/_headers` by path, and for an address it does not
-// have, the app's own page under that address's headers. The host gives a
-// missing /assets/ file the page with the year-long cache header of a real
-// one, and the browser keeps it; `vite preview` answers no-cache, so it
-// cannot show what a deploy that is still spreading does to a page.
+// the headers of `public/_headers` by path; for a path it does not have, the
+// nearest `404.html` up the path's folders (404, never kept), else the app's
+// own page under that path's headers. A catch-all rewrite in
+// `public/_redirects` answers every missing path with the app's page, a
+// missing /assets/ file too, under the year-long cache header of a real one,
+// and the browser keeps it. `vite preview` answers no-cache, so it cannot
+// show what a deploy that is still spreading does to a page.
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -73,16 +75,44 @@ export function headersFor(rules, pathname) {
   return out;
 }
 
+/** Whether a `_redirects` file rewrites every path to the app's page. */
+export function rewritesAll(file) {
+  if (!existsSync(file)) return false;
+  return readFileSync(file, 'utf-8')
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .some(
+      ([from, to, status]) =>
+        from === '/*' && to === '/index.html' && status === '200'
+    );
+}
+
+/** The nearest `404.html` at or above a missing path's folder, inside root. */
+function notFoundPageFor(root, pathname) {
+  for (
+    let dir = path.dirname(path.join(root, pathname));
+    dir.startsWith(root);
+    dir = path.dirname(dir)
+  ) {
+    const page = path.join(dir, '404.html');
+    if (existsSync(page)) return page;
+    if (dir === root) break;
+  }
+  return null;
+}
+
 /**
  * @returns {Promise<{url: string, missing: (name: string, ms: number) => void,
- *   requests: Array<{name: string, answer: 'file'|'page', at: number}>,
+ *   requests: Array<{name: string, answer: 'file'|'not-found'|'page', at: number}>,
  *   close: () => Promise<void>}>}
  */
 export async function startHostLike({
   root = path.join(process.cwd(), 'dist'),
   headersFile = path.join(process.cwd(), 'public', '_headers'),
+  redirectsFile = path.join(process.cwd(), 'public', '_redirects'),
 } = {}) {
   const rules = readHeaderRules(headersFile);
+  const catchAll = rewritesAll(redirectsFile);
   const appPage = readFileSync(path.join(root, 'index.html'));
   const absentUntil = new Map();
   const requests = [];
@@ -100,7 +130,23 @@ export async function startHostLike({
     const name = path.basename(pathname);
     const absent = (absentUntil.get(name) ?? 0) > Date.now();
     const found = !absent && existsSync(file) && statSync(file).isFile();
-    requests.push({ name, answer: found ? 'file' : 'page', at: Date.now() });
+    const notFound = found || catchAll ? null : notFoundPageFor(root, pathname);
+    requests.push({
+      name,
+      answer: found ? 'file' : notFound ? 'not-found' : 'page',
+      at: Date.now(),
+    });
+
+    if (notFound) {
+      const body = readFileSync(notFound);
+      res.writeHead(404, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-length': String(body.length),
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
 
     const headers = headersFor(rules, pathname);
     headers['content-type'] = found
