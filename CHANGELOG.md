@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The drawing editor's Class menu lists Off first, then the classes from A to
+  Z, and the buttons that turn a whole class on or off follow the same order.
+
 ## [5.10.2] - 2026-12-01
 
 ### Fixed

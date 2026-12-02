@@ -2294,6 +2294,21 @@ export function createDrawingEditor({
       ? S.offOption
       : MAP_CLASSES.find((c) => c.key === key)?.name || key;
 
+  /**
+   * The classes as a person chooses among them, in the Class menu and the
+   * switches: Off first, where most shapes start, then A to Z by the name
+   * shown, in the page's language. The table's own order is the key's.
+   */
+  function classesForChoosing() {
+    const collator = new Intl.Collator(
+      document.documentElement.lang || undefined
+    );
+    const named = MAP_CLASSES.filter((c) => c.key !== 'ignore').sort((a, b) =>
+      collator.compare(className(a.key), className(b.key))
+    );
+    return [...MAP_CLASSES.filter((c) => c.key === 'ignore'), ...named];
+  }
+
   /** A saved set of classes, by original index, laid back over the shapes. */
   function seedClasses(saved) {
     if (!saved || typeof saved !== 'object') return;
@@ -2324,7 +2339,7 @@ export function createDrawingEditor({
       if (!select) {
         select = document.createElement('select');
         select.className = 'drawing-editor-class-select';
-        for (const c of MAP_CLASSES) {
+        for (const c of classesForChoosing()) {
           const opt = document.createElement('option');
           opt.value = c.key;
           opt.textContent = className(c.key);
@@ -2373,7 +2388,7 @@ export function createDrawingEditor({
   const featureClass = (orig) => callbacks.features?.[orig]?.class || null;
 
   /**
-   * One switch per class the draft has, in the class table's order; You
+   * One switch per class the draft has, in the Class menu's order; You
    * are here has its own row and no switch. A drawing has no features and
    * no switches.
    */
@@ -2388,7 +2403,7 @@ export function createDrawingEditor({
     mapGroups.hidden = !(purpose === 'map' && features);
     if (mapGroups.hidden) return;
     const present = new Set(originalIndices().map(featureClass));
-    for (const c of MAP_CLASSES) {
+    for (const c of classesForChoosing()) {
       if (!present.has(c.key) || c.key === 'you-are-here') continue;
       const button = document.createElement('button');
       button.type = 'button';
