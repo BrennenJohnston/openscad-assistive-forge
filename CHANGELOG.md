@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When part of the map maker did not load, each place says in plain words
+  what that stopped and that a reload brings it back, where the person is:
+  the search, a file, the routes, the size, the map of the area, the feature
+  count, steep sidewalks, the drawing editor and the plates. The route list
+  no longer stays on "Finding", and held sideways the header stays when the
+  map of the area did not load.
+
 ## [5.10.2] - 2026-12-01
 
 ### Fixed
