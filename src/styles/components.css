@@ -19414,6 +19414,16 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   animation: none;
 }
 
+/* The ready badge and the status line also fade while an open OpenSCAD
+   Messages drawer reaches them: held sideways it fills the preview (main.js
+   measures). */
+.preview-canvas-section.messages-over-preview .preview-state-indicator,
+.preview-canvas-section.messages-over-preview .preview-status-bar {
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
+
 /* ── No project behind it: the surface is the screen ──────────────────── */
 .drawing-editor-host {
   position: fixed;

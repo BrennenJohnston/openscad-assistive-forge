@@ -15843,14 +15843,47 @@ if (rounded) {
   // height: closed, open, or gone (layout.css reads the property). Sitting
   // on it, the line hid the drawer's label and messages, and in the Alt View
   // its Characters and Edges row caught the presses meant for the toggle.
+  // Held sideways the open drawer can fill the preview: the line pinned to
+  // the top lay on the drawer's name, and the line resting on the drawer was
+  // pushed past the preview's top. While the open drawer reaches the line's
+  // place or the ready badge, both fade (components.css) and the line still
+  // speaks; measured after the property moves the line.
   const previewCanvasSection = document.getElementById('previewCanvasSection');
   if (echoDrawerEl && previewCanvasSection && 'ResizeObserver' in window) {
-    new ResizeObserver(() => {
+    const fadeUnderOpenMessages = () => {
+      let reached = false;
+      if (
+        echoDrawerEl.classList.contains('visible') &&
+        !echoDrawerEl.classList.contains('collapsed')
+      ) {
+        const drawerTop = echoDrawerEl.getBoundingClientRect().top;
+        const reaches = (el) => {
+          const r = el?.getBoundingClientRect();
+          return Boolean(r && r.height > 0 && drawerTop < r.bottom - 0.5);
+        };
+        const line = previewStatusBar?.getBoundingClientRect();
+        const pushedOut = Boolean(
+          line &&
+          line.height > 0 &&
+          line.top < previewCanvasSection.getBoundingClientRect().top - 0.5
+        );
+        reached =
+          pushedOut ||
+          reaches(previewStatusBar) ||
+          reaches(previewStateIndicator);
+      }
+      previewCanvasSection.classList.toggle('messages-over-preview', reached);
+    };
+    const drawerWatch = new ResizeObserver(() => {
       previewCanvasSection.style.setProperty(
         '--echo-drawer-height',
         `${echoDrawerEl.offsetHeight}px`
       );
-    }).observe(echoDrawerEl);
+      fadeUnderOpenMessages();
+    });
+    drawerWatch.observe(echoDrawerEl);
+    drawerWatch.observe(previewCanvasSection);
+    if (previewStatusBar) drawerWatch.observe(previewStatusBar);
   }
 
   // On a phone the status line shares the top of the preview with the ready
