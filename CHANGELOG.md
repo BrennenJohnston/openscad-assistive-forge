@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   map of the area did not load.
 - The drawing editor's Class menu lists Off first, then the classes from A to
   Z, and the buttons that turn a whole class on or off follow the same order.
+- A number whose first spot on its building would cross a cut between
+  plates looks for another spot on the building before it goes to the
+  margin, so the destination's building keeps its number on a map of
+  several plates.
 - In the light theme a warning in OpenSCAD Messages is a darker amber that
   reads against its ground, 6.4:1 where it was 1.5:1.
 

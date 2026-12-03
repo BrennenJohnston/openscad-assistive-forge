@@ -19,6 +19,7 @@ import {
 import { pullTiles } from '../../src/js/tactile-map/osm-tiles.js';
 import { groundBox } from '../../src/js/tactile-map/scales.js';
 import { numberNamed } from '../../src/js/tactile-map/map-numbers.js';
+import { crossesSeam } from '../../src/js/tactile-map/identifiers.js';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -2711,6 +2712,78 @@ describe('the map Make the map drafts', () => {
       )
     );
     expect(addressStatus()).not.toContain('assets/');
+  });
+
+  // The Husky Union Building from the campus data, with braille wedges: the
+  // destination stands at the map's middle, where the plates' cuts cross.
+  async function draftHub() {
+    const HUB = {
+      name: 'Husky Union Building, 4001, East Stevens Way Northeast, Seattle',
+      lat: 47.6553685,
+      lon: -122.3051021,
+    };
+    const raw = JSON.parse(
+      readFileSync('tests/fixtures/tactile-map/uw-hub-gates.json', 'utf8')
+    );
+    const elements = raw.elements.map(trimElement).filter(Boolean);
+    opened = null;
+    mount({
+      type: 'place',
+      labels: 'wedge',
+      config: {
+        plateKindParam: 'plate_kind',
+        raisedWordsParam: 'raised_words',
+        numberWedgesParam: 'number_wedges',
+      },
+      searchPlaces: vi.fn(async () => [HUB]),
+      pullArea: vi.fn(async () => ({ elements, bytes: 1, ms: 1 })),
+      getEditor: async () => editor,
+    });
+    const input = document.getElementById('tactileMapAddress');
+    input.value = 'Husky Union Building';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('tactileMapSearch').click();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelectorAll('#tactileMapResults input[type="radio"]')
+      ).toHaveLength(1)
+    );
+    document.querySelector('#tactileMapResults input[type="radio"]').click();
+    make().click();
+    await vi.waitFor(() => expect(opened).not.toBeNull(), { timeout: 15000 });
+    return document.getElementById('tactileMapPanel').__forgeMapPanel;
+  }
+
+  it("keeps the destination building's number on the building, clear of the cuts that cross at the map's middle", async () => {
+    const panel = await draftHub();
+    const { labeled, sheet } = panel.clearedPlan(panel.labeled());
+    const seams = panel.seamsOf(sheet);
+    expect(seams.x.length + seams.y.length).toBeGreaterThan(0);
+    const hub = labeled.key.numbers.find(
+      (n) => n.name === 'Husky Union Building'
+    );
+    const mark = labeled.marks.find((m) => m.featureId === hub.featureId);
+    expect(mark.where).toBe('thing');
+    expect(crossesSeam(mark.box, seams)).toBe(false);
+    const building = labeled.plan.features.find((f) => f.id === hub.featureId);
+    const corners = [
+      [mark.box.x0, mark.box.y0],
+      [mark.box.x1, mark.box.y0],
+      [mark.box.x1, mark.box.y1],
+      [mark.box.x0, mark.box.y1],
+    ];
+    const inside = ([x, y], ring) => {
+      let hit = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+          hit = !hit;
+        }
+      }
+      return hit;
+    };
+    expect(corners.every((c) => inside(c, building.ring))).toBe(true);
   });
 
   it('lays out the same sheet and the same marks on every call, whatever the last call left behind', async () => {
