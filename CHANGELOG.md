@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A place map's frame can move apart from its address, to show more of one
   side: Move frame on the map of the area, by a drag or the arrow keys, keeps
   the address's cone on the map and says where the address stands in it, and
-  Center on the address puts it back in the middle.
+  Center on the address puts it back in the middle. When the Customizer
+  opens or closes, the frame is fitted again, unless the map itself was
+  moved.
 - **A wedge with no room on its place**, under Labels while braille wedges
   are chosen, can stand a number over the paths and edges on its place
   instead of in the margin at a lead line; each such wedge is in the
@@ -20,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Held sideways on a phone, the frame on the map of the area takes about
+  half of the map's height, where it took a fifth beside the open
+  Customizer, and the address's pin stays whole at the frame's edge.
 - A code file the site does not have now answers "not found", which a
   browser never keeps, in place of the app's page, which it kept for a year:
   a page opened during an update gets the file once it arrives, in a private

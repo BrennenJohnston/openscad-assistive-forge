@@ -183,6 +183,15 @@ export const LABEL_PX = 13;
 const ROUTE_VIEW_M = 250;
 /** The margin around routes fitted to the view, in screen pixels. */
 const ROUTE_MARGIN_PX = 44;
+/**
+ * Round the frame a short map (a phone held sideways) keeps most of itself
+ * for the frame: the margin takes at most this share of the map's side, but
+ * never less than the address's pin needs to stand whole at the frame's
+ * edge, its head above its point and its finger's target round it.
+ */
+const FRAME_MARGIN_SHARE = 1 / 6;
+const PIN_ABOVE_PX = 28;
+const PIN_AROUND_PX = 22;
 /** How long the picture's description waits after the focus leaves it. */
 const WHERE_AFTER_BLUR_MS = 250;
 /** The most tiles the picture holds; the ones farthest from the view go first. */
@@ -441,8 +450,15 @@ export function createReviewMap({
   let routesFitted = false;
   // The ground the map will cover, its plates' cut lines, and whether the
   // view stands fitted to it (as to the routes, until the person moves it).
+  // Moving the frame leaves the view still under it, but a fitted view that
+  // only the frame has moved in since is fitted again at a new width (the
+  // Customizer opening or closing, the phone turning); a new height alone,
+  // as the messages bar arrives, keeps it.
   let cover = null;
   let coverFitted = false;
+  let onlyFrameMoved = false;
+  // The picture's width the view was last laid out for.
+  let viewWidth = 0;
 
   const box = () => svg.getBoundingClientRect();
   const scaleNow = () => {
@@ -516,12 +532,14 @@ export function createReviewMap({
   function moveView(next) {
     routesFitted = false;
     coverFitted = false;
+    onlyFrameMoved = false;
     setView(next);
   }
 
   /** The view after the picture changed size: the routes fitted again, or kept. */
   function refitOrKeep() {
-    if (coverFitted && cover) fitCover();
+    const newWidth = Math.abs(box().width - viewWidth) > 0.5;
+    if ((coverFitted || (onlyFrameMoved && newWidth)) && cover) fitCover();
     else if (routesFitted && routes.length) fitRoutes();
     else setView(view);
   }
@@ -529,6 +547,7 @@ export function createReviewMap({
   function setView(next) {
     if (!next || !origin) return;
     view = bounded(shaped(next));
+    viewWidth = box().width;
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
     placeDots();
     loadTiles();
@@ -1141,21 +1160,28 @@ export function createReviewMap({
     );
   }
 
-  /** The view around the frame, a dot's margin round it, as fitRoutes. */
+  /** The margin round the frame on a side of the map this long, in pixels. */
+  const frameMargin = (side, pin) =>
+    Math.max(pin, Math.min(ROUTE_MARGIN_PX, side * FRAME_MARGIN_SHARE));
+
+  /** The view around the frame, fitRoutes' margin round it, less if short. */
   function fitCover() {
     if (!cover) return;
     ensureOrigin(cover.center);
     const { x, y, w: w0, h: h0 } = coverBox();
     const b = box();
     const aspect = b.width > 0 ? b.height / b.width : 0.75;
-    const keepW = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.width || 1));
-    const keepH = Math.max(0.2, 1 - (2 * ROUTE_MARGIN_PX) / (b.height || 1));
+    const bw = b.width || 1;
+    const bh = b.height || 1;
+    const keepW = Math.max(0.2, 1 - (2 * frameMargin(bw, PIN_AROUND_PX)) / bw);
+    const keepH = Math.max(0.2, 1 - (2 * frameMargin(bh, PIN_ABOVE_PX)) / bh);
     const w = Math.max(w0 / keepW, h0 / keepH / aspect);
     const cx = x + w0 / 2;
     const cy = y + h0 / 2;
     setView({ x: cx - w / 2, y: cy - (w * aspect) / 2, w, h: w * aspect });
     routesFitted = false;
     coverFitted = true;
+    onlyFrameMoved = false;
   }
 
   /** The view around the routes and the dots, closer than around a lone dot. */
@@ -1215,6 +1241,7 @@ export function createReviewMap({
   function frameTo(spot, { quiet = false } = {}) {
     // The person moves the frame: the view stays still under it, so the
     // address stays where it is on the screen too.
+    onlyFrameMoved = coverFitted || onlyFrameMoved;
     coverFitted = false;
     const answer = onFrame(spot);
     if (quiet || !cover?.spot) return answer;
@@ -1527,7 +1554,10 @@ export function createReviewMap({
      */
     setCover(next, { fit: fitIt = false } = {}) {
       cover = next;
-      if (!cover) coverFitted = false;
+      if (!cover) {
+        coverFitted = false;
+        onlyFrameMoved = false;
+      }
       drawCover();
       syncFrameTool();
       refreshSaid();
