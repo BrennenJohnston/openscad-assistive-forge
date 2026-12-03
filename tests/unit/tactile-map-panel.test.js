@@ -2923,6 +2923,53 @@ describe('the map Make the map drafts', () => {
     expect(corners.every((c) => inside(c, building.ring))).toBe(true);
   });
 
+  it('with wedges over paths and edges, the bus stop carries its number on the map, warned, and the menu shows only for wedges', async () => {
+    const panel = await draftHub();
+    const place = document.getElementById('tactileMapWedgePlace');
+    const label = document.querySelector('label[for="tactileMapWedgePlace"]');
+    expect(label.textContent).toBe('A wedge with no room on its place');
+    expect([...place.options].map((o) => o.value)).toEqual([
+      'margin',
+      'over-lines',
+    ]);
+    expect([...place.options].map((o) => o.textContent)).toEqual([
+      'Goes to the margin',
+      'Stands over paths and edges',
+    ]);
+    expect(place.value).toBe('margin');
+    const stopOf = (labeled) =>
+      labeled.key.numbers.find((n) => n.name.startsWith('Bus stop'));
+    let { labeled } = panel.clearedPlan(panel.labeled());
+    const stop = stopOf(labeled);
+    expect(
+      labeled.marks.find((m) => m.featureId === stop.featureId).where
+    ).toBe('bottom');
+    place.value = 'over-lines';
+    place.dispatchEvent(new Event('change', { bubbles: true }));
+    ({ labeled } = panel.clearedPlan(panel.labeled()));
+    expect(
+      labeled.marks.find((m) => m.featureId === stop.featureId).where
+    ).toBe('thing');
+    const warned = labeled.warnings.filter(
+      (w) => w.code === 'number-over-line'
+    );
+    expect(warned.map((w) => w.featureId)).toEqual([stop.featureId]);
+    expect(
+      warned[0].text.startsWith(
+        `${stop.name}, number ${stop.number}, stands over `
+      )
+    ).toBe(true);
+    // Raised numbers and tape keep the usual rules, and the menu hides.
+    const labels = document.getElementById('tactileMapLabels');
+    labels.value = 'raised';
+    labels.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(place.hidden).toBe(true);
+    expect(label.hidden).toBe(true);
+    labels.value = 'wedge';
+    labels.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(place.hidden).toBe(false);
+  });
+
   it('lays out the same sheet and the same marks on every call, whatever the last call left behind', async () => {
     const panel = await draftFerry();
     const once = () => {

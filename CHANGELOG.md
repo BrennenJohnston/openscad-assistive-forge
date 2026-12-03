@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   side: Move frame on the map of the area, by a drag or the arrow keys, keeps
   the address's cone on the map and says where the address stands in it, and
   Center on the address puts it back in the middle.
+- **A wedge with no room on its place**, under Labels while braille wedges
+  are chosen, can stand a number over the paths and edges on its place
+  instead of in the margin at a lead line; each such wedge is in the
+  warnings.
 
 ### Fixed
 
@@ -35,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a touch screen the menus in the map maker and the braille tools, and
   the braille tools' number boxes, are 44 px tall, a finger's target, as the
   app's other controls are.
+- In the light theme a warning in OpenSCAD Messages is a darker amber that
+  reads against its ground, 6.4:1 where it was 1.5:1.
 - The map of the area and the drawing editor hold still when the OpenSCAD
   Messages bar comes or goes under them, where everything on them moved
   about 13 px, during a drag too.

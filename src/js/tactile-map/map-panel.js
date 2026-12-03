@@ -100,6 +100,7 @@ import {
   DEFAULT_LABEL_STYLE,
   KEY_ONLY_SENTENCE,
   LABEL_STYLES,
+  WEDGE_PLACES,
   bandPlan,
   crossesSeam,
   leadRows,
@@ -484,6 +485,11 @@ class MapPanel {
     this.labelStyle = LABEL_STYLES.some((w) => w.key === options.labels)
       ? options.labels
       : DEFAULT_LABEL_STYLE;
+    // Where a wedge goes when its place has no room by the usual rules: the
+    // margin, or over the lines and edges on its place.
+    this.wedgePlace = WEDGE_PLACES.some((w) => w.key === options.wedgePlace)
+      ? options.wedgePlace
+      : WEDGE_PLACES[0].key;
     // Each side of the band no narrower than the numbers standing there.
     this.bandNeeds = {};
     // The north arrow's own column at the right, when it would stand on the map.
@@ -1294,6 +1300,13 @@ class MapPanel {
   syncTapeParts() {
     for (const part of this.refs.tapeParts || []) {
       part.hidden = !this.usesTape();
+    }
+  }
+
+  /** Where the wedges stand is asked only while the numbers are wedges. */
+  syncWedgeParts() {
+    for (const part of this.refs.wedgeParts || []) {
+      part.hidden = this.labelStyle !== 'wedge';
     }
   }
 
@@ -2253,10 +2266,36 @@ class MapPanel {
       labelsSelect.addEventListener('change', () => {
         this.labelStyle = labelsSelect.value;
         this.syncTapeParts();
+        this.syncWedgeParts();
         this.schedule(0);
       });
       add('bed', labelsSelect);
       this.refs.labels = labelsSelect;
+
+      const placeLabel = el(
+        'label',
+        'braille-panel-label',
+        'A wedge with no room on its place'
+      );
+      placeLabel.htmlFor = 'tactileMapWedgePlace';
+      add('bed', placeLabel);
+      const placeSelect = el('select', 'braille-panel-select');
+      placeSelect.id = 'tactileMapWedgePlace';
+      for (const choice of WEDGE_PLACES) {
+        const option = document.createElement('option');
+        option.value = choice.key;
+        option.textContent = choice.name;
+        placeSelect.appendChild(option);
+      }
+      placeSelect.value = this.wedgePlace;
+      placeSelect.addEventListener('change', () => {
+        this.wedgePlace = placeSelect.value;
+        this.schedule(0);
+      });
+      add('bed', placeSelect);
+      this.refs.wedgePlace = placeSelect;
+      this.refs.wedgeParts = [placeLabel, placeSelect];
+      this.syncWedgeParts();
     }
 
     // The braille on tape: the grade the translator measures the labels
@@ -4141,6 +4180,8 @@ class MapPanel {
       channelsThrough: this.channelCut === 'through',
       labels: this.config.numberWedgesParam ? this.labelStyle : null,
       wedge: this.wedgeDials(),
+      wedgesOverLines:
+        this.labelStyle === 'wedge' && this.wedgePlace === 'over-lines',
       ...settingsForSet(activeSetKey()),
     };
   }

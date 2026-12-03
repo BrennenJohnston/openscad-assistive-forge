@@ -106,6 +106,7 @@ body[data-ui-mode='classic'] {
   --color-warning-bg: #001a00;
   --color-warning-hover: var(--color-accent-hover);
   --color-warning-text: var(--color-text-primary);
+  --color-warning-fg: var(--color-warning);
   --color-on-warning: var(--color-accent-text);
   --color-success: #00ff00;
   /* Mono keeps its phosphor green for solid success fills. */

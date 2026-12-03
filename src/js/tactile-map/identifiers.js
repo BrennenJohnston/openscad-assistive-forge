@@ -39,6 +39,22 @@ export const LABEL_STYLES = Object.freeze([
 ]);
 export const DEFAULT_LABEL_STYLE = 'wedge';
 
+/**
+ * Where a wedge stands when its place has no room by the usual rules
+ * (map-labels.js): the margin band at a lead line, to start, or on its place
+ * over the lines and edges there, each such line warned.
+ */
+export const WEDGE_PLACES = Object.freeze([
+  {
+    key: 'margin',
+    name: 'Goes to the margin',
+  },
+  {
+    key: 'over-lines',
+    name: 'Stands over paths and edges',
+  },
+]);
+
 /** A braille labeler's cell pitch on tape (ADA 703.3.1: 6.1 to 7.6 mm). */
 export const LABEL_CELL_MM = 6.2;
 /** Tape beyond the cells at each end of a label. */
