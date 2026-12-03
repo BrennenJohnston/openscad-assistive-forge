@@ -48,8 +48,10 @@ import {
   nearestInDirection,
   pannedView,
   viewAfterDrag,
+  viewKeptAtTop,
   zoomedView,
 } from './navigation.js';
+import { onlyFootMoved } from './messages-bar-foot.js';
 
 export { clientToViewBox, nearestInDirection, viewAfterDrag };
 
@@ -588,6 +590,26 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
     getNatural: () => natural,
   });
 
+  // The band above the messages bar arrives with the first render, often
+  // while the picture is in use: when only the foot moves, the view keeps its
+  // top and its zoom (a pan under way too), so nothing moves under the person.
+  let laidOut = null;
+  const resize =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          const now = svg.getBoundingClientRect();
+          if (onlyFootMoved(laidOut, now)) {
+            if (drag?.kind === 'pan') {
+              drag.vb0 = viewKeptAtTop(drag.vb0, laidOut, now);
+            }
+            vb = viewKeptAtTop(vb, laidOut, now);
+            applyViewBox();
+          }
+          laidOut = now;
+        })
+      : null;
+  resize?.observe(svg);
+
   function startPan(event, at) {
     drag = {
       kind: 'pan',
@@ -952,6 +974,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       svg.removeEventListener('pointerover', onHover);
       svg.removeEventListener('pointerout', onHover);
       highlightLayer.removeEventListener('animationend', onPulseEnd);
+      resize?.disconnect();
       root.remove();
     },
   };

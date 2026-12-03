@@ -32,7 +32,10 @@ import {
   zoomedView,
 } from '../drawing-editor/navigation.js';
 import { EDITOR_STRINGS } from '../drawing-editor/strings.js';
-import { createFootWatch } from '../drawing-editor/messages-bar-foot.js';
+import {
+  createFootWatch,
+  onlyFootMoved,
+} from '../drawing-editor/messages-bar-foot.js';
 import {
   TILES_ATTRIBUTION_URL,
   UNITS,
@@ -1458,11 +1461,27 @@ export function createReviewMap({
     }
   });
 
-  // A new size for the picture keeps its middle and its zoom.
+  // A new size for the picture keeps its middle and its zoom. One that moved
+  // only its foot (the band above the messages bar, which arrives with the
+  // first render, often mid-drag) keeps the top too, so nothing on the map
+  // moves under the person; a pan under way keeps it from its press on.
+  let laidOut = null;
   const resize =
     typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
-          if (view && shown) refitOrKeep();
+          const was = laidOut;
+          laidOut = box();
+          if (!(view && shown)) return;
+          if (onlyFootMoved(was, laidOut)) {
+            const tall = (v) => ({
+              ...v,
+              h: v.w * (laidOut.height / laidOut.width),
+            });
+            if (drag?.start) drag.start = tall(drag.start);
+            setView(tall(view));
+          } else {
+            refitOrKeep();
+          }
         })
       : null;
   resize?.observe(svg);
