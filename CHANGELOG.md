@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   count, steep sidewalks, the drawing editor and the plates. The route list
   no longer stays on "Finding", and held sideways the header stays when the
   map of the area did not load.
+- The drawing editor's Class menu lists Off first, then the classes from A to
+  Z, and the buttons that turn a whole class on or off follow the same order.
 
 ## [5.10.2] - 2026-12-01
 

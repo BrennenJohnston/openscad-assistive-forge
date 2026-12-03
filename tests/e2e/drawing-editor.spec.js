@@ -2414,7 +2414,7 @@ test.describe('the map purpose', () => {
     'sample_station.svg'
   );
 
-  test("by keyboard: Tab to the first row's class, Home for Wall, Shift+Tab to Apply classes, Enter; the plan comes back and is said", async ({
+  test("by keyboard: Tab to the first row's class, Home for Ignore, Down for Area, Shift+Tab to Apply classes, Enter; the plan comes back and is said", async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -2525,8 +2525,11 @@ test.describe('the map purpose', () => {
       );
     }
     expect(landed).toBe(true);
+    // Ignore first, then the classes from A to Z: Area is one step down.
     await page.keyboard.press('Home');
-    await expect(selects.first()).toHaveValue('wall');
+    await expect(selects.first()).toHaveValue('ignore');
+    await page.keyboard.press('ArrowDown');
+    await expect(selects.first()).toHaveValue('area');
 
     const mark = await announcementMark(page);
     let onApply = false;
@@ -2545,7 +2548,7 @@ test.describe('the map purpose', () => {
       )
       .toBe(rows);
     const plan = await page.evaluate(() => window.__mapPlan);
-    expect(plan.regions[0].class).toBe('wall');
+    expect(plan.regions[0].class).toBe('area');
     expect(plan.regions.filter((r) => r.class !== 'ignore')).toHaveLength(1);
     expect(plan.regions[0].rings.length).toBeGreaterThanOrEqual(1);
     // The preview the app redraws as the editor closes may be said in the
