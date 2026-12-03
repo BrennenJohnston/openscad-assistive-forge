@@ -20040,9 +20040,10 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
    shows its own Customizer toggle, which brings the Customizer and the header
    back. Each width asks its own toggle: the phone's under 768 px, the
    column's from 768 (the other stays in the page, hidden, with a state of its
-   own). */
+   own). A map that did not load has no toggle of its own, so the header stays
+   while the surface holds only the sentence saying so. */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 767px) {
-  body:has(#mapReviewSurface:not([hidden])):not(
+  body:has(#mapReviewSurface:not([hidden]) .map-review):not(
       :has(#mobileDrawerToggle[aria-expanded='true'])
     )
     .app-header {
@@ -20058,7 +20059,7 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 }
 
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) {
-  body:has(#mapReviewSurface:not([hidden])):not(
+  body:has(#mapReviewSurface:not([hidden]) .map-review):not(
       :has(#collapseParamPanelBtn[aria-expanded='true'])
     )
     .app-header {

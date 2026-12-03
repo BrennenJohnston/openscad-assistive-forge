@@ -157,7 +157,8 @@ import {
   BIG_BYTES,
   DETAIL_START,
   createAddressSection,
-  makeFailedSentence,
+  failedSentence,
+  partDidNotLoad,
 } from './address-section.js';
 import { applyDetail, judgeSymbols, switchesFor } from './detail-levels.js';
 import {
@@ -445,6 +446,10 @@ class MapPanel {
     // walks, the one chosen, what they were found for (both places and the
     // steps choice), where the finding stands, and the finding under way.
     this.routeList = null;
+    /** The sentence said when the map of the area could not be made. */
+    this.reviewFailure = null;
+    /** The size step's line when its code did not load. */
+    this.sizeFailure = null;
     this.routes = [];
     this.routeChosen = 0;
     this.routesFor = null;
@@ -596,18 +601,17 @@ class MapPanel {
       onData: (osm) => {
         this.osm = osm;
         if (osm) this.wait();
-        this.countDetail().catch((err) => {
-          this.sayAddress(err?.message || String(err), true);
-        });
+        this.countDetail().catch((err) => this.countFailed(err));
       },
       onDetail: (detail) =>
-        this.detailChanged(detail).catch((err) => {
-          this.sayAddress(err?.message || String(err), true);
-        }),
+        this.detailChanged(detail).catch((err) => this.countFailed(err)),
       onSymbolSet: (key) => this.symbolSetChanged(key),
       onDraft: () =>
         this.makeDraft().catch((err) => {
-          this.sayAddress(makeFailedSentence(err), true);
+          this.sayAddress(
+            failedSentence(err, ADDRESS_STRINGS.notDone.map),
+            true
+          );
         }),
       onChange: () => {
         this.syncDots();
@@ -626,7 +630,10 @@ class MapPanel {
         this.reviewWanted() && this.review ? this.review.toolName(dot) : null,
       onSteep: (on, gradePct) => {
         this.markSteep(on, gradePct).catch((err) => {
-          this.sayAddress(err?.message || String(err), true);
+          this.sayAddress(
+            failedSentence(err, ADDRESS_STRINGS.notDone.steep),
+            true
+          );
         });
       },
     });
@@ -667,9 +674,10 @@ class MapPanel {
     if (container) {
       this.surfaceObserver = new MutationObserver(() => {
         const surface = document.getElementById('mapReviewSurface');
-        if (this.review && surface && !surface.contains(this.review.el)) {
-          this.syncReview();
-        }
+        const lost = this.review
+          ? !surface?.contains(this.review.el)
+          : this.reviewFailure !== null;
+        if (surface && lost) this.syncReview();
       });
       this.surfaceObserver.observe(container, { childList: true });
     }
@@ -998,6 +1006,7 @@ class MapPanel {
     } else {
       this.fittedSize = this.sheetAround(this.baseSize);
     }
+    this.sizeFailure = null;
     this.showSize();
   }
 
@@ -1046,7 +1055,7 @@ class MapPanel {
           plateW: Math.round(plateW),
           plateH: Math.round(plateH),
         })
-      : '';
+      : this.sizeFailure || '';
     if (raised) {
       const words = SIZE_STRINGS.least(min);
       refs.result.textContent = `${words} ${refs.result.textContent}`;
@@ -1076,7 +1085,13 @@ class MapPanel {
   refitShown() {
     if (!this.sizeShownAt(this.stepShown)) return;
     this.fitSize().catch((err) => {
-      announceError(err?.message || String(err), { source: SOURCE });
+      const sentence = failedSentence(err, ADDRESS_STRINGS.notDone.size);
+      // The size line would stand empty; it says why instead.
+      if (partDidNotLoad(err)) {
+        this.sizeFailure = sentence;
+        this.showSize();
+      }
+      announceError(sentence, { source: SOURCE });
     });
   }
 
@@ -2253,7 +2268,10 @@ class MapPanel {
     this.refs.editDrawing = door;
     door.addEventListener('click', () => {
       this.openDrawing().catch((err) => {
-        this.sayDrawing(err?.message || String(err), true);
+        this.sayDrawing(
+          failedSentence(err, ADDRESS_STRINGS.notDone.drawing),
+          true
+        );
       });
     });
     doorRow.appendChild(door);
@@ -2321,7 +2339,7 @@ class MapPanel {
     renderAll.id = 'tactileMapRenderAll';
     renderAll.addEventListener('click', () => {
       this.renderEveryPlate().catch((err) => {
-        this.say(err?.message || String(err), true);
+        this.say(failedSentence(err, ADDRESS_STRINGS.notDone.plates), true);
       });
     });
     const cancel = el(
@@ -2715,30 +2733,39 @@ class MapPanel {
     this.routesSay(ROUTE_STRINGS.finding);
     this.showRoutes();
     this.steps?.refresh();
-    // Only the data's own failure is said as the data's; any other error
-    // goes to the caller, which says it as it is.
-    let area;
+    // Any failure leaves the list failed, never finding: a code file that
+    // did not load says so, the data's own failure is said as the data's,
+    // and any other fault as it is.
+    let area = null;
+    let options;
     try {
       area = await this.address.routeArea();
-    } catch {
+      if (run !== this.routesRun) return;
+      if (!area) {
+        this.clearRoutes();
+        return;
+      }
+      const { walkOptions } = await import('./walk-graph.js');
+      options = walkOptions({
+        elements: area.elements,
+        from: area.from,
+        to: area.to,
+        avoidSteps: this.address.avoidSteps(),
+      });
+    } catch (error) {
       if (run !== this.routesRun) return;
       this.routesState = 'failed';
-      this.routesSay(ROUTE_STRINGS.failed, true);
+      this.routesSay(
+        partDidNotLoad(error)
+          ? ADDRESS_STRINGS.partNotLoaded(ADDRESS_STRINGS.notDone.routes)
+          : area
+            ? error?.message || String(error)
+            : ROUTE_STRINGS.failed,
+        true
+      );
       this.steps?.refresh();
       return;
     }
-    if (run !== this.routesRun) return;
-    if (!area) {
-      this.clearRoutes();
-      return;
-    }
-    const { walkOptions } = await import('./walk-graph.js');
-    const options = walkOptions({
-      elements: area.elements,
-      from: area.from,
-      to: area.to,
-      avoidSteps: this.address.avoidSteps(),
-    });
     if (run !== this.routesRun) return;
     this.routes = options;
     this.routeChosen = Math.max(
@@ -2849,13 +2876,51 @@ class MapPanel {
       this.review?.hide();
       surface.hidden = true;
       surface.classList.add('hidden');
+      surface
+        .closest('.preview-canvas-section')
+        ?.classList.remove('has-map-review');
       return;
     }
-    const review = await this.ensureReview(surface);
+    let review;
+    try {
+      review = await this.ensureReview(surface);
+    } catch (error) {
+      if (this.reviewWanted()) this.reviewFailed(error);
+      return;
+    }
+    this.reviewFailure = null;
+    document
+      .getElementById('mapReviewSurface')
+      ?.querySelector('.map-review-failed')
+      ?.remove();
     if (!review || !this.reviewWanted()) return;
     review.show();
     this.syncDots();
     this.syncCover();
+  }
+
+  /**
+   * The map of the area could not be made: its place says why, in the look
+   * of the map's own notes, on the surface as it stands now (the 3D view
+   * rebuilds it as it starts). Said once: every change asks for the map
+   * again, and a page keeps a code file that did not load for its life.
+   */
+  reviewFailed(error) {
+    const surface = document.getElementById('mapReviewSurface');
+    if (!surface) return;
+    const sentence = failedSentence(error, ADDRESS_STRINGS.notDone.area);
+    const said = this.reviewFailure === sentence;
+    this.reviewFailure = sentence;
+    let note = surface.querySelector('.map-review-failed');
+    if (!note) {
+      note = el('p', 'map-review-note map-review-failed');
+      surface.appendChild(note);
+    }
+    note.textContent = sentence;
+    surface.hidden = false;
+    surface.classList.remove('hidden');
+    surface.closest('.preview-canvas-section')?.classList.add('has-map-review');
+    if (!said) announceError(sentence, { source: SOURCE });
   }
 
   /**
@@ -3064,6 +3129,21 @@ class MapPanel {
       );
     }
     return built;
+  }
+
+  /**
+   * The count could not be made: its line says why, said while its own step
+   * is on show; at Make the map that step's own sentence is said.
+   */
+  countFailed(err) {
+    const sentence = failedSentence(err, ADDRESS_STRINGS.notDone.count);
+    this.address?.setDetailCount?.(sentence);
+    const countStep = this.mapType
+      ? mapType(this.mapType).steps.indexOf('What to show')
+      : -1;
+    if (this.stepShown === countStep) {
+      announceError(sentence, { source: SOURCE });
+    }
   }
 
   /**
@@ -3444,7 +3524,7 @@ class MapPanel {
       const failure =
         error?.code === 'no-answer'
           ? ADDRESS_STRINGS.tilesNoAnswer
-          : error?.message || String(error);
+          : failedSentence(error, ADDRESS_STRINGS.notDone.steep);
       this.sayAddress(failure, true, { shown: shown(failure) });
     }
   }
@@ -4110,9 +4190,7 @@ class MapPanel {
       this.refs.symbolStatus.textContent = '';
     }
     this.schedule(0);
-    this.countDetail().catch((err) => {
-      this.sayAddress(err?.message || String(err), true);
-    });
+    this.countDetail().catch((err) => this.countFailed(err));
     // Your own set with no file yet: the door's own button speaks next.
     if (own && !this.ownSymbols) return;
     this.sayAddress(ADDRESS_STRINGS.symbolsSet(activeSet().name));
