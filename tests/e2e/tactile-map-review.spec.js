@@ -718,6 +718,75 @@ test.describe('the review map, 1280 x 720', () => {
     );
   });
 
+  test('holds still when the messages bar comes and goes under it', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await placeMapFramed(page);
+    // The bar comes with the first render's message, often while the map is
+    // in use; the band above it changes only the picture's foot, and the map
+    // keeps its top and its zoom, so the address and the frame stay put.
+    await expect(
+      page.locator('#echoDrawer.visible .echo-drawer-toggle')
+    ).toBeVisible({ timeout: 60000 });
+    const read = () =>
+      page.evaluate(() => {
+        const box = (s) => {
+          const r = document.querySelector(s).getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height].map(
+            (v) => Math.round(v * 10) / 10
+          );
+        };
+        return {
+          foot: getComputedStyle(document.querySelector('.map-review'))
+            .getPropertyValue('--drawing-editor-foot')
+            .trim(),
+          address: box('.map-review-dot--address'),
+          frame: box('.map-review-frame'),
+          stage: box('.map-review-stage'),
+        };
+      });
+    const settled = async (foot) => {
+      await expect.poll(async () => (await read()).foot).toBe(foot);
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r))
+          )
+      );
+      return read();
+    };
+    const same = (a, b, what) => {
+      for (const part of ['address', 'frame']) {
+        for (let i = 0; i < 4; i += 1) {
+          expect(
+            Math.abs(a[part][i] - b[part][i]),
+            `${what}: ${part} ${JSON.stringify({ a, b })}`
+          ).toBeLessThan(0.5);
+        }
+      }
+    };
+    await expect.poll(async () => (await read()).foot).not.toBe('0px');
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r))
+        )
+    );
+    const withBar = await read();
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.remove('visible')
+    );
+    const without = await settled('0px');
+    expect(without.stage[3]).toBeGreaterThan(withBar.stage[3]);
+    same(withBar, without, 'the bar gone');
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.add('visible')
+    );
+    const back = await settled(withBar.foot);
+    same(withBar, back, 'the bar back');
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);

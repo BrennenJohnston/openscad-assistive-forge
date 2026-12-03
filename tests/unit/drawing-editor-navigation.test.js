@@ -29,11 +29,14 @@ import {
   PAN_FRACTION,
   centerInScroller,
   createPinch,
+  clientToViewBox,
   keptOnDrawing,
   pannedView,
   viewAfterDrag,
+  viewKeptAtTop,
   zoomedView,
 } from '../../src/js/drawing-editor/navigation.js';
+import { onlyFootMoved } from '../../src/js/drawing-editor/messages-bar-foot.js';
 import { createDrawingEditor } from '../../src/js/drawing-editor/surface.js';
 import { EDITOR_STRINGS as S } from '../../src/js/drawing-editor/strings.js';
 import { analyzeSvg } from '../../src/js/svg-preparer.js';
@@ -97,6 +100,55 @@ describe('the arithmetic of a view', () => {
     expect(view.x + view.w / 2).toBeCloseTo(50, 6);
     pinch.up(e(1));
     expect(pinch.active()).toBe(false);
+  });
+
+  it('keeps every point where it stood when only the foot of the box moves', () => {
+    const top = { left: 10, top: 20 };
+    // A wide drawing in a tall box (drawn in the middle of it, the band above
+    // and below), and a tall one in a wide box (bands at the sides).
+    for (const [view, height] of [
+      [NATURAL, 300],
+      [{ x: 0, y: 0, w: 50, h: 100 }, 120],
+    ]) {
+      const before = { ...top, width: 200, height };
+      for (const after of [
+        { ...before, height: height - 26 },
+        { ...before, height: height + 26 },
+      ]) {
+        const kept = viewKeptAtTop(view, before, after);
+        for (const [cx, cy] of [
+          [10, 20],
+          [110, 60],
+          [210, 20 + Math.min(height, after.height)],
+        ]) {
+          const was = clientToViewBox(before, view, cx, cy);
+          const now = clientToViewBox(after, kept, cx, cy);
+          expect(now.x).toBeCloseTo(was.x, 6);
+          expect(now.y).toBeCloseTo(was.y, 6);
+        }
+        // Shaped like the new box, so it is drawn from the box's corner.
+        expect(kept.w / kept.h).toBeCloseTo(after.width / after.height, 6);
+      }
+    }
+    // A box with no size leaves the view as it was.
+    expect(
+      viewKeptAtTop(NATURAL, { width: 0, height: 0 }, { width: 9, height: 9 })
+    ).toEqual(NATURAL);
+  });
+
+  it('tells a change at the foot alone from a new size of any other kind', () => {
+    const was = { left: 10, top: 20, width: 200, height: 300 };
+    expect(onlyFootMoved(was, { ...was, height: 274 })).toBe(true);
+    expect(onlyFootMoved(was, { ...was, height: 326 })).toBe(true);
+    // Rounding noise is no change.
+    expect(onlyFootMoved(was, { ...was, height: 300.2 })).toBe(false);
+    // A top, a side or a width that moved is a new size: the middle is kept.
+    expect(onlyFootMoved(was, { ...was, top: 46, height: 274 })).toBe(false);
+    expect(onlyFootMoved(was, { ...was, left: 0, height: 274 })).toBe(false);
+    expect(onlyFootMoved(was, { ...was, width: 180, height: 274 })).toBe(false);
+    // A picture first laid out, or out of sight until now.
+    expect(onlyFootMoved(null, was)).toBe(false);
+    expect(onlyFootMoved({ ...was, height: 0 }, was)).toBe(false);
   });
 
   it('brings a row to the middle of its list', () => {
