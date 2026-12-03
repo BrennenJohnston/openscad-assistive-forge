@@ -219,6 +219,35 @@ describe('on the thing', () => {
     expect(pending.map((p) => p.f.id)).toContain('small');
   });
 
+  it('stands a number on its building clear of a cut between plates when the middle would cross it', () => {
+    const plan = emptyPlan(200, 150);
+    plan.features.push(area('hall', 40, 30, 160, 120, 'Hall'));
+    const seams = { x: [100], y: [] };
+    const middle = labelPlan(plan, { labels: 'wedge' }).marks[0].box;
+    expect(crossesSeam(middle, seams)).toBe(true);
+    const { marks, pending } = labelPlan(plan, { labels: 'wedge', seams });
+    expect(pending).toEqual([]);
+    expect(marks[0].where).toBe('thing');
+    expect(crossesSeam(marks[0].box, seams)).toBe(false);
+    // Still on the building, 3 mm in from its walls.
+    expect(marks[0].box.x0).toBeGreaterThanOrEqual(43);
+    expect(marks[0].box.x1).toBeLessThanOrEqual(157);
+    expect(marks[0].box.y0).toBeGreaterThanOrEqual(33);
+    expect(marks[0].box.y1).toBeLessThanOrEqual(117);
+  });
+
+  it('leaves a number for the margin when every spot on its building crosses a cut', () => {
+    const plan = emptyPlan(200, 150);
+    plan.features.push(area('hall', 85, 30, 115, 120, 'Hall'));
+    expect(labelPlan(plan, { labels: 'wedge' }).marks).toHaveLength(1);
+    const { marks, pending } = labelPlan(plan, {
+      labels: 'wedge',
+      seams: { x: [100], y: [] },
+    });
+    expect(marks).toEqual([]);
+    expect(pending.map((p) => p.f.id)).toEqual(['hall']);
+  });
+
   it('gives a place on tape a channel for its braille number, #1, and never its name, which is in the key', () => {
     const plan = emptyPlan(200, 150);
     plan.features.push(area('hall', 40, 30, 160, 120, 'Hall'));
@@ -629,7 +658,10 @@ describe('in the band', () => {
           const dy = b.y - a.y;
           const l2 = dx * dx + dy * dy;
           const t = l2
-            ? Math.max(0, Math.min(1, ((p[0] - a.x) * dx + (p[1] - a.y) * dy) / l2))
+            ? Math.max(
+                0,
+                Math.min(1, ((p[0] - a.x) * dx + (p[1] - a.y) * dy) / l2)
+              )
             : 0;
           best = Math.min(
             best,
