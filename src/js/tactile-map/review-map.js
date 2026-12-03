@@ -454,14 +454,12 @@ export function createReviewMap({
   // The ground the map will cover, its plates' cut lines, and whether the
   // view stands fitted to it (as to the routes, until the person moves it).
   // Moving the frame leaves the view still under it, but a fitted view that
-  // only the frame has moved in since is fitted again at a new width (the
-  // Customizer opening or closing, the phone turning); a new height alone,
-  // as the messages bar arrives, keeps it.
+  // only the frame has moved in since is fitted again at a new size, as
+  // before any move (the messages bar's band moves only the foot, which
+  // keeps the top: the resize watch below).
   let cover = null;
   let coverFitted = false;
   let onlyFrameMoved = false;
-  // The picture's width the view was last laid out for.
-  let viewWidth = 0;
 
   const box = () => svg.getBoundingClientRect();
   const scaleNow = () => {
@@ -541,8 +539,7 @@ export function createReviewMap({
 
   /** The view after the picture changed size: the routes fitted again, or kept. */
   function refitOrKeep() {
-    const newWidth = Math.abs(box().width - viewWidth) > 0.5;
-    if ((coverFitted || (onlyFrameMoved && newWidth)) && cover) fitCover();
+    if ((coverFitted || onlyFrameMoved) && cover) fitCover();
     else if (routesFitted && routes.length) fitRoutes();
     else setView(view);
   }
@@ -550,7 +547,6 @@ export function createReviewMap({
   function setView(next) {
     if (!next || !origin) return;
     view = bounded(shaped(next));
-    viewWidth = box().width;
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
     placeDots();
     loadTiles();
