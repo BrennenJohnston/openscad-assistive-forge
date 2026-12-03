@@ -16557,12 +16557,6 @@ body.tutorial-body-locked {
   min-height: var(--size-touch-target);
 }
 
-/* The panel's number inputs (the custom bed, the drawing width) are
-   targets: the app's floor for this pointer, 44 px on touch */
-.tactile-map-panel .braille-panel-number {
-  min-height: var(--size-touch-target);
-}
-
 /* A date and a time do not fit a number field's width. */
 .tactile-map-panel .tactile-map-leave-at {
   width: auto;
@@ -16873,7 +16867,7 @@ body.tutorial-body-locked {
 }
 
 .braille-panel-select {
-  min-height: 36px;
+  min-height: var(--size-touch-target);
   padding: var(--space-xs) var(--space-sm);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
@@ -16884,7 +16878,7 @@ body.tutorial-body-locked {
 
 .braille-panel-number {
   width: 5em;
-  min-height: 36px;
+  min-height: var(--size-touch-target);
   padding: var(--space-xs) var(--space-sm);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);

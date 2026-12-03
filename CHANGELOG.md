@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser never keeps, in place of the app's page, which it kept for a year:
   a page opened during an update gets the file once it arrives, in a private
   window too.
+- On a touch screen the menus in the map maker and the braille tools, and
+  the braille tools' number boxes, are 44 px tall, a finger's target, as the
+  app's other controls are.
 
 ## [5.10.2] - 2026-12-01
 

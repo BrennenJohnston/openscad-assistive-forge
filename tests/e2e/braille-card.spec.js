@@ -1100,6 +1100,44 @@ test.describe('Braille translation workflow (card)', () => {
   });
 });
 
+test.describe('the braille tools on a phone', () => {
+  // A touch screen alone makes the page a phone's: pointer coarse.
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true });
+
+  for (const key of ['braille-wedge-card', 'braille-charm', 'braille-sign']) {
+    test(`${key}: every menu and number box is a finger's target, 44 px tall`, async ({
+      page,
+    }) => {
+      await page.goto(`/?example=${key}`);
+      await expect(page.locator('#braillePanel')).toBeAttached({
+        timeout: 30000,
+      });
+      await dismissSavePrompt(page);
+      const toggle = page.locator('#mobileDrawerToggle');
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
+      await expect(page.locator('#braillePanel')).toBeVisible();
+      const fields = await page.locator('#braillePanel').evaluate((panel) =>
+        [
+          ...panel.querySelectorAll(
+            '.braille-panel-select, .braille-panel-number'
+          ),
+        ]
+          .filter((el) => el.getClientRects().length > 0)
+          .map((el) => ({
+            id: el.id,
+            height: el.getBoundingClientRect().height,
+          }))
+      );
+      expect(fields.length).toBeGreaterThan(0);
+      for (const { id, height } of fields) {
+        expect(height, `${id} is 44 px tall`).toBeGreaterThanOrEqual(44);
+      }
+    });
+  }
+});
+
 test.describe('Braille Charm workflow', () => {
   test('charm panel translates a single character into braille_chars', async ({
     page,
