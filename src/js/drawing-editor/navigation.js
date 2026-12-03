@@ -117,6 +117,40 @@ export function zoomedView(view, factor, about = null) {
 }
 
 /**
+ * The view that draws every point where it stood before the picture's box
+ * changed: the same zoom and the same top left corner, so nothing on the
+ * picture moves and the box's new edge shows more or less of the drawing.
+ * Under `xMidYMid meet` a view is drawn in the middle of its box; this one is
+ * shaped like the new box, so it fills the box and is drawn from its corner.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} view
+ * @param {{width: number, height: number}} before - The svg element's box until now
+ * @param {{width: number, height: number}} after - Its box now
+ * @returns {{x: number, y: number, w: number, h: number}}
+ */
+export function viewKeptAtTop(view, before, after) {
+  if (
+    !(before.width > 0) ||
+    !(before.height > 0) ||
+    !(after.width > 0) ||
+    !(after.height > 0) ||
+    !(view.w > 0) ||
+    !(view.h > 0)
+  ) {
+    return { ...view };
+  }
+  const scale = Math.min(before.width / view.w, before.height / view.h);
+  const offsetX = (before.width - view.w * scale) / 2;
+  const offsetY = (before.height - view.h * scale) / 2;
+  return {
+    x: view.x - offsetX / scale,
+    y: view.y - offsetY / scale,
+    w: after.width / scale,
+    h: after.height / scale,
+  };
+}
+
+/**
  * The view a drag has moved to: the view at the press, less the pixels the
  * pointer has traveled since.
  *

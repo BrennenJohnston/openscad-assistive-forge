@@ -685,6 +685,81 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     expect(await viewBox()).toBe(fitted);
     await axeClean(page, 'the editor with the pan buttons');
   });
+
+  test('the drawing holds still when the messages bar comes and goes', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openFerryDraft(page);
+    const cone = await markRegion(page, '3600 Ferry Pl NE');
+    // The bar comes with a render's messages, often while the picture is in
+    // use; the band above it changes only the picture's foot, and the
+    // picture keeps its top and its zoom, so the cone stays where it is seen.
+    // No render under way, then the bar up as a render's messages put it (a
+    // browser with no 3D view renders nothing and brings no bar).
+    await expect(page.locator('.preview-state-indicator')).not.toHaveClass(
+      /state-(pending|rendering)/,
+      { timeout: 90_000 }
+    );
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.add('visible')
+    );
+    await expect(
+      page.locator('#echoDrawer.visible .echo-drawer-toggle')
+    ).toBeVisible();
+    const read = () =>
+      page.evaluate(() => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height].map(
+            (v) => Math.round(v * 10) / 10
+          );
+        };
+        const surface = document.getElementById('drawingEditorSurface');
+        return {
+          foot: getComputedStyle(surface.querySelector('.drawing-editor'))
+            .getPropertyValue('--drawing-editor-foot')
+            .trim(),
+          picture: box(surface.querySelector('.drawing-editor-canvas-svg')),
+        };
+      });
+    const settled = async (foot) => {
+      await expect.poll(async () => (await read()).foot).toBe(foot);
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r))
+          )
+      );
+      return { ...(await read()), cone: await cone.boundingBox() };
+    };
+    const same = (a, b, what) => {
+      for (const k of ['x', 'y', 'width', 'height']) {
+        expect(
+          Math.abs(a.cone[k] - b.cone[k]),
+          `${what}: ${JSON.stringify({ a, b })}`
+        ).toBeLessThan(0.5);
+      }
+    };
+    await expect.poll(async () => (await read()).foot).not.toBe('0px');
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r))
+        )
+    );
+    const withBar = { ...(await read()), cone: await cone.boundingBox() };
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.remove('visible')
+    );
+    const without = await settled('0px');
+    expect(without.picture[3]).toBeGreaterThan(withBar.picture[3]);
+    same(withBar, without, 'the bar gone');
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.add('visible')
+    );
+    same(withBar, await settled(withBar.foot), 'the bar back');
+  });
 });
 
 test.describe('the marks on a phone', () => {

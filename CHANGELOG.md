@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a touch screen the menus in the map maker and the braille tools, and
   the braille tools' number boxes, are 44 px tall, a finger's target, as the
   app's other controls are.
+- The map of the area and the drawing editor hold still when the OpenSCAD
+  Messages bar comes or goes under them, where everything on them moved
+  about 13 px, during a drag too.
 
 ## [5.10.2] - 2026-12-01
 
