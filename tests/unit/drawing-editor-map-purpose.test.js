@@ -39,6 +39,38 @@ import {
   MAP_CLASS_KEYS,
 } from '../../src/js/tactile-map/map-classes.js';
 
+// The Class menu's order, written out: Off first, then A to Z by name.
+const CHOOSING_ORDER = [
+  'ignore',
+  'area',
+  'crossing',
+  'curb',
+  'curb-ramp',
+  'destination',
+  'elevator-down',
+  'elevator-up',
+  'entrance',
+  'escalator',
+  'landmark',
+  'fare-zone',
+  'platform-edge',
+  'raised-curb',
+  'route',
+  'shoreline',
+  'stairs',
+  'steep',
+  'furniture',
+  'text',
+  'ticket-machine',
+  'track',
+  'traffic-island',
+  'transit-stop',
+  'turnstile',
+  'walkway',
+  'wall',
+  'you-are-here',
+];
+
 /** Three circles in a row: enough rows to delete one and keep the rest. */
 const THREE =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
@@ -193,7 +225,11 @@ describe('the class table', () => {
       style: 'beads',
     });
     for (const key of ['turnstile', 'escalator', 'ticket-machine']) {
-      expect(row(key)).toMatchObject({ kind: 'point', level: 2, symbolKey: key });
+      expect(row(key)).toMatchObject({
+        kind: 'point',
+        level: 2,
+        symbolKey: key,
+      });
     }
     for (const key of [
       'shoreline',
@@ -214,7 +250,7 @@ describe('the class table', () => {
 });
 
 describe('the map purpose', () => {
-  it('shows a Class menu on every row, headed Class, with no role switches, and starts at Ignore', () => {
+  it('shows a Class menu on every row, headed Class, with no role switches, Ignore first then A to Z, and starts at Ignore', () => {
     openMap();
     expect(surface.querySelector('.drawing-editor').dataset.purpose).toBe(
       'map'
@@ -230,10 +266,8 @@ describe('the map purpose', () => {
       expect(row.querySelector('.svg-prep-role-group').hidden).toBe(true);
       const select = row.querySelector('.drawing-editor-class-select');
       expect(select).not.toBeNull();
-      expect([...select.options].map((o) => o.value)).toEqual(MAP_CLASS_KEYS);
-      expect(select.options[select.options.length - 1].textContent).toBe(
-        'Ignore'
-      );
+      expect([...select.options].map((o) => o.value)).toEqual(CHOOSING_ORDER);
+      expect(select.options[0].textContent).toBe('Ignore');
       expect(select.value).toBe('ignore');
     }
     expect(selectOf(0).getAttribute('aria-label')).toBe(
@@ -716,7 +750,7 @@ describe("a draft's class switches", () => {
     });
   }
 
-  it('offers one switch per class the draft has, in the class table order, each saying its count, pressed only when every shape is on', () => {
+  it('offers one switch per class the draft has, each saying its count, pressed only when every shape is on', () => {
     openDraft();
     const fieldset = surface.querySelector('.drawing-editor-map-switches');
     expect(fieldset.tagName).toBe('FIELDSET');
@@ -733,6 +767,23 @@ describe("a draft's class switches", () => {
     expect(surface.querySelector('.drawing-editor-map-groups').hidden).toBe(
       false
     );
+  });
+
+  it('offers the switches in the Class menu order, A to Z, not the class table order', () => {
+    openMap({
+      draft: true,
+      features: [
+        { id: 'a', class: 'walkway', kind: 'line', on: true },
+        { id: 'b', class: 'landmark', kind: 'point', on: true },
+        { id: 'c', class: 'area', kind: 'area', on: true },
+      ],
+      mmPerM: 0.5,
+    });
+    expect(switches().map((b) => b.dataset.mapClass)).toEqual([
+      'area',
+      'landmark',
+      'walkway',
+    ]);
   });
 
   it('one press turns every shape of a class on, says how many, and one Undo takes them all back', () => {
@@ -823,8 +874,7 @@ describe('the marks: the destination and You are here', () => {
     );
   const undoButton = () =>
     surface.querySelector('.drawing-editor-history [data-action="undo"]');
-  const placeButton = () =>
-    surface.querySelector('.drawing-editor-place-here');
+  const placeButton = () => surface.querySelector('.drawing-editor-place-here');
   const viewBox = () => {
     const [x, y, w, h] = canvasSvg()
       .getAttribute('viewBox')
@@ -832,8 +882,16 @@ describe('the marks: the destination and You are here', () => {
       .map(Number);
     return { x, y, w, h };
   };
-  const BOX = { left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200 };
-  const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const BOX = {
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 200,
+    right: 400,
+    bottom: 200,
+  };
+  const Pointer =
+    typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const pointer = (target, type, clientX, clientY) =>
     target.dispatchEvent(
       new Pointer(type, {
