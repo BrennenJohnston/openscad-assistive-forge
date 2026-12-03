@@ -690,6 +690,10 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    // Tall enough that the picture stands above its least height in every
+    // browser: on Linux, Firefox's wider type takes the buttons to a third
+    // row, and at 720 the picture sat on its floor whatever the bar did.
+    await page.setViewportSize({ width: 1280, height: 900 });
     await openFerryDraft(page);
     const cone = await markRegion(page, '3600 Ferry Pl NE');
     // The bar comes with a render's messages, often while the picture is in
