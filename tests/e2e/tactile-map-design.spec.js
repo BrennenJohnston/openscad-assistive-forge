@@ -823,4 +823,42 @@ test.describe('the marks on a phone', () => {
     await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(afterTap);
     await expect(svg).toHaveAttribute('data-tool', 'select');
   });
+
+  test("every menu and number box in Check and print is a finger's target, 44 px tall", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openFerryDraftOnPhone(page);
+    // A made map takes a phone's screen with its editor; its Close brings
+    // the Customizer back.
+    const close = page.locator(
+      '#drawingEditorSurface:not([hidden]) .drawing-editor-close'
+    );
+    if (await close.isVisible()) await close.click();
+    const toggle = page.locator('#mobileDrawerToggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
+    const heading = page.locator('#tactileMapSteps-heading');
+    while (!/^Step 5 of 5/.test((await heading.textContent()) || '')) {
+      await page.locator('#tactileMapSteps-next').click();
+    }
+    await expect(page.locator('#tactileMapLabels')).toBeVisible();
+    const fields = await page.locator('#tactileMapPanel').evaluate((panel) =>
+      [
+        ...panel.querySelectorAll(
+          '.braille-panel-select, .braille-panel-number'
+        ),
+      ]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => ({
+          id: el.id,
+          height: el.getBoundingClientRect().height,
+        }))
+    );
+    expect(fields.length).toBeGreaterThanOrEqual(3);
+    for (const { id, height } of fields) {
+      expect(height, `${id} is 44 px tall`).toBeGreaterThanOrEqual(44);
+    }
+  });
 });

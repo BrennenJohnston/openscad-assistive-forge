@@ -73,6 +73,35 @@ export const REVIEW_STRINGS = Object.freeze({
   toolsLabel: 'Map tools',
   select: 'Select',
   hand: 'Hand',
+  /** The tool that moves a place map's frame apart from its address. */
+  frame: 'Move frame',
+  /** The button that puts the address back in the frame's middle. */
+  centerFrame: 'Center on the address',
+  /** A11Y: the picture's help while Move frame is on (25 words at most). */
+  helpFrame:
+    'Arrow keys move the frame a tenth; Shift and arrows move the map.',
+  /** A11Y: said when Move frame is chosen. */
+  frameNext:
+    'Drag the map, or press the arrow keys, to move the frame. The address stays where it is.',
+  /** A11Y: said when the frame would take the address's cone off the map. */
+  frameEdge: 'The frame goes no further this way: the address is at its edge.',
+  /**
+   * A11Y: the line under the map, after the frame's, and said after the
+   * frame moves: where the address stands in it, by thirds and in percent.
+   */
+  spot: (fx, fy) => {
+    const across = Math.round(fx * 100);
+    const down = Math.round(fy * 100);
+    if (across === 50 && down === 50) {
+      return 'The address stands in its middle.';
+    }
+    const third = (v, words) => words[v < 1 / 3 ? 0 : v > 2 / 3 ? 2 : 1];
+    const row = third(fy, ['upper', 'middle', 'lower']);
+    const col = third(fx, ['left', 'middle', 'right']);
+    const where =
+      row === 'middle' && col === 'middle' ? 'middle' : `${row} ${col}`;
+    return `The address stands in its ${where}: ${across}% across, ${down}% down.`;
+  },
   /** The dots, by what they are. */
   dots: Object.freeze({
     start: 'Start',
@@ -182,6 +211,10 @@ const svgEl = (tag, attrs = {}) => {
  * @param {(which: string, place: {lat: number, lon: number, name: string, words: string}) => void} [args.onDot] -
  *   a dot placed or moved by the person
  * @param {(text: string, failed?: boolean) => void} [args.say] - says a sentence once
+ * @param {(spot: {fx: number, fy: number}) => {held: boolean}|null} [args.onFrame] -
+ *   the person moved a place map's frame: the address's spot in it asked
+ *   for, as shares of its width and height; held: it went only as far as
+ *   the address's cone stays on the map
  * @param {{get: Function}} [args.source] - the tile source
  * @returns {object}
  */
@@ -191,6 +224,7 @@ export function createReviewMap({
   onDot = () => {},
   onRoute = () => {},
   say = () => {},
+  onFrame = () => null,
   source = sharedTileSource(),
 }) {
   const S = REVIEW_STRINGS;
@@ -273,6 +307,16 @@ export function createReviewMap({
   };
   addTool('select', S.select);
   addTool('hand', S.hand);
+  // Move frame and its Center button stand while a place map's frame shows.
+  addTool('frame', S.frame);
+  toolButtons.get('frame').hidden = true;
+  const centerBtn = button(
+    S.centerFrame,
+    'drawing-editor-tool map-review-center',
+    'center-frame'
+  );
+  centerBtn.hidden = true;
+  tools.appendChild(centerBtn);
   for (const key of dotKeys) addTool(`place-${key}`, S.place[key]);
   header.appendChild(tools);
   toolbar.appendChild(header);
@@ -683,8 +727,10 @@ export function createReviewMap({
   // description again for a change that is already said.
   let blurredAt = -Infinity;
   let describeLater = null;
-  const helpText = () =>
-    routesAll && routes.length > 1 ? S.helpRoutes : S.help;
+  const helpText = () => {
+    if (tool === 'frame') return S.helpFrame;
+    return routesAll && routes.length > 1 ? S.helpRoutes : S.help;
+  };
   function syncDescription() {
     clearTimeout(describeLater);
     describeLater = null;
@@ -712,6 +758,7 @@ export function createReviewMap({
               Math.round(cover.heightM),
               cover.plates
             ),
+            ...(cover.spot ? [S.spot(cover.spot.fx, cover.spot.fy)] : []),
           ]
         : []),
     ].join(' ');
@@ -1149,7 +1196,32 @@ export function createReviewMap({
       b.setAttribute('aria-pressed', String(key === next));
     }
     if (next.startsWith('place-')) say(S.placeNext(dotName(next.slice(6))));
+    if (next === 'frame') say(S.frameNext);
+    syncDescription();
   }
+
+  /** Move frame and Center stand while the frame has the address in it. */
+  function syncFrameTool() {
+    const on = Boolean(cover?.spot);
+    toolButtons.get('frame').hidden = !on;
+    centerBtn.hidden = !on;
+    if (!on && tool === 'frame') setTool('select');
+  }
+
+  /**
+   * Asks for the address at this spot in the frame; says where it stands
+   * now, or that the frame went only as far as the cone stays on the map.
+   */
+  function frameTo(spot, { quiet = false } = {}) {
+    // The person moves the frame: the view stays still under it, so the
+    // address stays where it is on the screen too.
+    coverFitted = false;
+    const answer = onFrame(spot);
+    if (quiet || !cover?.spot) return answer;
+    say(answer?.held ? S.frameEdge : S.spot(cover.spot.fx, cover.spot.fy));
+    return answer;
+  }
+  centerBtn.addEventListener('click', () => frameTo({ fx: 0.5, fy: 0.5 }));
   for (const [key, b] of toolButtons) {
     b.addEventListener('click', () => setTool(tool === key ? 'select' : key));
   }
@@ -1186,7 +1258,12 @@ export function createReviewMap({
       return;
     }
     const onDot = tool === 'select' ? dotOf(event.target) : null;
+    const frameDrag =
+      tool === 'frame' && cover?.spot
+        ? { spot: { ...cover.spot }, at: toWorld(event), size: coverBox() }
+        : null;
     drag = {
+      frame: frameDrag,
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
@@ -1204,7 +1281,19 @@ export function createReviewMap({
     const dy = event.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < PAN_MIN_PX) return;
     drag.moved = true;
-    if (drag.dot) {
+    if (drag.frame) {
+      const [x, y] = toWorld(event);
+      const { spot, at, size } = drag.frame;
+      drag.held = Boolean(
+        frameTo(
+          {
+            fx: spot.fx - (x - at[0]) / size.w,
+            fy: spot.fy - (y - at[1]) / size.h,
+          },
+          { quiet: true }
+        )?.held
+      );
+    } else if (drag.dot) {
       dots.get(drag.dot).point = toWorld(event);
       highlighted = drag.dot;
       placeDots();
@@ -1217,6 +1306,12 @@ export function createReviewMap({
     if (!drag || drag.id !== event.pointerId) return;
     const was = drag;
     drag = null;
+    if (was.frame) {
+      if (was.moved && cover?.spot) {
+        say(was.held ? S.frameEdge : S.spot(cover.spot.fx, cover.spot.fy));
+      }
+      return;
+    }
     if (was.dot && was.moved) {
       moveDot(was.dot, dots.get(was.dot).point);
       return;
@@ -1323,6 +1418,13 @@ export function createReviewMap({
       }
       return;
     }
+    if (dir && !event.shiftKey && tool === 'frame' && cover?.spot) {
+      event.preventDefault();
+      // The frame moves a tenth that way; the address, the other way in it.
+      const [dx, dy] = ARROW_PANS[event.key];
+      frameTo({ fx: cover.spot.fx - dx, fy: cover.spot.fy - dy });
+      return;
+    }
     if (dir && (event.shiftKey || tool === 'hand')) {
       event.preventDefault();
       moveView(pannedView(view, ...ARROW_PANS[event.key]));
@@ -1419,7 +1521,7 @@ export function createReviewMap({
      * the plates' cut lines across it (meters from its west and north
      * edges), and said in the line under the map. Null takes it away.
      *
-     * @param {{center: {lat: number, lon: number}, widthM: number, heightM: number, seams: {x: number[], y: number[]}, plates: number}|null} next
+     * @param {{center: {lat: number, lon: number}, widthM: number, heightM: number, seams: {x: number[], y: number[]}, plates: number, spot?: {fx: number, fy: number}|null}|null} next - spot: a place map's address in the frame, as shares of its width and height
      * @param {{fit?: boolean}} [options] - fit: the view moves to the frame;
      *   a view still fitted to the last frame follows the new one
      */
@@ -1427,6 +1529,7 @@ export function createReviewMap({
       cover = next;
       if (!cover) coverFitted = false;
       drawCover();
+      syncFrameTool();
       refreshSaid();
       if (cover && (fitIt || coverFitted)) fitCover();
     },

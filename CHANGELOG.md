@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A place map's frame can move apart from its address, to show more of one
+  side: Move frame on the map of the area, by a drag or the arrow keys, keeps
+  the address's cone on the map and says where the address stands in it, and
+  Center on the address puts it back in the middle.
+
 ### Fixed
 
 - A code file the site does not have now answers "not found", which a
@@ -25,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plates looks for another spot on the building before it goes to the
   margin, so the destination's building keeps its number on a map of
   several plates.
+- On a touch screen the menus in the map maker and the braille tools, and
+  the braille tools' number boxes, are 44 px tall, a finger's target, as the
+  app's other controls are.
 - In the light theme a warning in OpenSCAD Messages is a darker amber that
   reads against its ground, 6.4:1 where it was 1.5:1.
 
