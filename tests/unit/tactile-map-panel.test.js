@@ -2193,6 +2193,7 @@ describe('the map data row', () => {
       heightM: 360,
       seams: { x: [140], y: [180] },
       plates: 4,
+      spot: { fx: 0.5, fy: 0.5 },
     });
   });
 
@@ -2206,8 +2207,8 @@ describe('the map data row', () => {
       );
       return { east, north };
     };
-    async function framedAt300() {
-      await pickPlace();
+    async function framedAt300(options) {
+      await pickPlace(options);
       const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
       const width = document.getElementById('tactileMapSizeW');
       width.value = '300';
@@ -2250,16 +2251,66 @@ describe('the map data row', () => {
       expect(panel.moveFrame({ fx: 0.9, fy: 0.1 })).toEqual({ held: false });
     });
 
+    it('Make the map pulls the ground around the moved frame and keeps its middle; a frame moved again asks for new data', async () => {
+      const pullArea = answered();
+      const panel = await framedAt300({ pullArea });
+      panel.moveFrame({ fx: 0.25, fy: 0.75 });
+      const center = panel.coverNow().center;
+      make().click();
+      await vi.waitFor(() => expect(getMapData()).not.toBeNull());
+      expect(pullArea.mock.calls[0][0].box).toEqual(
+        groundBox(center, 1000, { w: 280, h: 360 })
+      );
+      expect(getMapData().center).toEqual(center);
+      expect(getMapData().place).toEqual(PLACE);
+      expect(panel.address.dataFits()).toBe(true);
+      panel.moveFrame({ fx: 0.5, fy: 0.5 });
+      expect(panel.address.dataFits()).toBe(false);
+    });
+
+    it('drafts a loaded file around the moved frame, the address at its spot in it', async () => {
+      const panel = await framedAt300({ pullArea: answered() });
+      dropFile('export.osm', OSM);
+      await vi.waitFor(() => expect(getMapData()?.source).toBe('file'));
+      panel.moveFrame({ fx: 0.25, fy: 0.75 });
+      const osm = getMapData();
+      const { plan } = await panel.placeDraft(osm, panel.currentDetail(osm));
+      const middle = panel.coverNow().center;
+      expect(plan.meta.geo.center.lat).toBeCloseTo(middle.lat, 9);
+      expect(plan.meta.geo.center.lon).toBeCloseTo(middle.lon, 9);
+      const cone = plan.features.find((f) => f.id === 'destination');
+      expect(cone.at[0]).toBeCloseTo(0.25 * 280, 2);
+      expect(cone.at[1]).toBeCloseTo(0.75 * 360, 2);
+    });
+
     it('centers the frame again for a place picked from the search, and keeps it for the address dragged on the map', async () => {
       const panel = await framedAt300();
       panel.moveFrame({ fx: 0.25, fy: 0.75 });
+      const before = panel.coverNow().center;
+      // The dot dragged 20 m north: the frame stays, the address moves up
+      // 20 mm of the 360 mm face in it (1:1000).
       panel.address.placeFromMap('address', {
-        lat: PLACE.lat + 0.0001,
+        lat: PLACE.lat + 20 / 110540,
         lon: PLACE.lon,
         name: 'Central Library',
         words: 'in Central Library',
       });
-      expect(panel.frameSpot).toEqual({ fx: 0.25, fy: 0.75 });
+      expect(panel.coverNow().center.lat).toBeCloseTo(before.lat, 9);
+      expect(panel.coverNow().center.lon).toBeCloseTo(before.lon, 9);
+      expect(panel.frameSpot.fx).toBeCloseTo(0.25, 9);
+      expect(panel.frameSpot.fy).toBeCloseTo(0.75 - 20 / 360, 9);
+      // Dragged past the frame's edge: the frame follows only so far that
+      // the cone stays wholly on the map.
+      panel.address.placeFromMap('address', {
+        lat: PLACE.lat,
+        lon: PLACE.lon - 200 / (111320 * Math.cos((PLACE.lat * Math.PI) / 180)),
+        name: 'Central Library',
+        words: 'in Central Library',
+      });
+      expect(panel.frameSpot.fx).toBeCloseTo(
+        (DESTINATION_CONE_MM / 2 + 3) / 280,
+        9
+      );
       // The search again, on the same panel (pickPlace mounts a new one).
       const input = document.getElementById('tactileMapAddress');
       input.value = 'Central Library';
