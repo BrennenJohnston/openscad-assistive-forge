@@ -431,6 +431,9 @@ function el(tag, className, text) {
  * @param {(args: {elements: object[], from: object, to: object}) => Promise<boolean>} [args.walkJoins] -
  *   whether a walk joins the two places in the data; without it a route's
  *   data is pulled once
+ * @param {() => {lat: number, lon: number}|null} [args.frameMiddle] - the
+ *   middle of the place map's frame, which a person may move apart from the
+ *   place; the place itself without it
  * @returns {{ el: HTMLElement, refs: object, parts: object, setMode: (mode: string) => void, getPlace: () => object|null, getDest: () => object|null, getData: () => object|null, avoidSteps: () => boolean, steepWanted: () => {on: boolean, gradePct: number}, destroy: () => void }}
  */
 export function createAddressSection({
@@ -447,6 +450,7 @@ export function createAddressSection({
   onSymbolSet = () => {},
   onChange = () => {},
   plateSize = () => ({ w: 480, h: 360 }),
+  frameMiddle = () => null,
   planJourneys = null,
   walkJoins = null,
   findOnMap = null,
@@ -1375,7 +1379,8 @@ export function createAddressSection({
       const ends = walkEnds();
       return `route:${ends.from.lat},${ends.from.lon}:${ends.to.lat},${ends.to.lon}`;
     }
-    return `place:${place.lat},${place.lon}:${currentScale().ratio}:${plate.w}x${plate.h}`;
+    const middle = frameMiddle() || place;
+    return `place:${place.lat},${place.lon}:${middle.lat},${middle.lon}:${currentScale().ratio}:${plate.w}x${plate.h}`;
   }
 
   function leaveTime() {
@@ -1491,6 +1496,7 @@ export function createAddressSection({
     const ends = isRoute() ? walkEnds() : null;
     const at = ends ? ends.from : place;
     const to = ends ? ends.to : null;
+    const middle = to ? null : frameMiddle() || at;
     const scale = currentScale();
     const g = ground();
     say(
@@ -1507,7 +1513,7 @@ export function createAddressSection({
         answer = got.answer;
         where = { box: got.box };
       } else {
-        where = { box: groundBox(at, scale.ratio, plateSize()) };
+        where = { box: groundBox(middle, scale.ratio, plateSize()) };
         answer = await pullArea({ ...where, onWait: sayWait });
       }
     } catch (error) {
@@ -1526,8 +1532,9 @@ export function createAddressSection({
       elements,
       center: to
         ? { lat: (at.lat + to.lat) / 2, lon: (at.lon + to.lon) / 2 }
-        : { lat: at.lat, lon: at.lon },
-      // How far the ground reaches from the place, for the height tiles.
+        : { lat: middle.lat, lon: middle.lon },
+      // How far the ground reaches from the frame's middle, for the height
+      // tiles.
       radiusM: to ? null : Math.max(g.w, g.h) / 2,
       scale: to ? null : scale,
       box: where.box,

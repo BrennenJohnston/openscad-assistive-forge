@@ -74,8 +74,8 @@ async function routeServices(page) {
   });
 }
 
-async function openRouteMap(page) {
-  await page.goto('/?example=tactile-map&type=route');
+async function openRouteMap(page, type = 'route') {
+  await page.goto(`/?example=tactile-map&type=${type}`);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30000 });
   const notNow = page.locator('#saveProjectNotNow');
   try {
@@ -98,6 +98,40 @@ async function pickStation(page) {
   await expect(page.locator('#mapReviewSaid')).toHaveText(
     /^Start: University of Washington\./
   );
+}
+
+/** A place map with the station as its address, at its ground's step. */
+async function placeMapFramed(page) {
+  await routeServices(page);
+  await openRouteMap(page, 'place');
+  const toggle = page.locator('#mobileDrawerToggle');
+  if (!(await page.locator('#tactileMapAddress').isVisible())) {
+    await toggle.click();
+  }
+  await page
+    .locator('#tactileMapAddress')
+    .fill('University of Washington Station');
+  await page.locator('#tactileMapSearch').click();
+  await page.locator('#tactileMapPlace1').check();
+  await expect(page.locator('#mapReviewSaid')).toHaveText(
+    /^Address: University of Washington\./
+  );
+  await expect(page.locator('[data-action="tool-frame"]')).toBeHidden();
+  await goToStep(page, 2);
+  if ((await toggle.getAttribute('aria-expanded')) === 'true') {
+    await toggle.click();
+  }
+  await expect(page.locator('.map-review-frame')).toHaveCount(1);
+}
+
+/** The address's spot in the frame, from the line under the map. */
+async function spotSaid(page) {
+  const text = await page.locator('#mapReviewSaid').textContent();
+  if (/The address stands in its middle\.$/.test(text)) return [50, 50];
+  const m = text.match(
+    /The address stands in its [a-z ]+: (\d+)% across, (\d+)% down\.$/
+  );
+  return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
 /** Where a place stands on the screen now, through the map's own reading. */
@@ -578,6 +612,112 @@ test.describe('the review map, 1280 x 720', () => {
     await expect(said).not.toContainText('The frame');
   });
 
+  test('moves the frame apart from the address: Move frame, a drag, the arrows a tenth, held at the edge, and Center on the address', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await placeMapFramed(page);
+    const said = page.locator('#mapReviewSaid');
+    const tool = page.locator('[data-action="tool-frame"]');
+    const center = page.locator('[data-action="center-frame"]');
+    const frame = page.locator('.map-review-frame');
+    const pin = page.locator('.map-review-dot--address');
+    await expect(said).toHaveText(/The address stands in its middle\.$/);
+    await expect(tool).toHaveText('Move frame');
+    await expect(tool).toHaveAttribute('aria-pressed', 'false');
+    await expect(center).toHaveText('Center on the address');
+    await page.evaluate(() => {
+      window.__mapSaid = [];
+      const box = document.getElementById('srAnnouncer');
+      new MutationObserver(() => {
+        const text = box.textContent.trim();
+        if (text) window.__mapSaid.push(text);
+      }).observe(box, { childList: true, characterData: true, subtree: true });
+    });
+    const saidCount = () => page.evaluate(() => window.__mapSaid.length);
+    const saidSince = (n) =>
+      expect.poll(() =>
+        page.evaluate((k) => window.__mapSaid.slice(k).join(' | '), n)
+      );
+
+    let n = await saidCount();
+    await tool.click();
+    await expect(tool).toHaveAttribute('aria-pressed', 'true');
+    await saidSince(n).toContain(
+      'Drag the map, or press the arrow keys, to move the frame. The address stays where it is.'
+    );
+    await expect(page.locator('#mapReviewHelp')).toHaveText(
+      'Arrow keys move the frame a tenth; Shift and arrows move the map.'
+    );
+
+    // A drag moves the frame with the pointer; the address stays.
+    const pinBefore = await pin.boundingBox();
+    const f0 = await frame.boundingBox();
+    const cx = f0.x + f0.width / 2;
+    const cy = f0.y + f0.height / 2;
+    n = await saidCount();
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + f0.width * 0.25, cy + f0.height * 0.25, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    const f1 = await frame.boundingBox();
+    expect(Math.abs(f1.x - f0.x - f0.width * 0.25)).toBeLessThan(3);
+    expect(Math.abs(f1.y - f0.y - f0.height * 0.25)).toBeLessThan(3);
+    const pinAfter = await pin.boundingBox();
+    expect(Math.abs(pinAfter.x - pinBefore.x)).toBeLessThan(1);
+    expect(Math.abs(pinAfter.y - pinBefore.y)).toBeLessThan(1);
+    await expect(said).toHaveText(
+      /The address stands in its upper left: \d+% across, \d+% down\.$/
+    );
+    const [across, down] = await spotSaid(page);
+    expect(Math.abs(across - 25)).toBeLessThanOrEqual(2);
+    expect(Math.abs(down - 25)).toBeLessThanOrEqual(2);
+    await saidSince(n).toMatch(/The address stands in its upper left: /);
+
+    // The arrows move the frame a tenth; Shift and an arrow move the map.
+    await page.locator('.map-review-picture').focus();
+    n = await saidCount();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => (await spotSaid(page))[0]).toBe(across + 10);
+    await saidSince(n).toMatch(/The address stands in its /);
+    const view = await viewOf(page);
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect
+      .poll(async () => (await viewOf(page)).x)
+      .toBeGreaterThan(view.x);
+    expect((await spotSaid(page))[0]).toBe(across + 10);
+
+    // Held where the address's cone would leave the map, 3 mm in.
+    n = await saidCount();
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowRight');
+    await saidSince(n).toContain(
+      'The frame goes no further this way: the address is at its edge.'
+    );
+    const [held] = await spotSaid(page);
+    expect(held).toBeGreaterThanOrEqual(1);
+    expect(held).toBeLessThanOrEqual(3);
+
+    // Center on the address puts it back in the middle.
+    n = await saidCount();
+    await center.click();
+    await expect(said).toHaveText(/The address stands in its middle\.$/);
+    await saidSince(n).toContain('The address stands in its middle.');
+    const f2 = await frame.boundingBox();
+    const p2 = await pin.boundingBox();
+    expect(Math.abs(f2.x + f2.width / 2 - (p2.x + p2.width / 2))).toBeLessThan(
+      2
+    );
+
+    // The tool pressed again goes back to Select, and the help with it.
+    await tool.click();
+    await expect(tool).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#mapReviewHelp')).toHaveText(
+      /^Arrow keys move between the dots/
+    );
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);
@@ -671,6 +811,43 @@ test.describe('the review map on a phone, 412 x 915', () => {
       /Destination: in Center on Human Development and Disability Clinic\.$/
     );
     await expect(place).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a finger moves the frame with Move frame, both of its buttons a finger wide', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'a touch through CDP, Chromium only');
+    test.setTimeout(120_000);
+    await placeMapFramed(page);
+    const tool = page.locator('[data-action="tool-frame"]');
+    const center = page.locator('[data-action="center-frame"]');
+    for (const button of [tool, center]) {
+      await button.scrollIntoViewIfNeeded();
+      const box = await button.boundingBox();
+      expect(box.width).toBeGreaterThanOrEqual(43.5);
+      expect(box.height).toBeGreaterThanOrEqual(43.5);
+    }
+    await tool.tap();
+    await expect(tool).toHaveAttribute('aria-pressed', 'true');
+    const frame = page.locator('.map-review-frame');
+    const picture = await page.locator('.map-review-picture').boundingBox();
+    const f0 = await frame.boundingBox();
+    await fingerDrag(
+      page,
+      { x: picture.x + picture.width / 2, y: picture.y + picture.height / 2 },
+      { x: -40, y: 30 }
+    );
+    await expect
+      .poll(async () => (await frame.boundingBox()).x)
+      .toBeLessThan(f0.x - 30);
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /The address stands in its [a-z ]+: \d+% across, \d+% down\.$/
+    );
+    await center.tap();
+    await expect(page.locator('#mapReviewSaid')).toHaveText(
+      /The address stands in its middle\.$/
+    );
   });
 
   test("a finger on a route's label chooses it, each label a finger's target", async ({

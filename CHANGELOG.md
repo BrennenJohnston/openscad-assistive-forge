@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A place map's frame can move apart from its address, to show more of one
+  side: Move frame on the map of the area, by a drag or the arrow keys, keeps
+  the address's cone on the map and says where the address stands in it, and
+  Center on the address puts it back in the middle.
 - **A wedge with no room on its place**, under Labels while braille wedges
   are chosen, can stand a number over the paths and edges on its place
   instead of in the margin at a lead line; each such wedge is in the
@@ -32,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plates looks for another spot on the building before it goes to the
   margin, so the destination's building keeps its number on a map of
   several plates.
+- On a touch screen the menus in the map maker and the braille tools, and
+  the braille tools' number boxes, are 44 px tall, a finger's target, as the
+  app's other controls are.
 
 ## [5.10.2] - 2026-12-01
 
