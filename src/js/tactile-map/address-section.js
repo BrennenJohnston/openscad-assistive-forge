@@ -275,28 +275,46 @@ export const ADDRESS_STRINGS = Object.freeze({
   tilesNoAnswer:
     'The height tiles did not answer. Steep sidewalks are not marked this time.',
   /**
-   * A11Y: Make the map when a code file of the app did not load. A page keeps
-   * that failure for its life, so the way back is a reload.
+   * A11Y: a code file of the app did not load, and what that stopped. A page
+   * keeps that failure for its life, so the way back is a reload.
    */
-  partNotLoaded:
-    'Part of the app did not load, so the map was not made. Check your connection, then reload the page.',
+  partNotLoaded: (stopped) =>
+    `Part of the app did not load, so ${stopped}. Check your connection, then reload the page.`,
+  /** A11Y: what a code file that did not load stopped, in partNotLoaded. */
+  notDone: Object.freeze({
+    map: 'the map was not made',
+    search: 'the search did not run',
+    file: (name) => `${name} was not read`,
+    area: 'the map of the area is not shown',
+    count: 'the features were not counted',
+    steep: 'steep sidewalks are not marked',
+    routes: 'the routes were not found',
+    size: "the map's size was not worked out",
+    drawing: 'the drawing editor did not open',
+    plates: 'the plates were not downloaded',
+  }),
 });
 
 /** A code file that did not load, in the words of Chromium, Firefox and Safari. */
 const MODULE_NOT_LOADED =
   /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
 
+/** Whether a fault is a code file of the app that did not load. */
+export function partDidNotLoad(error) {
+  return MODULE_NOT_LOADED.test(error?.message || String(error));
+}
+
 /**
- * What Make the map says when it fails: a code file that did not load in
- * plain words, without its address; any other fault as it is.
+ * A fault in the words a person reads: a code file that did not load says
+ * what it stopped, without its address; any other fault as it is.
  * @param {unknown} error
+ * @param {string} stopped - from ADDRESS_STRINGS.notDone
  * @returns {string}
  */
-export function makeFailedSentence(error) {
-  const message = error?.message || String(error);
-  return MODULE_NOT_LOADED.test(message)
-    ? ADDRESS_STRINGS.partNotLoaded
-    : message;
+export function failedSentence(error, stopped) {
+  return partDidNotLoad(error)
+    ? ADDRESS_STRINGS.partNotLoaded(stopped)
+    : error?.message || String(error);
 }
 
 export const GRADE = Object.freeze({ min: 3, max: 12, step: 0.5, value: 5 });
@@ -1126,8 +1144,9 @@ export function createAddressSection({
       }
     } catch (error) {
       clearList(which.list);
-      const failed =
-        error?.code === 'rate'
+      const failed = partDidNotLoad(error)
+        ? S.partNotLoaded(S.notDone.search)
+        : error?.code === 'rate'
           ? S.rate
           : error?.code === 'empty'
             ? S.empty
@@ -1492,7 +1511,14 @@ export function createAddressSection({
         answer = await pullArea({ ...where, onWait: sayWait });
       }
     } catch (error) {
-      say(error?.code === 'busy' ? S.busy : S.noData, true);
+      say(
+        partDidNotLoad(error)
+          ? S.partNotLoaded(S.notDone.map)
+          : error?.code === 'busy'
+            ? S.busy
+            : S.noData,
+        true
+      );
       return false;
     }
     const { elements, bytes, host } = answer;
@@ -1548,7 +1574,7 @@ export function createAddressSection({
     } catch (error) {
       // A fault of this code, said where the person looks, not hidden as a
       // failed download.
-      say(error?.message || String(error), true);
+      say(failedSentence(error, S.notDone.map), true);
     } finally {
       making = false;
       make.disabled = false;
@@ -1572,8 +1598,13 @@ export function createAddressSection({
         bytes: file.size,
       });
       say(at ? S.fileLoaded(name, elements.length) : S.fileNoPlace(name));
-    } catch {
-      say(S.notOsm(name), true);
+    } catch (error) {
+      say(
+        partDidNotLoad(error)
+          ? S.partNotLoaded(S.notDone.file(name))
+          : S.notOsm(name),
+        true
+      );
     } finally {
       fileInput.value = '';
     }
