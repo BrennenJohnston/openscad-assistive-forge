@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser never keeps, in place of the app's page, which it kept for a year:
   a page opened during an update gets the file once it arrives, in a private
   window too.
+- When part of the map maker did not load, each place says in plain words
+  what that stopped and that a reload brings it back, where the person is:
+  the search, a file, the routes, the size, the map of the area, the feature
+  count, steep sidewalks, the drawing editor and the plates. The route list
+  no longer stays on "Finding", and held sideways the header stays when the
+  map of the area did not load.
 - The drawing editor's Class menu lists Off first, then the classes from A to
   Z, and the buttons that turn a whole class on or off follow the same order.
 

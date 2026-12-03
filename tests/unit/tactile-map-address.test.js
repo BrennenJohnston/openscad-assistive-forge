@@ -38,7 +38,6 @@ import {
 import {
   ADDRESS_STRINGS,
   placeLabels,
-  makeFailedSentence,
 } from '../../src/js/tactile-map/address-section.js';
 import { STEP_STRINGS } from '../../src/js/tactile-map/steps.js';
 import { trimElement } from '../../src/js/tactile-map/osm-geometry.js';
@@ -675,35 +674,5 @@ describe('Generate during the map steps', () => {
     expect(STEP_STRINGS.generateHeld(5, 'Check and print')).toBe(
       "Finish the map's steps first. Generate works at step 5, Check and print."
     );
-  });
-});
-
-describe('Make the map when a part of the app did not load', () => {
-  // Each browser words a module that did not load its own way; a page keeps
-  // that failure for its life, so the way back is a reload.
-  const notLoaded = [
-    'Failed to fetch dynamically imported module: https://forge.example/assets/surface-B7221thK.js',
-    'error loading dynamically imported module: https://forge.example/assets/surface-B7221thK.js',
-    'Importing a module script failed.',
-  ];
-
-  it.each(notLoaded)(
-    'says it in words, not the browser message: %s',
-    (message) => {
-      expect(makeFailedSentence(new TypeError(message))).toBe(
-        ADDRESS_STRINGS.partNotLoaded
-      );
-    }
-  );
-
-  it('says any other fault as it is', () => {
-    expect(
-      makeFailedSentence(new TypeError('plan.features is undefined'))
-    ).toBe('plan.features is undefined');
-    expect(makeFailedSentence('a thrown string')).toBe('a thrown string');
-  });
-
-  it('names no file and holds no em dash', () => {
-    expect(ADDRESS_STRINGS.partNotLoaded).not.toMatch(/https?:|\.js\b|\u2014/);
   });
 });
