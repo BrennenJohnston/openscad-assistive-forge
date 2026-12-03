@@ -18,8 +18,6 @@ import {
 } from '../../src/js/tactile-map/keep-clear.js';
 import { pullTiles } from '../../src/js/tactile-map/osm-tiles.js';
 import { groundBox } from '../../src/js/tactile-map/scales.js';
-import { projectLatLon } from '../../src/js/tactile-map/osm-geometry.js';
-import { DESTINATION_CONE_MM } from '../../src/js/tactile-map/symbol-library.js';
 import { numberNamed } from '../../src/js/tactile-map/map-numbers.js';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -79,6 +77,7 @@ import {
 } from '../../src/js/tactile-map/map-types.js';
 import {
   BUILT_IN_SYMBOLS,
+  DESTINATION_CONE_MM,
   activeLibrary,
   activeSetKey,
   setActiveSet,
