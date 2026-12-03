@@ -130,6 +130,10 @@
   /* Use step-12 for WCAG AA on subtle (step-3) backgrounds */
   --color-warning-text: var(--amber-12);
   --color-warning-bg: var(--amber-3);
+  /* Warning-colored text on the page itself: amber-9 is a fill (1.5:1 on
+     slate-1), and amber-12 reads like the text around it. #8a4f00 keeps the
+     amber at 6.4:1 on slate-1. */
+  --color-warning-fg: #8a4f00;
 
   /* ========================================================================
      Border Colors
@@ -300,6 +304,7 @@
   --color-warning-hover: var(--amber-10);
   --color-warning-text: var(--amber-12);
   --color-warning-bg: var(--amber-3);
+  --color-warning-fg: var(--amber-9);
 
   /* Border Colors */
   --color-border: var(--slate-10);
@@ -390,6 +395,7 @@
     --color-warning-hover: var(--amber-10);
     --color-warning-text: var(--amber-12);
     --color-warning-bg: var(--amber-3);
+    --color-warning-fg: var(--amber-9);
 
     /* Border Colors */
     --color-border: var(--slate-10);
@@ -479,6 +485,7 @@
   --color-warning-hover: var(--amber-10);
   --color-warning-text: var(--amber-12);
   --color-warning-bg: var(--amber-3);
+  --color-warning-fg: #8a4f00;
 
   --color-border: var(--slate-10);
   --color-border-light: var(--slate-9);

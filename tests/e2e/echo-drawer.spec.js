@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 // Echo drawer fold correctness: class and aria never desync, manual
 // folds survive re-renders with unchanged problems, echo-only output does
 // not auto-expand. (Reopen-on-NEW-error is unit-covered logic — growing the
-// problem count mid-test would need editor access.)
+// problem count mid-test would need editor access.) And a warning line
+// reads against its ground in the dark and the light theme.
 
 const isCI = !!process.env.CI
 
@@ -131,4 +133,37 @@ test.describe('echo drawer fold state', () => {
     await expect(drawer).toHaveClass(/collapsed/)
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
+})
+
+test.describe('the message lines in each theme', () => {
+  for (const theme of ['dark', 'light']) {
+    test(`a warning line reads against its ground in the ${theme} theme`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000)
+      await page.addInitScript((t) => {
+        localStorage.setItem('openscad-forge-theme', t)
+      }, theme)
+
+      await loadFixture(page, WARNING_FIXTURE)
+
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await expect(page.locator('#echoDrawerToggle')).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      )
+      await expect(
+        page.locator('#echoMessages .echo-msg-line--warning').first()
+      ).toBeVisible()
+
+      const results = await new AxeBuilder({ page })
+        .include('#echoMessages')
+        .withRules(['color-contrast'])
+        .analyze()
+      const failures = results.violations.flatMap((v) =>
+        v.nodes.map((n) => `${n.target.join(' ')}: ${n.any[0]?.message}`)
+      )
+      expect(failures).toEqual([])
+    })
+  }
 })
