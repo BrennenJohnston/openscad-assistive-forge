@@ -415,7 +415,9 @@ describe('draftPlan', () => {
     expect(byId(shops, 'osm-node-32').on).toBe(true);
     // The toilets are a public place a traveler uses; the shops are not.
     expect(
-      ['31', '32', '33'].map((id) => Boolean(byId(shops, `osm-node-${id}`).public))
+      ['31', '32', '33'].map((id) =>
+        Boolean(byId(shops, `osm-node-${id}`).public)
+      )
     ).toEqual([false, false, true]);
   });
 
@@ -508,7 +510,11 @@ describe('draftPlan', () => {
       ),
       node(
         65,
-        { highway: 'bus_stop', public_transport: 'platform', name: 'Pine & 4th' },
+        {
+          highway: 'bus_stop',
+          public_transport: 'platform',
+          name: 'Pine & 4th',
+        },
         [2, -42]
       ),
       node(
@@ -666,6 +672,40 @@ describe('draftPlan', () => {
     const base = draft(null);
     expect(state(base, 'osm-way-71')).toEqual([false, false]);
     expect(byId(base, 'osm-node-73').address).toBeFalsy();
+  });
+
+  it('stands the address at its own point when the frame is moved apart from it, and starts on what is near the address, not the middle', () => {
+    // The frame's middle 60 m east and 40 m north of the address.
+    const middle = {
+      lat: CENTER.lat + 40 / M_PER_DEG_LAT,
+      lon: CENTER.lon + 60 / M_PER_DEG_LON,
+    };
+    const centered = DRAFT().plan;
+    const { plan } = draftPlan({
+      elements: ELEMENTS,
+      center: middle,
+      radiusM: 250,
+      landmarks: ['entrance', 'transit-stop'],
+      size: { w: 480, h: 360 },
+      place: { name: 'Pine Street Station, Seattle, Washington', ...CENTER },
+    });
+    const at = (id) => byId(plan, id).at;
+    close(at('destination')[0], 240 - 60 * K);
+    close(at('destination')[1], 180 + 40 * K);
+    expect(at('you-are-here')).toEqual(at('destination'));
+    expect(plan.meta.geo.center).toEqual(middle);
+    expect([plan.meta.address.lat, plan.meta.address.lon]).toEqual([
+      CENTER.lat,
+      CENTER.lon,
+    ]);
+    // What starts on is chosen by its distance from the address: the same
+    // things as in the frame centered on it.
+    const onIds = (p) =>
+      p.features
+        .filter((f) => f.on)
+        .map((f) => f.id)
+        .sort();
+    expect(onIds(plan)).toEqual(onIds(centered));
   });
 
   it('makes the tram a track and the foot path a walkway, both off', () => {

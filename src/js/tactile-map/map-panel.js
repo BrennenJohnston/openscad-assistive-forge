@@ -146,12 +146,14 @@ import {
 } from './sheet.js';
 import {
   BUILT_IN_SETS,
+  DESTINATION_CONE_MM,
   activeSet,
   activeSetKey,
   loadSymbolLibraryFile,
   setActiveSet,
   setLibrary,
 } from './symbol-library.js';
+import { centerWith, projectLatLon } from './osm-geometry.js';
 import {
   ADDRESS_STRINGS,
   BIG_BYTES,
@@ -250,6 +252,11 @@ export const PAPER_FAILED = (why) => `The map paper could not be drawn: ${why}`;
  * surfaces half a millimeter apart on a 480 mm plate (MEASURED).
  */
 const PAPER_GAP_MM = 2;
+
+/** The destination cone stands wholly on the map, this far in from its edge. */
+const CONE_EDGE_CLEAR_MM = 3;
+/** The place in the middle of the frame, as a new place starts. */
+const FRAME_MIDDLE = Object.freeze({ fx: 0.5, fy: 0.5 });
 
 let panel = null;
 
@@ -532,6 +539,9 @@ class MapPanel {
     this.fetchTiles = options.fetchTiles || null;
     this.elevationAt = options.elevationAt || null;
     this.place = null;
+    // Where the place stands in the frame, as shares of the face from its
+    // west and north edges: kept across size and scale changes.
+    this.frameSpot = { ...FRAME_MIDDLE };
     // The map data last pulled or loaded, for the draft: { elements, center,
     // radiusM, source, place, landmarks, bytes }.
     this.osm = null;
@@ -593,6 +603,13 @@ class MapPanel {
       say: (text, failed, options) => this.sayAddress(text, failed, options),
       unsay: () => withdrawAnnouncement(SOURCE),
       onPlace: (place) => {
+        // A dot dragged on the map keeps the frame where it stands, the
+        // address at its new spot in it; a place picked from the search
+        // stands in the frame's middle again.
+        const middle = place?.fromMap ? this.frameMiddle(this.place) : null;
+        this.frameSpot = middle
+          ? this.spotIn(middle, place)
+          : { ...FRAME_MIDDLE };
         this.place = place;
         // The empty plate is behind the review map, out of sight: a pick
         // says so only when the plate is what shows.
@@ -622,6 +639,7 @@ class MapPanel {
         this.steps?.refresh();
       },
       plateSize: () => this.draftSize(),
+      frameMiddle: () => this.frameMiddle(),
       planJourneys: (ask) => this.journeys(ask),
       walkJoins: (args) => this.walkJoins(args),
       findOnMap: (query) =>
@@ -1108,6 +1126,7 @@ class MapPanel {
     const face = sheet.face;
     let center = null;
     let k = 0;
+    let spot = null;
     if (this.mapType === 'route') {
       if (!this.fitWalk) return null;
       const { walk, elements, fitRoute } = this.fitWalk;
@@ -1116,8 +1135,10 @@ class MapPanel {
       const place = this.address?.getPlace?.();
       const ratio = this.address?.getScale?.()?.ratio;
       if (!place || !ratio) return null;
-      center = { lat: place.lat, lon: place.lon };
       k = 1000 / ratio;
+      center = this.frameMiddle(place);
+      const { fx, fy } = this.heldSpot(face);
+      spot = { fx, fy };
     }
     if (!(k > 0)) return null;
     const seams = this.seamsOf(sheet);
@@ -1137,7 +1158,83 @@ class MapPanel {
         y: inside(seams.y, face.h).map((v) => v / k),
       },
       plates: plates.length,
+      spot,
     };
+  }
+
+  /**
+   * The place's spot in the frame, held so the destination cone stands
+   * wholly on the map's face, CONE_EDGE_CLEAR_MM in from each edge.
+   *
+   * @param {{w: number, h: number}} face - millimeters
+   * @param {{fx: number, fy: number}} [spot]
+   * @returns {{fx: number, fy: number, held: boolean}}
+   */
+  heldSpot(face, spot = this.frameSpot) {
+    const inMm = DESTINATION_CONE_MM / 2 + CONE_EDGE_CLEAR_MM;
+    const hold = (v, sizeMm) => {
+      const lo = Math.min(0.5, inMm / sizeMm);
+      return Math.min(1 - lo, Math.max(lo, v));
+    };
+    const fx = hold(spot.fx, face.w);
+    const fy = hold(spot.fy, face.h);
+    return { fx, fy, held: fx !== spot.fx || fy !== spot.fy };
+  }
+
+  /**
+   * The middle of a place map's frame: the place at its spot in the frame,
+   * held to the face's limit. Null without a place or a scale, and for a
+   * route map, whose frame is fitted to its walk.
+   *
+   * @param {{lat: number, lon: number}|null} [place]
+   * @returns {{lat: number, lon: number}|null}
+   */
+  frameMiddle(place = this.address?.getPlace?.()) {
+    const ratio = this.address?.getScale?.()?.ratio;
+    if (this.mapType !== 'place' || !place || !ratio) return null;
+    const face = this.draftSize();
+    const k = 1000 / ratio;
+    const { fx, fy } = this.heldSpot(face);
+    return centerWith(
+      place,
+      ((fx - 0.5) * face.w) / k,
+      ((0.5 - fy) * face.h) / k
+    );
+  }
+
+  /**
+   * Where a place stands in a frame around this middle, held to the face's
+   * limit, as shares of the face from its west and north edges.
+   */
+  spotIn(middle, place) {
+    const face = this.draftSize();
+    const k = 1000 / this.address.getScale().ratio;
+    const [east, north] = projectLatLon(place.lat, place.lon, middle);
+    const { fx, fy } = this.heldSpot(face, {
+      fx: 0.5 + (east * k) / face.w,
+      fy: 0.5 - (north * k) / face.h,
+    });
+    return { fx, fy };
+  }
+
+  /**
+   * Moves the frame so the place stands at this spot in it (shares of the
+   * face from its west and north edges), held to the face's limit.
+   *
+   * @param {{fx: number, fy: number}} spot
+   * @returns {{held: boolean}} held: the frame went only as far as the limit
+   */
+  moveFrame(spot) {
+    const { fx, fy, held } = this.heldSpot(this.draftSize(), spot);
+    this.frameSpot = { fx, fy };
+    this.syncCover();
+    // The data kept is of the ground the frame stood on: its count goes
+    // until Make the map pulls the new ground.
+    if (this.address?.dataFits?.() === false) {
+      this.address.setDetailCount?.('');
+    }
+    this.steps?.refresh();
+    return { held };
   }
 
   /** The review map's frame: from the size step on, while the map shows. */
@@ -2962,6 +3059,7 @@ class MapPanel {
           dots: this.reviewDots(),
           onDot: (which, place) => this.address?.placeFromMap(which, place),
           onRoute: (i) => this.chooseRoute(i, 'map'),
+          onFrame: (spot) => this.moveFrame(spot),
           say: (text, failed) =>
             (failed ? announceError : announce)(text, { source: SOURCE }),
         });
@@ -3053,7 +3151,12 @@ class MapPanel {
     const { plan, counts } = draftPlan({
       symbolSizeMm: this.levelSettings().symbolSizeMm,
       elements: osm.elements,
-      center: osm.center,
+      // Pulled data was pulled around the frame's middle; a file is its own
+      // ground, drawn around the frame as it stands now.
+      center:
+        osm.source === 'file' && osm.place
+          ? this.frameMiddle(osm.place) || osm.center
+          : osm.center,
       radiusM: osm.radiusM,
       scale: osm.scale,
       landmarks: osm.landmarks,

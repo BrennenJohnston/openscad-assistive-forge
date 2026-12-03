@@ -328,12 +328,14 @@ export function placeTitle(name) {
  *
  * @param {object} args
  * @param {object[]} args.elements - trimmed elements (osm-geometry.js)
- * @param {{lat: number, lon: number}} args.center - the address
- * @param {number} args.radiusM - the map's reach from the address
+ * @param {{lat: number, lon: number}} args.center - the map's middle: the
+ *   address, or the middle of a frame moved apart from it
+ * @param {number} args.radiusM - the map's reach from its middle
  * @param {string[]} [args.landmarks] - class keys ticked: entrance,
  *   transit-stop, crossing, stairs, shop, bench
  * @param {{w: number, h: number}} [args.size] - the map in mm
- * @param {{name?: string}|null} [args.place] - the place picked, for the title
+ * @param {{name?: string, lat?: number, lon?: number}|null} [args.place] -
+ *   the place picked, for the title; its point is the address's spot
  * @param {number} [args.symbolSizeMm] - the symbol set's size, for the spacing
  * @returns {{ plan: object, counts: {walkways: number, crossings: number, buildings: number, landmarks: number, total: number, on: number} }}
  */
@@ -377,7 +379,12 @@ export function draftPlan({
   // address inside a building is that building to a reader, so the reach
   // runs from its outline, as a route's end does (walk-graph.js), and a
   // large building drafts as a small one does.
-  const middle = [w / 2, h / 2];
+  // The address's spot on the map, where the frame put it; the map's middle
+  // without a place's point.
+  const middle =
+    Number.isFinite(place?.lat) && Number.isFinite(place?.lon)
+      ? mm(place)
+      : [w / 2, h / 2];
   const asXY = (ring) => ring.map(([x, y]) => ({ x, y }));
   const inRing = (p, xy) => pointInPolygon({ x: p[0], y: p[1] }, xy);
   const home = place
@@ -858,9 +865,9 @@ export function draftPlan({
   }
 
   // The typed address is the destination, marked by the cone at the
-  // geocoder's point (the map's center on the first draft) and named by what
-  // was typed. You are here is the reader's own place: the draft carries it
-  // off, at the center, for the person to put where they stand in the
+  // geocoder's point (its spot in the frame on the first draft) and named by
+  // what was typed. You are here is the reader's own place: the draft carries
+  // it off, at the address, for the person to put where they stand in the
   // editor (Place You are here, or a drag); nothing prints until they do.
   // A place without the number typed is the street alone, so the cone waits
   // off the same way until the person drags it onto the right building.
@@ -871,7 +878,7 @@ export function draftPlan({
       kind: 'point',
       name: addressName(place),
       size: DESTINATION_CONE_MM,
-      at: [w / 2, h / 2],
+      at: [...middle],
       on: !place?.missingNumber,
     },
     {
@@ -879,15 +886,15 @@ export function draftPlan({
       class: 'you-are-here',
       kind: 'point',
       name: 'You are here',
-      at: [w / 2, h / 2],
+      at: [...middle],
       on: false,
     }
   );
   plan.meta.address = {
     name: place?.name || '',
     typed: place?.query || '',
-    lat: center.lat,
-    lon: center.lon,
+    lat: Number.isFinite(place?.lat) ? place.lat : center.lat,
+    lon: Number.isFinite(place?.lon) ? place.lon : center.lon,
   };
 
   for (const f of features) {
