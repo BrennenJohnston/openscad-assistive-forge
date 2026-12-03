@@ -1163,6 +1163,21 @@ export function createReviewMap({
   const frameMargin = (side, pin) =>
     Math.max(pin, Math.min(ROUTE_MARGIN_PX, side * FRAME_MARGIN_SHARE));
 
+  /** Whether the frame stands on the picture with its pin's room round it. */
+  function frameStandsWhole() {
+    if (!(cover && view)) return true;
+    const b = box();
+    const s = b.width / view.w;
+    const { x, y, w, h } = coverBox();
+    const room = [
+      [(y - view.y) * s, PIN_ABOVE_PX],
+      [b.height - (y + h - view.y) * s, PIN_ABOVE_PX],
+      [(x - view.x) * s, PIN_AROUND_PX],
+      [b.width - (x + w - view.x) * s, PIN_AROUND_PX],
+    ];
+    return room.every(([has, needs]) => has >= needs - 0.5);
+  }
+
   /** The view around the frame, fitRoutes' margin round it, less if short. */
   function fitCover() {
     if (!cover) return;
@@ -1502,6 +1517,10 @@ export function createReviewMap({
             });
             if (drag?.start) drag.start = tall(drag.start);
             setView(tall(view));
+            // On a short map the band arriving after the fit can leave the
+            // frame's foot under the credit: a frame nobody has moved is
+            // then fitted again, once.
+            if (coverFitted && !drag && !frameStandsWhole()) fitCover();
           } else {
             refitOrKeep();
           }

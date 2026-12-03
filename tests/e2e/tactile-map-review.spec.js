@@ -1284,6 +1284,34 @@ test.describe('the review map held sideways, 667 x 375', () => {
     // Beside the open Customizer the map is about 110 px tall: the frame
     // takes about half of it, where a fixed margin left it a fifth.
     await expect.poll(async () => (await read()).share).toBeGreaterThan(0.4);
+    // The messages bar arrives after the fit and shortens the map; the
+    // frame is fitted again, whole above the credit line.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            getComputedStyle(document.querySelector('.map-review'))
+              .getPropertyValue('--drawing-editor-foot')
+              .trim()
+          ),
+        { timeout: 60000 }
+      )
+      .not.toBe('0px');
+    const whole = () =>
+      page.evaluate(() => {
+        const p = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const f = document
+          .querySelector('.map-review-frame')
+          .getBoundingClientRect();
+        const credit = document
+          .querySelector('.map-review-credit')
+          .getBoundingClientRect();
+        return f.top >= p.top - 0.5 && f.bottom <= credit.top + 0.5;
+      });
+    await expect.poll(whole).toBe(true);
+    expect((await read()).share).toBeGreaterThan(0.4);
     // The address held at the frame's top edge, then Fit: its pin's head
     // stays on the map.
     await page.locator('[data-action="tool-frame"]').click();
