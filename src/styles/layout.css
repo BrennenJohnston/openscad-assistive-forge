@@ -2262,6 +2262,13 @@ body[data-app-surface='welcome'] #uiModeToggle {
   color: var(--color-warning, #d69e2e);
 }
 
+/* High contrast and Classic keep their own warning color. */
+:root:not([data-high-contrast='true'])
+  body:not([data-ui-mode='classic'])
+  .echo-msg-line--warning {
+  color: var(--color-warning-fg);
+}
+
 .echo-msg-line--error {
   color: var(--color-error, #e53e3e);
   font-weight: 600;
