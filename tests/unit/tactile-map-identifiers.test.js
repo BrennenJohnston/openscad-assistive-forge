@@ -25,6 +25,7 @@ import {
   KEY_ONLY_SENTENCE,
   LABEL_STYLES,
   DEFAULT_LABEL_STYLE,
+  WEDGE_PLACES,
   LEAD,
   leadRows,
   leadWidths,
@@ -37,6 +38,7 @@ import {
 } from '../../src/js/tactile-map/identifiers.js';
 import {
   labelPlan,
+  OVER_LINE_SENTENCE,
   segmentsCross,
 } from '../../src/js/tactile-map/map-labels.js';
 import { pointRings } from '../../src/js/tactile-map/levels-svg.js';
@@ -246,6 +248,143 @@ describe('on the thing', () => {
     });
     expect(marks).toEqual([]);
     expect(pending.map((p) => p.f.id)).toEqual(['hall']);
+  });
+
+  describe('with wedges over lines and edges', () => {
+    const walk = (id, points) => ({
+      id,
+      class: 'walkway',
+      kind: 'line',
+      points,
+      on: true,
+    });
+    /** A kiosk 20 x 15 mm: a one-digit wedge, 15.5 x 13.3, fits only over its edges. */
+    const kiosk = () => {
+      const plan = emptyPlan(200, 150);
+      plan.features.push(area('kiosk', 90, 60, 110, 75, 'Kiosk'));
+      return plan;
+    };
+    /** A stop in a box of walkways: every spot beside it is over one. */
+    const ringedStop = () => {
+      const plan = emptyPlan(200, 150);
+      plan.features.push(
+        walk('w1', [
+          [80, 60],
+          [120, 60],
+        ]),
+        walk('w2', [
+          [80, 90],
+          [120, 90],
+        ]),
+        walk('w3', [
+          [80, 60],
+          [80, 90],
+        ]),
+        walk('w4', [
+          [120, 60],
+          [120, 90],
+        ]),
+        { ...pt('stop', [100, 75], 'Stop'), class: 'transit-stop' }
+      );
+      return plan;
+    };
+
+    it('offers the margin to start and the lines and edges as the other choice', () => {
+      expect(WEDGE_PLACES.map((w) => w.key)).toEqual(['margin', 'over-lines']);
+      expect(WEDGE_PLACES.map((w) => w.name)).toEqual([
+        'Goes to the margin',
+        'Stands over paths and edges',
+      ]);
+    });
+
+    it("stands a building's wedge over its edge, its middle on the building, when the building cannot hold it", () => {
+      expect(labelPlan(kiosk(), { labels: 'wedge' }).pending).toHaveLength(1);
+      const { marks, pending, warnings } = labelPlan(kiosk(), {
+        labels: 'wedge',
+        wedgesOverLines: true,
+      });
+      expect(pending).toEqual([]);
+      expect(marks[0].where).toBe('thing');
+      const midX = (marks[0].box.x0 + marks[0].box.x1) / 2;
+      const midY = (marks[0].box.y0 + marks[0].box.y1) / 2;
+      expect(midX).toBeGreaterThan(90);
+      expect(midX).toBeLessThan(110);
+      expect(midY).toBeGreaterThan(60);
+      expect(midY).toBeLessThan(75);
+      expect(warnings).toEqual([]);
+    });
+
+    it("stands a point's wedge beside its symbol over a walkway, and warns that the walkway is under it", () => {
+      expect(labelPlan(ringedStop(), { labels: 'wedge' }).pending).toHaveLength(
+        1
+      );
+      const { marks, pending, warnings } = labelPlan(ringedStop(), {
+        labels: 'wedge',
+        wedgesOverLines: true,
+      });
+      expect(pending).toEqual([]);
+      expect(marks[0].where).toBe('thing');
+      expect(warnings).toEqual([
+        {
+          code: 'number-over-line',
+          featureId: 'stop',
+          text: OVER_LINE_SENTENCE('Cafe: Stop', 1, ['Walkway']),
+        },
+      ]);
+    });
+
+    it('names the place, its number and every kind of line under the wedge', () => {
+      expect(OVER_LINE_SENTENCE('Stop', 3, ['Walkway'])).toBe(
+        'Stop, number 3, stands over a walkway. A finger following it meets the wedge there.'
+      );
+      expect(
+        OVER_LINE_SENTENCE('Stop', 3, ['Walkway', 'Crossing', 'Walkway'])
+      ).toBe(
+        'Stop, number 3, stands over a walkway and a crossing. A finger following either meets the wedge there.'
+      );
+      expect(
+        OVER_LINE_SENTENCE('Stop', 3, ['Walkway', 'Crossing', 'Curb or edge'])
+      ).toBe(
+        'Stop, number 3, stands over a walkway, a crossing and a curb or edge. A finger following any of them meets the wedge there.'
+      );
+      expect(OVER_LINE_SENTENCE('Stop', 3, ['Edge'])).toBe(
+        'Stop, number 3, stands over an edge. A finger following it meets the wedge there.'
+      );
+    });
+
+    it('still keeps 3 mm from a symbol: a kiosk with an entrance in its middle sends its number to the margin', () => {
+      const plan = kiosk();
+      plan.features.push({ ...pt('door', [100, 67.5]), class: 'entrance' });
+      const { marks, pending } = labelPlan(plan, {
+        labels: 'wedge',
+        wedgesOverLines: true,
+      });
+      expect(marks.filter((m) => m.featureId === 'kiosk')).toEqual([]);
+      expect(pending.map((p) => p.f.id)).toContain('kiosk');
+    });
+
+    it('never crosses a cut between plates', () => {
+      const seams = { x: [100], y: [] };
+      const { marks, pending } = labelPlan(kiosk(), {
+        labels: 'wedge',
+        wedgesOverLines: true,
+        seams,
+      });
+      for (const m of marks) expect(crossesSeam(m.box, seams)).toBe(false);
+      expect(marks.length + pending.length).toBe(1);
+    });
+
+    it('leaves label tape and raised numbers to the usual rules', () => {
+      for (const labels of ['tape', 'raised']) {
+        const usual = labelPlan(ringedStop(), { labels });
+        const asked = labelPlan(ringedStop(), {
+          labels,
+          wedgesOverLines: true,
+        });
+        expect(asked.marks).toEqual(usual.marks);
+        expect(asked.warnings).toEqual([]);
+      }
+    });
   });
 
   it('gives a place on tape a channel for its braille number, #1, and never its name, which is in the key', () => {

@@ -14,7 +14,9 @@
  * number: a braille wedge, a channel for its braille number on tape, or a
  * raised numeral, and its name is in the key. Given where the plates are
  * cut, no piece stands across a cut. A number with no room on its thing is
- * handed on for the margin band.
+ * handed on for the margin band; with wedges over lines allowed, a wedge
+ * first tries its thing once more, over lines and edges, still 3 mm from
+ * every symbol, number and channel, and each line it stands over is warned.
  *
  * No DOM here: a worker may import this file.
  *
@@ -22,6 +24,7 @@
  */
 import { centroid } from '../ring-geometry.js';
 import { keyFor, labelCells, LABEL_CELLS } from './map-key.js';
+import { mapClass } from './map-classes.js';
 import { numberedName, numberedThings, numberNamed } from './map-numbers.js';
 import {
   buildLevelRings,
@@ -47,6 +50,22 @@ export { LABEL_CELL_MM, LABEL_END_MM, channelLengthMm };
 const EDGE_MM = 2;
 /** A channel covers at most this share of the area it stands in. */
 export const LABEL_MAX_SHARE = 0.5;
+/**
+ * The warning for a wedge standing over lines (A11Y): the place, its
+ * number, and what a finger following those lines meets.
+ */
+export const OVER_LINE_SENTENCE = (name, n, classes) => {
+  const kinds = [...new Set(classes.map((c) => c.toLowerCase()))].map(
+    (k) => `${/^[aeiou]/.test(k) ? 'an' : 'a'} ${k}`
+  );
+  const listed =
+    kinds.length > 1
+      ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}`
+      : kinds[0];
+  const them = ['it', 'either'][kinds.length - 1] || 'any of them';
+  return `${name}, number ${n}, stands over ${listed}. A finger following ${them} meets the wedge there.`;
+};
+
 /** The steps of the search for a place inside an area (mm). */
 const GRID_MM = 2;
 
@@ -143,7 +162,7 @@ function obstaclesOf(plan, s, textBoxes) {
     } else if (f.kind === 'line' && Array.isArray(f.points)) {
       const half = (f.width ?? cls.width ?? 1.5) / 2;
       for (let i = 1; i < f.points.length; i += 1) {
-        out.push({ seg: [f.points[i - 1], f.points[i]], half });
+        out.push({ seg: [f.points[i - 1], f.points[i]], half, line: f });
       }
     } else if (f.kind === 'area' && Array.isArray(f.ring)) {
       const level =
@@ -265,6 +284,8 @@ function candidates([x, y], half, length, across, gap) {
  * @param {{ footMm?: number, angleDeg?: number }} [settings.wedge] - the wedge's dials
  * @param {{ x?: number[], y?: number[] }} [settings.seams] - where the plates
  *   are cut, in the plan's millimeters; without them a piece may stand anywhere
+ * @param {boolean} [settings.wedgesOverLines] - with wedges, a number with no
+ *   room on its thing may stand on it over lines and edges (warned)
  * @returns {{ plan: object, labels: Array<{featureId: string, number: number, text: string, cells: number, braille: string, measured: boolean, grade: string|null, name: string, inside: boolean}>, key: object, warnings: Array<{code: string, featureId: string, text: string}>, marks: object[], pending: Array<{f: object, number: number, name: string}> }}
  */
 export function labelPlan(plan, settings = {}) {
@@ -319,6 +340,58 @@ export function labelPlan(plan, settings = {}) {
       if (clearance(r, others) < keep) continue;
       obstacles.push({ rect: r });
       return { at: [round(cx), round(cy)], standsOn };
+    }
+    return null;
+  };
+
+  // A wedge on its thing, over the lines and edges there: its middle on the
+  // area, or beside the point's symbol; clear of every symbol, number,
+  // channel and title, and of every other area but those that hold it.
+  const placeOver = (f, bw, bh) => {
+    const own = (o) =>
+      o.ring &&
+      (o.featureId === f.id || f.ring?.every((p) => insideRing(p, o.ring)));
+    const hard = obstacles.filter((o) => o.rect);
+    const others = obstacles.filter((o) => o.ring && !own(o));
+    let spots;
+    if (f.kind === 'area') {
+      const xs = f.ring.map((p) => p[0]);
+      const ys = f.ring.map((p) => p[1]);
+      const c = centroid(f.ring.map(([x, y]) => ({ x, y })));
+      spots = [];
+      for (let x = Math.min(...xs); x <= Math.max(...xs) + 1e-9; x += GRID_MM) {
+        for (
+          let y = Math.min(...ys);
+          y <= Math.max(...ys) + 1e-9;
+          y += GRID_MM
+        ) {
+          if (insideRing([x, y], f.ring)) spots.push([x, y]);
+        }
+      }
+      const away = ([x, y]) => Math.hypot(x - c.x, y - c.y);
+      spots.sort((a, b) => away(a) - away(b));
+      spots.unshift([c.x, c.y]);
+    } else {
+      spots = candidates(f.at, pointSizeMm(f, s) / 2, bw, bh, keep + 0.2);
+    }
+    for (const [cx, cy] of spots) {
+      const r = rect(cx, cy, bw / 2, bh / 2);
+      if (!inBounds(r)) continue;
+      if (f.kind === 'area' && !insideRing([cx, cy], f.ring)) continue;
+      if (clearance(r, hard) < keep) continue;
+      if (clearance(r, others) <= 0) continue;
+      const under = new Map();
+      for (const o of obstacles) {
+        if (o.seg && segmentRect(o.seg[0], o.seg[1], r) - o.half <= 0) {
+          under.set(o.line.id, o.line);
+        }
+      }
+      obstacles.push({ rect: r });
+      return {
+        at: [round(cx), round(cy)],
+        standsOn: 0,
+        over: [...under.values()],
+      };
     }
     return null;
   };
@@ -380,6 +453,10 @@ export function labelPlan(plan, settings = {}) {
         break;
       }
     }
+    if (!spot && style === 'wedge' && s.wedgesOverLines && idBox) {
+      spot = placeOver(f, idBox.w, idBox.h);
+      if (spot) piece = pieceOf(idBox, 0);
+    }
     if (spot) placed.push({ f, spot, cells, piece, row });
     if (style && !piece?.idBox) {
       pending.push({ f, number: row.number, name: row.name });
@@ -389,7 +466,19 @@ export function labelPlan(plan, settings = {}) {
   const labels = [];
   const channels = [];
   const marks = [];
+  const warnings = [];
   for (const { f, spot, cells, piece, row } of placed) {
+    if (spot.over?.length) {
+      warnings.push({
+        code: 'number-over-line',
+        featureId: f.id,
+        text: OVER_LINE_SENTENCE(
+          row.name,
+          row.number,
+          spot.over.map((line) => mapClass(line.class)?.name || line.class)
+        ),
+      });
+    }
     const top = spot.at[1] - piece.h / 2;
     if (piece.idBox) {
       const mark = markAt({
@@ -437,7 +526,7 @@ export function labelPlan(plan, settings = {}) {
     plan: { ...numbered, features: [...numbered.features, ...channels] },
     labels,
     key: { ...key, labels },
-    warnings: [],
+    warnings,
     marks,
     pending,
   };
