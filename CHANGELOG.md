@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A place map's frame can move apart from its address, to show more of one
+  side: Move frame on the map of the area, by a drag or the arrow keys, keeps
+  the address's cone on the map and says where the address stands in it, and
+  Center on the address puts it back in the middle.
+
 ### Fixed
 
 - A code file the site does not have now answers "not found", which a
