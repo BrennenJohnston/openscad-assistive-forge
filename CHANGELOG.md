@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The map of the area and the drawing editor hold still when the OpenSCAD
   Messages bar comes or goes under them, where everything on them moved
   about 13 px, during a drag too.
+- On a phone held sideways, open OpenSCAD Messages are no longer covered by
+  the preview's status line or cut it in half: the line and the ready badge
+  fade while the messages fill the preview, and come back when they shut.
 
 ## [5.10.2] - 2026-12-01
 
