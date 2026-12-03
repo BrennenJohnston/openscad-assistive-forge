@@ -43,3 +43,27 @@ export function createFootWatch(root) {
   }
   return { sync, watch, unwatch };
 }
+
+/**
+ * Whether a picture's box changed only at its foot: the same top, left and
+ * width, another height. The band above the messages bar coming or going does
+ * that, and a picture then keeps its top and its zoom, so nothing on it moves
+ * under the person; a new size of any other kind keeps the picture's middle.
+ *
+ * @param {{top: number, left: number, width: number, height: number}|null} before
+ * @param {{top: number, left: number, width: number, height: number}|null} after
+ * @returns {boolean}
+ */
+export function onlyFootMoved(before, after) {
+  if (!before || !after) return false;
+  if (!(before.width > 0) || !(before.height > 0) || !(after.height > 0)) {
+    return false;
+  }
+  const same = (a, b) => Math.abs(a - b) < 0.5;
+  return (
+    same(before.top, after.top) &&
+    same(before.left, after.left) &&
+    same(before.width, after.width) &&
+    !same(before.height, after.height)
+  );
+}

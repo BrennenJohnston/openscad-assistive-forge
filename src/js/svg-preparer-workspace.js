@@ -23,8 +23,10 @@ import {
   nearestInDirection,
   pannedView,
   viewAfterDrag,
+  viewKeptAtTop,
   zoomedView,
 } from './drawing-editor/navigation.js';
+import { onlyFootMoved } from './drawing-editor/messages-bar-foot.js';
 import { createDocumentFocusTrap, disableKeepingFocus } from './focus-trap.js';
 import { announce } from './announcer.js';
 import {
@@ -2545,6 +2547,30 @@ export function createSvgPrepWorkspace(containerEl) {
     pane.addEventListener('pointercancel', onPointerUp);
     pane.addEventListener('pointerleave', (e) => pinch.up(e));
 
+    // In the drawing editor the band above the messages bar arrives with the
+    // first render, often while the picture is in use: when only the foot
+    // moves, this pane's own picture keeps its top and its zoom (a pan under
+    // way too), so nothing moves under the person.
+    let laidOut = null;
+    const resize =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            const svg = getSvg();
+            const now = svg ? svg.getBoundingClientRect() : null;
+            if (svg && onlyFootMoved(laidOut, now)) {
+              if (paneDrag) {
+                paneDrag.view = viewKeptAtTop(paneDrag.view, laidOut, now);
+              }
+              svg.setAttribute(
+                'viewBox',
+                viewBoxString(viewKeptAtTop(currentVB(), laidOut, now))
+              );
+            }
+            laidOut = now;
+          })
+        : null;
+    resize?.observe(pane);
+
     return () => {
       fitBtn.removeEventListener('click', handleFit);
       zoomInBtn.removeEventListener('click', handleZoomIn);
@@ -2559,6 +2585,7 @@ export function createSvgPrepWorkspace(containerEl) {
       pane.removeEventListener('pointerup', onPointerUp);
       pane.removeEventListener('pointercancel', onPointerUp);
       pane.removeEventListener('wheel', onWheel);
+      resize?.disconnect();
       pinch.clear();
       endDrag();
       paneViews.delete(pane);

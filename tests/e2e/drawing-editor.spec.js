@@ -3207,3 +3207,108 @@ test.describe('the shapes list ends above the messages bar', () => {
     expect(m.lastBottom, JSON.stringify(m)).toBeLessThanOrEqual(m.barTop);
   });
 });
+
+// ── The picture holds still when the messages bar comes and goes ─────────
+//
+// The bar arrives with the first render, often while the picture is in use,
+// and the band above it changes only the picture's foot: the picture keeps
+// its top and its zoom, so a shape stays where the person sees it.
+test.describe('the picture holds still when the messages bar comes and goes', () => {
+  test('at 1280 x 720 a shape in the charm picture keeps its place and its size', async ({
+    page,
+  }) => {
+    test.setTimeout(480000);
+    await openCharmHost(page);
+    await page.setInputFiles('#param-design_file', LOGO_TRACE);
+    const editor = surface(page);
+    await expect(editor).toBeVisible({ timeout: 60000 });
+    await expect
+      .poll(() => page.locator('.svg-prep-object').count(), { timeout: 60000 })
+      .toBeGreaterThan(10);
+    await expect(
+      page.locator('#echoDrawer.visible #echoDrawerToggle')
+    ).toBeVisible({ timeout: 60000 });
+    // When the first combine lands the sentence above the picture shortens,
+    // which moves the picture's top: a new size of another kind.
+    await expect(
+      editor.locator('.svg-prep-footer [data-action="apply"]')
+    ).toBeEnabled({ timeout: 180000 });
+    const read = () =>
+      page.evaluate(() => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height].map(
+            (v) => Math.round(v * 10) / 10
+          );
+        };
+        const root = document.querySelector(
+          '#drawingEditorSurface .drawing-editor'
+        );
+        return {
+          foot: getComputedStyle(root)
+            .getPropertyValue('--drawing-editor-foot')
+            .trim(),
+          shape: box(
+            [
+              ...document.querySelectorAll(
+                '#drawingEditorSurface .svg-prep-result-pane svg path'
+              ),
+            ].find((p) => p.getBoundingClientRect().width > 0)
+          ),
+          picture: box(
+            document.querySelector(
+              '#drawingEditorSurface .svg-prep-result-pane svg'
+            )
+          ),
+        };
+      });
+    const settled = async (foot) => {
+      await expect.poll(async () => (await read()).foot).toBe(foot);
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r))
+          )
+      );
+      return read();
+    };
+    await expect.poll(async () => (await read()).foot).not.toBe('0px');
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r))
+        )
+    );
+    const withBar = await read();
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.remove('visible')
+    );
+    const without = await settled('0px');
+    expect(without.picture[3], JSON.stringify(without)).toBeGreaterThan(
+      withBar.picture[3]
+    );
+    for (let i = 0; i < 4; i += 1) {
+      expect(
+        Math.abs(without.shape[i] - withBar.shape[i]),
+        JSON.stringify({ withBar, without })
+      ).toBeLessThan(0.5);
+    }
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer').classList.add('visible')
+    );
+    const back = await settled(withBar.foot);
+    for (let i = 0; i < 4; i += 1) {
+      expect(
+        Math.abs(back.shape[i] - withBar.shape[i]),
+        JSON.stringify({ withBar, back })
+      ).toBeLessThan(0.5);
+    }
+    // The picture still ends above the bar.
+    const barTop = await page
+      .locator('#echoDrawerToggle')
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(back.picture[1] + back.picture[3]).toBeLessThanOrEqual(
+      barTop + 0.5
+    );
+  });
+});
