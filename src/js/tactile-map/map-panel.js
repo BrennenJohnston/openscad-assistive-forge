@@ -1359,18 +1359,20 @@ class MapPanel {
   }
 
   /** One layout of clearedPlan's, for the column the sheet has now. */
-  layOut(labeled) {
+  layOut(given) {
     const settings = this.levelSettings();
-    const first = buildLevelRings(labeled.plan, settings);
-    this.view = this.measureView(first, labeled.marks || []);
+    const first = buildLevelRings(given.plan, settings);
+    this.view = this.measureView(first, given.marks || []);
     // The numbers the things could not hold go to the band. One that would
-    // stand across a seam between plates moves off it, and the band is laid
-    // out again for the sheet that gives; the seams found are kept,
-    // so the passes settle. Each call starts from no band, so the same plan
-    // gives the same sheet whatever an earlier call left: the plates cut in
-    // step 5 and the marks a render places come from one layout.
+    // stand across a seam between plates first looks for another spot on
+    // its thing, and goes to the band only when its thing has none; the band
+    // is laid out again for the sheet that gives, and the seams found are
+    // kept, so the passes settle. Each call starts from no band, so the same
+    // plan gives the same sheet whatever an earlier call left: the plates
+    // cut in step 5 and the marks a render places come from one layout.
     const seams = { x: [], y: [] };
     this.bandNeeds = {};
+    let labeled = given;
     let band = this.placeBand(labeled, seams);
     for (let pass = 0; pass < 3; pass += 1) {
       this.bandNeeds = band.sides;
@@ -1381,6 +1383,7 @@ class MapPanel {
           if (!seams[k].some((w) => Math.abs(w - v) < 1e-6)) seams[k].push(v);
         }
       }
+      labeled = this.clearOfSeams(given, seams);
       band = this.placeBand(labeled, seams);
     }
     this.bandNeeds = band.sides;
@@ -1428,8 +1431,7 @@ class MapPanel {
       if (!now || !was || (now[0] === was[0] && now[1] === was[1])) return m;
       return moveMarks([m], [now[0] - was[0], now[1] - was[1]])[0];
     });
-    const built =
-      plan === labeled.plan ? first : buildLevelRings(plan, settings);
+    const built = plan === given.plan ? first : buildLevelRings(plan, settings);
     // A number on tape in the margin: its channel, cut as the map's are, and
     // the label to write for it.
     const byId = new Map(plan.features.map((f) => [f.id, f]));
@@ -1492,6 +1494,15 @@ class MapPanel {
       underCue: zonesCover(base.features, clear),
       arrowColumn: this.arrowColumnMm > 0,
     };
+  }
+
+  /**
+   * A draft's numbers placed again knowing where the plates are cut, so a
+   * number whose spot on its thing crosses a cut takes another spot there.
+   */
+  clearOfSeams(labeled, seams) {
+    if (this.source !== 'draft' || !labeled.marks?.length) return labeled;
+    return labelPlan(this.plan, { ...this.levelSettings(), seams });
   }
 
   /**

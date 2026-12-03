@@ -12,8 +12,9 @@
  *
  * With the Labels switch given (identifiers.js), a thing carries only its
  * number: a braille wedge, a channel for its braille number on tape, or a
- * raised numeral, and its name is in the key. A number with no room on its
- * thing is handed on for the margin band.
+ * raised numeral, and its name is in the key. Given where the plates are
+ * cut, no piece stands across a cut. A number with no room on its thing is
+ * handed on for the margin band.
  *
  * No DOM here: a worker may import this file.
  *
@@ -30,6 +31,7 @@ import {
 } from './levels-svg.js';
 import {
   channelLengthMm,
+  crossesSeam,
   identifierBox,
   LABEL_CELL_MM,
   LABEL_END_MM,
@@ -261,6 +263,8 @@ function candidates([x, y], half, length, across, gap) {
  * @param {string} [settings.labels] - the Labels switch (identifiers.js
  *   LABEL_STYLES); without it no number is placed and the names go on tape alone
  * @param {{ footMm?: number, angleDeg?: number }} [settings.wedge] - the wedge's dials
+ * @param {{ x?: number[], y?: number[] }} [settings.seams] - where the plates
+ *   are cut, in the plan's millimeters; without them a piece may stand anywhere
  * @returns {{ plan: object, labels: Array<{featureId: string, number: number, text: string, cells: number, braille: string, measured: boolean, grade: string|null, name: string, inside: boolean}>, key: object, warnings: Array<{code: string, featureId: string, text: string}>, marks: object[], pending: Array<{f: object, number: number, name: string}> }}
  */
 export function labelPlan(plan, settings = {}) {
@@ -275,7 +279,8 @@ export function labelPlan(plan, settings = {}) {
     r.x0 >= EDGE_MM &&
     r.y0 >= EDGE_MM &&
     r.x1 <= w - EDGE_MM &&
-    r.y1 <= h - EDGE_MM;
+    r.y1 <= h - EDGE_MM &&
+    !crossesSeam(r, s.seams);
 
   // A piece `bw` wide and `bh` tall: a channel, a number, or the two.
   const placeBeside = (f, bw, bh) => {
