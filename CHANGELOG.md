@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A wedge with no room on its place**, under Labels while braille wedges
+  are chosen, can stand a number over the paths and edges on its place
+  instead of in the margin at a lead line; each such wedge is in the
+  warnings.
+
 ### Fixed
 
 - A code file the site does not have now answers "not found", which a
