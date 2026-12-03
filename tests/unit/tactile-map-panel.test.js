@@ -18,6 +18,8 @@ import {
 } from '../../src/js/tactile-map/keep-clear.js';
 import { pullTiles } from '../../src/js/tactile-map/osm-tiles.js';
 import { groundBox } from '../../src/js/tactile-map/scales.js';
+import { projectLatLon } from '../../src/js/tactile-map/osm-geometry.js';
+import { DESTINATION_CONE_MM } from '../../src/js/tactile-map/symbol-library.js';
 import { numberNamed } from '../../src/js/tactile-map/map-numbers.js';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -2192,6 +2194,91 @@ describe('the map data row', () => {
       heightM: 360,
       seams: { x: [140], y: [180] },
       plates: 4,
+    });
+  });
+
+  describe('the frame moved apart from the address', () => {
+    /** Where the address stands from the frame's middle, in meters. */
+    const addressFromMiddle = (panel) => {
+      const [east, north] = projectLatLon(
+        PLACE.lat,
+        PLACE.lon,
+        panel.coverNow().center
+      );
+      return { east, north };
+    };
+    async function framedAt300() {
+      await pickPlace();
+      const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+      const width = document.getElementById('tactileMapSizeW');
+      width.value = '300';
+      width.dispatchEvent(new Event('change', { bubbles: true }));
+      // A face 280 x 360 mm at 1:1000: a millimeter a meter.
+      expect(panel.sizedSheet().face).toEqual({ w: 280, h: 360 });
+      return panel;
+    }
+
+    it('stands the address where the frame is moved to, a quarter across and three quarters down', async () => {
+      const panel = await framedAt300();
+      expect(panel.frameSpot).toEqual({ fx: 0.5, fy: 0.5 });
+      expect(panel.moveFrame({ fx: 0.25, fy: 0.75 })).toEqual({
+        held: false,
+      });
+      const at = addressFromMiddle(panel);
+      expect(at.east).toBeCloseTo(-70, 6);
+      expect(at.north).toBeCloseTo(-90, 6);
+      expect(panel.coverNow().widthM).toBe(280);
+    });
+
+    it('keeps the address at its spot in the frame when the size changes', async () => {
+      const panel = await framedAt300();
+      panel.moveFrame({ fx: 0.25, fy: 0.75 });
+      const width = document.getElementById('tactileMapSizeW');
+      width.value = '400';
+      width.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(panel.sizedSheet().face.w).toBe(380);
+      expect(addressFromMiddle(panel).east).toBeCloseTo(-95, 6);
+      expect(panel.frameSpot).toEqual({ fx: 0.25, fy: 0.75 });
+    });
+
+    it('holds the destination cone wholly on the map, 3 mm in from the edge', async () => {
+      const panel = await framedAt300();
+      const inMm = DESTINATION_CONE_MM / 2 + 3;
+      expect(panel.moveFrame({ fx: 0, fy: 1 })).toEqual({ held: true });
+      const at = addressFromMiddle(panel);
+      expect(at.east).toBeCloseTo(-140 + inMm, 6);
+      expect(at.north).toBeCloseTo(-180 + inMm, 6);
+      expect(panel.moveFrame({ fx: 0.9, fy: 0.1 })).toEqual({ held: false });
+    });
+
+    it('centers the frame again for a place picked from the search, and keeps it for the address dragged on the map', async () => {
+      const panel = await framedAt300();
+      panel.moveFrame({ fx: 0.25, fy: 0.75 });
+      panel.address.placeFromMap('address', {
+        lat: PLACE.lat + 0.0001,
+        lon: PLACE.lon,
+        name: 'Central Library',
+        words: 'in Central Library',
+      });
+      expect(panel.frameSpot).toEqual({ fx: 0.25, fy: 0.75 });
+      // The search again, on the same panel (pickPlace mounts a new one).
+      const input = document.getElementById('tactileMapAddress');
+      input.value = 'Central Library';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('tactileMapSearch').click();
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector('#tactileMapResults input[type="radio"]')
+            ?.checked
+        ).toBe(false)
+      );
+      document.querySelector('#tactileMapResults input[type="radio"]').click();
+      expect(panel.place).toEqual(PLACE);
+      expect(panel.frameSpot).toEqual({ fx: 0.5, fy: 0.5 });
+      expect(panel.coverNow().center).toEqual({
+        lat: PLACE.lat,
+        lon: PLACE.lon,
+      });
     });
   });
 

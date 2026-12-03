@@ -126,6 +126,21 @@ export function projectLatLon(lat, lon, center) {
 }
 
 /**
+ * The center from which projectLatLon puts a point `east` and `north`
+ * meters off: its inverse, for a frame that stands apart from its place.
+ *
+ * @param {{lat: number, lon: number}} point
+ * @param {number} east - meters
+ * @param {number} north - meters
+ * @returns {{lat: number, lon: number}}
+ */
+export function centerWith(point, east, north) {
+  const lat = point.lat - north / M_PER_DEG_LAT;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  return { lat, lon: point.lon - east / (M_PER_DEG_LON * cosLat) };
+}
+
+/**
  * An Overpass element with the tags a map reads and its geometry, or null
  * when it has no tag of interest or no place.
  *

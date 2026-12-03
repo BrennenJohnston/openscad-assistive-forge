@@ -146,12 +146,14 @@ import {
 } from './sheet.js';
 import {
   BUILT_IN_SETS,
+  DESTINATION_CONE_MM,
   activeSet,
   activeSetKey,
   loadSymbolLibraryFile,
   setActiveSet,
   setLibrary,
 } from './symbol-library.js';
+import { centerWith } from './osm-geometry.js';
 import {
   ADDRESS_STRINGS,
   BIG_BYTES,
@@ -250,6 +252,11 @@ export const PAPER_FAILED = (why) => `The map paper could not be drawn: ${why}`;
  * surfaces half a millimeter apart on a 480 mm plate (MEASURED).
  */
 const PAPER_GAP_MM = 2;
+
+/** The destination cone stands wholly on the map, this far in from its edge. */
+const CONE_EDGE_CLEAR_MM = 3;
+/** The place in the middle of the frame, as a new place starts. */
+const FRAME_MIDDLE = Object.freeze({ fx: 0.5, fy: 0.5 });
 
 let panel = null;
 
@@ -532,6 +539,9 @@ class MapPanel {
     this.fetchTiles = options.fetchTiles || null;
     this.elevationAt = options.elevationAt || null;
     this.place = null;
+    // Where the place stands in the frame, as shares of the face from its
+    // west and north edges: kept across size and scale changes.
+    this.frameSpot = { ...FRAME_MIDDLE };
     // The map data last pulled or loaded, for the draft: { elements, center,
     // radiusM, source, place, landmarks, bytes }.
     this.osm = null;
@@ -594,6 +604,9 @@ class MapPanel {
       unsay: () => withdrawAnnouncement(SOURCE),
       onPlace: (place) => {
         this.place = place;
+        // A dot dragged on the map keeps a moved frame; a place picked
+        // from the search stands in its middle again.
+        if (!place?.fromMap) this.frameSpot = { ...FRAME_MIDDLE };
         // The empty plate is behind the review map, out of sight: a pick
         // says so only when the plate is what shows.
         return this.wait() && !this.reviewWanted();
@@ -1116,8 +1129,13 @@ class MapPanel {
       const place = this.address?.getPlace?.();
       const ratio = this.address?.getScale?.()?.ratio;
       if (!place || !ratio) return null;
-      center = { lat: place.lat, lon: place.lon };
       k = 1000 / ratio;
+      const { fx, fy } = this.heldSpot(face);
+      center = centerWith(
+        place,
+        ((fx - 0.5) * face.w) / k,
+        ((0.5 - fy) * face.h) / k
+      );
     }
     if (!(k > 0)) return null;
     const seams = this.seamsOf(sheet);
@@ -1138,6 +1156,39 @@ class MapPanel {
       },
       plates: plates.length,
     };
+  }
+
+  /**
+   * The place's spot in the frame, held so the destination cone stands
+   * wholly on the map's face, CONE_EDGE_CLEAR_MM in from each edge.
+   *
+   * @param {{w: number, h: number}} face - millimeters
+   * @param {{fx: number, fy: number}} [spot]
+   * @returns {{fx: number, fy: number, held: boolean}}
+   */
+  heldSpot(face, spot = this.frameSpot) {
+    const inMm = DESTINATION_CONE_MM / 2 + CONE_EDGE_CLEAR_MM;
+    const hold = (v, sizeMm) => {
+      const lo = Math.min(0.5, inMm / sizeMm);
+      return Math.min(1 - lo, Math.max(lo, v));
+    };
+    const fx = hold(spot.fx, face.w);
+    const fy = hold(spot.fy, face.h);
+    return { fx, fy, held: fx !== spot.fx || fy !== spot.fy };
+  }
+
+  /**
+   * Moves the frame so the place stands at this spot in it (shares of the
+   * face from its west and north edges), held to the face's limit.
+   *
+   * @param {{fx: number, fy: number}} spot
+   * @returns {{held: boolean}} held: the frame went only as far as the limit
+   */
+  moveFrame(spot) {
+    const { fx, fy, held } = this.heldSpot(this.sizedSheet().face, spot);
+    this.frameSpot = { fx, fy };
+    this.syncCover();
+    return { held };
   }
 
   /** The review map's frame: from the size step on, while the map shows. */
