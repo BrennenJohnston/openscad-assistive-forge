@@ -787,6 +787,115 @@ test.describe('the review map, 1280 x 720', () => {
     same(withBar, back, 'the bar back');
   });
 
+  test('after Move frame a new map size fits the frame again, while a map the person moved stays as they left it', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await placeMapFramed(page);
+    const panel = page.locator('#collapseParamPanelBtn');
+    const picture = page.locator('.map-review-picture');
+    await expect(panel).toHaveAttribute('aria-expanded', 'true');
+    const fitted = () =>
+      page.evaluate(() => {
+        const p = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const f = document
+          .querySelector('.map-review-frame')
+          .getBoundingClientRect();
+        const inside =
+          f.left >= p.left - 1 &&
+          f.top >= p.top - 1 &&
+          f.right <= p.right + 1 &&
+          f.bottom <= p.bottom + 1;
+        // Fitted, the frame stands in the middle of the map's height.
+        const even = Math.abs(f.top - p.top - (p.bottom - f.bottom)) < 2;
+        return inside && even;
+      });
+    // The map takes its new size, and holds it, before the view is read.
+    const panelTo = async (open) => {
+      const before = (await picture.boundingBox()).width;
+      await panel.click();
+      await expect(panel).toHaveAttribute('aria-expanded', String(open));
+      await expect
+        .poll(async () => (await picture.boundingBox()).width)
+        .not.toBeCloseTo(before, 0);
+      await expect
+        .poll(async () => {
+          const a = await picture.boundingBox();
+          await page.waitForTimeout(150);
+          const b = await picture.boundingBox();
+          return a.width === b.width && a.height === b.height;
+        })
+        .toBe(true);
+    };
+    const frameDown = async (times) => {
+      const said = await spotSaid(page);
+      await picture.focus();
+      for (let i = 0; i < times; i += 1) await page.keyboard.press('ArrowDown');
+      await expect
+        .poll(async () => (await spotSaid(page))[1])
+        .toBeLessThan(said[1]);
+    };
+    // Kept, a view keeps its left edge and its width: fitted again, the
+    // frame comes to the middle and the width follows the map's shape.
+    const keeps = async (was, what) => {
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r))
+          )
+      );
+      const now = await viewOf(page);
+      for (const k of ['x', 'w']) {
+        expect(now[k], `${what}: ${k}`).toBeCloseTo(was[k], 0);
+      }
+    };
+    // No render under way, so the messages bar comes and goes only here.
+    await expect(page.locator('.preview-state-indicator')).not.toHaveClass(
+      /state-(pending|rendering)/,
+      { timeout: 90_000 }
+    );
+    await page.locator('[data-action="tool-frame"]').click();
+    await frameDown(2);
+    expect(await fitted()).toBe(false);
+
+    // A new height alone (the messages bar's band going, then coming back)
+    // keeps the view: the frame stays where the person put it.
+    const band = async () => {
+      const tall = (await picture.boundingBox()).height;
+      await page.evaluate(() =>
+        document.getElementById('echoDrawer').classList.toggle('visible')
+      );
+      await expect
+        .poll(async () => (await picture.boundingBox()).height)
+        .not.toBeCloseTo(tall, 0);
+    };
+    const moved = await viewOf(page);
+    await band();
+    await keeps(moved, 'the band gone');
+    await band();
+    await keeps(moved, 'the band back');
+
+    // A new width (the Customizer closing) fits the frame moved alone again:
+    // kept, the wider map's view would make it taller than the map.
+    await panelTo(false);
+    await expect.poll(fitted).toBe(true);
+
+    // The frame moved, then the map: the view stays as the person left it.
+    await frameDown(1);
+    await page.keyboard.press('Shift+ArrowRight');
+    const panned = await viewOf(page);
+    await panelTo(true);
+    await keeps(panned, 'the map moved after the frame');
+
+    // A frame moved in a map the person moved: the view stays too.
+    await frameDown(1);
+    const kept = await viewOf(page);
+    await panelTo(false);
+    await keeps(kept, 'the frame moved after the map');
+  });
+
   test('passes an axe scan with the map shown', async ({ page }) => {
     await routeServices(page);
     await openRouteMap(page);
@@ -1131,5 +1240,88 @@ test.describe('the review map held sideways, 667 x 375', () => {
     await drawer(true);
     await drawer(false);
     expect((await viewOf(page)).w).toBeCloseTo(moved.w, 0);
+  });
+
+  test('frames the ground on most of the short map, the address pin whole at the frame edge', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await routeServices(page);
+    await openRouteMap(page, 'place');
+    test.skip(
+      !(await page.evaluate((q) => matchMedia(q).matches, SIDEWAYS_QUERY)),
+      'this browser does not report a touch screen held sideways'
+    );
+    const toggle = page.locator('#mobileDrawerToggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await page.locator('.map-review-customizer').click();
+    }
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page
+      .locator('#tactileMapAddress')
+      .fill('University of Washington Station');
+    await page.locator('#tactileMapSearch').click();
+    await page.locator('#tactileMapPlace1').check();
+    await goToStep(page, 2);
+    await expect(page.locator('.map-review-frame')).toHaveCount(1);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const read = () =>
+      page.evaluate(() => {
+        const p = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const f = document
+          .querySelector('.map-review-frame')
+          .getBoundingClientRect();
+        const pin = document
+          .querySelector('.map-review-dot--address .map-review-dot-pin')
+          .getBoundingClientRect();
+        return {
+          share: f.height / p.height,
+          pinWhole: pin.top >= p.top - 0.5 && pin.bottom <= p.bottom + 0.5,
+        };
+      });
+    // Beside the open Customizer the map is about 110 px tall: the frame
+    // takes about half of it, where a fixed margin left it a fifth.
+    await expect.poll(async () => (await read()).share).toBeGreaterThan(0.4);
+    // The messages bar arrives after the fit and shortens the map; the
+    // frame is fitted again, whole above the credit line.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            getComputedStyle(document.querySelector('.map-review'))
+              .getPropertyValue('--drawing-editor-foot')
+              .trim()
+          ),
+        { timeout: 60000 }
+      )
+      .not.toBe('0px');
+    const whole = () =>
+      page.evaluate(() => {
+        const p = document
+          .querySelector('.map-review-picture')
+          .getBoundingClientRect();
+        const f = document
+          .querySelector('.map-review-frame')
+          .getBoundingClientRect();
+        const credit = document
+          .querySelector('.map-review-credit')
+          .getBoundingClientRect();
+        return f.top >= p.top - 0.5 && f.bottom <= credit.top + 0.5;
+      });
+    await expect.poll(whole).toBe(true);
+    expect((await read()).share).toBeGreaterThan(0.4);
+    // The address held at the frame's top edge, then Fit: its pin's head
+    // stays on the map.
+    await page.locator('[data-action="tool-frame"]').click();
+    await page.locator('.map-review-picture').focus();
+    for (let i = 0; i < 12; i += 1) await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(async () => (await spotSaid(page))[1])
+      .toBeLessThanOrEqual(3);
+    await page.locator('.map-review [data-action="fit"]').click();
+    await expect.poll(async () => (await read()).pinWhole).toBe(true);
+    expect((await read()).share).toBeGreaterThan(0.4);
   });
 });
