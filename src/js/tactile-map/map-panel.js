@@ -155,6 +155,7 @@ import {
   setLibrary,
 } from './symbol-library.js';
 import { centerWith, projectLatLon } from './osm-geometry.js';
+import { waitForNoModal } from '../linked-drawing.js';
 import {
   ADDRESS_STRINGS,
   BIG_BYTES,
@@ -3067,7 +3068,15 @@ class MapPanel {
     surface.hidden = false;
     surface.classList.remove('hidden');
     surface.closest('.preview-canvas-section')?.classList.add('has-map-review');
-    if (!said) announceError(sentence, { source: SOURCE });
+    if (said) return;
+    // The map is made as the page opens, when "Save this file for quick
+    // access?" may take the focus and cut the sentence off: it waits until
+    // no dialog stands in front, and goes unsaid if the map came back.
+    waitForNoModal().then(() => {
+      if (this.reviewFailure === sentence) {
+        announceError(sentence, { source: SOURCE });
+      }
+    });
   }
 
   /**

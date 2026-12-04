@@ -279,7 +279,47 @@ describe(
       expect(surface.querySelector('.map-review-note').textContent).toBe(
         sentence
       );
+      await vi.waitFor(() => expect(errorsSaid()).toEqual([sentence]), SETTLE);
+      await new Promise((r) => setTimeout(r, 1000));
       expect(errorsSaid()).toEqual([sentence]);
+    });
+
+    /** The review map refused, its surface on the page. */
+    async function reviewRefused() {
+      mount();
+      const surface = document.createElement('div');
+      surface.id = 'mapReviewSurface';
+      surface.hidden = true;
+      document.body.appendChild(surface);
+      vi.spyOn(panel(), 'reviewWanted').mockReturnValue(true);
+      vi.spyOn(panel(), 'ensureReview').mockImplementation(refusing());
+      vi.clearAllMocks();
+      await panel().syncReview();
+      return surface;
+    }
+
+    it('the map of the area waits to say it is not shown until no dialog stands in front', async () => {
+      // The modal manager makes the app inert while its dialog is up.
+      $('app').inert = true;
+      const surface = await reviewRefused();
+      const sentence = inWords('the map of the area is not shown');
+      expect(surface.querySelector('.map-review-note').textContent).toBe(
+        sentence
+      );
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(errorsSaid()).toEqual([]);
+      $('app').inert = false;
+      await vi.waitFor(() => expect(errorsSaid()).toEqual([sentence]), SETTLE);
+    });
+
+    it('the map of the area says nothing once it came back while the dialog stood', async () => {
+      $('app').inert = true;
+      await reviewRefused();
+      // As a later syncReview that made the map does.
+      panel().reviewFailure = null;
+      $('app').inert = false;
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(errorsSaid()).toEqual([]);
     });
 
     it('a symbol set chosen on its step says on the count line that the features were not counted', async () => {
