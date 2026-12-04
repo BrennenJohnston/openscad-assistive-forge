@@ -7,6 +7,10 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test';
+import {
+  announcementsSince,
+  recordAnnouncements,
+} from './helpers/invariants.js';
 
 const inWords = (stopped) =>
   `Part of the app did not load, so ${stopped}. Check your connection, then reload the page.`;
@@ -44,6 +48,30 @@ test('the map of the area says in its own place that it is not shown', async ({
     { timeout: 30000 }
   );
   await expect(page.locator('#mapReviewSurface')).toBeVisible();
+});
+
+test('the map of the area says it is not shown once the save prompt is closed', async ({
+  page,
+}) => {
+  await recordAnnouncements(page);
+  await page.route('**/tactile-map/review-map.js*', (route) => route.abort());
+  await page.goto('/?example=tactile-map&type=place');
+  const sentence = inWords('the map of the area is not shown');
+  const said = async () =>
+    (await announcementsSince(page, 0)).filter((a) => a.text.includes(sentence))
+      .length;
+  const notNow = page.locator('#saveProjectNotNow');
+  await expect(notNow).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#mapReviewSurface .map-review-note')).toHaveText(
+    sentence,
+    { timeout: 30000 }
+  );
+  // Said under the prompt, it would be cut off as the prompt takes the
+  // focus.
+  await page.waitForTimeout(1500);
+  expect(await said()).toBe(0);
+  await notNow.click();
+  await expect.poll(said, { timeout: 10000 }).toBe(1);
 });
 
 // Held sideways the header steps aside for the map, which brings its own
