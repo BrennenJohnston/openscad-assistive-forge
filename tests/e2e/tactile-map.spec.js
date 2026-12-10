@@ -2158,8 +2158,8 @@ test.describe("the draft keeps the editor's changes", () => {
   }) => {
     test.setTimeout(300_000);
     // Every building, where the bus stop is on: it stands beyond the 30 m
-    // Named places keeps to.
-    await makeFerryDraft(page, { detail: 'buildings' });
+    // Named places keeps to. No label is chosen: that drafts the map again.
+    await makeFerryDraft(page, { detail: 'buildings', labels: null });
     const editor = page.locator('#drawingEditorSurface .drawing-editor').first();
     const selects = page.locator(
       '#drawingEditorSurface .drawing-editor-class-select'

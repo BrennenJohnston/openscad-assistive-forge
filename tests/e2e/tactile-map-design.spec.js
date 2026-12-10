@@ -231,10 +231,11 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await nextStep(page, 5, 'Check and print');
     await axeClean(page, 'step 5');
     // A place map prints at its size, the whole 480 x 360 face in its band,
-    // with no trim to cut it: four plates, and with no labels no key.
+    // with no trim to cut it: four plates, and with no labels no key and no
+    // room kept for numbers.
     await expect(page.locator('#tactileMapLabels')).toHaveValue('none');
     await expect(page.locator('#tactileMapSummary')).toHaveText(
-      '4 plates of 250 x 198 mm, A1 to B2. No labels, so no key prints.'
+      '4 plates of 250 x 190 mm, A1 to B2. No labels, so no key prints.'
     );
     // Braille wedges, chosen by keyboard. The key is a piece a row: its
     // title, its three kinds and the one place Named places numbers here,
