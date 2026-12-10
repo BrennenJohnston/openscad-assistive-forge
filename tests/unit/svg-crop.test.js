@@ -363,5 +363,7 @@ describe('cropSvgShapes', () => {
       });
       expect(listed(out.svg)).toHaveLength(out.from.length);
     }
-  });
+    // Thirty crops of sixty shapes: two seconds alone, over ten on a busy
+    // runner.
+  }, 30_000);
 });
