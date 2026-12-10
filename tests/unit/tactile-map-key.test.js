@@ -251,6 +251,26 @@ describe('keyFor', () => {
 });
 
 describe('the key as words', () => {
+  it('names a place once when no numbers tell its parts apart', () => {
+    const key = {
+      ...keyFor(fixture()),
+      numbers: [
+        { number: 1, name: 'Northeast Snohomish Lane' },
+        { number: 2, name: 'Plaza Cafe' },
+        { number: 3, name: 'Northeast Snohomish Lane' },
+      ],
+    };
+    expect(keyText(key)).toContain(
+      'Numbered places on the map:\n- 1 Northeast Snohomish Lane\n- 2 Plaza Cafe\n- 3 Northeast Snohomish Lane\n'
+    );
+    expect(keyText({ ...key, numbered: false })).toContain(
+      '\nPlaces on the map:\n- Northeast Snohomish Lane\n- Plaza Cafe\n'
+    );
+    expect(
+      keyText({ ...key, numbered: false }).match(/Snohomish/g)
+    ).toHaveLength(1);
+  });
+
   it('reads as the README section and one sentence for the status', () => {
     const key = keyFor(fixture());
     const text = keyText(key);

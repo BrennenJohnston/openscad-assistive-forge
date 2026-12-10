@@ -302,9 +302,12 @@ export function keyText(key) {
       '',
       numbered ? 'Numbered places on the map:' : 'Places on the map:'
     );
-    for (const n of key.numbers) {
-      out.push(`- ${numbered ? `${n.number} ` : ''}${n.name}`);
-    }
+    // Several things of one name read apart by their numbers alone.
+    out.push(
+      ...new Set(
+        key.numbers.map((n) => `- ${numbered ? `${n.number} ` : ''}${n.name}`)
+      )
+    );
   }
   if (key.labels?.length) {
     out.push('', 'Labels to write on braille tape, each for its channel:');
