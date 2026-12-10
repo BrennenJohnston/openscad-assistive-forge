@@ -66,7 +66,7 @@ import {
 import { rasterizeRings, ridgeWidthOfRings } from '../shape-thickness.js';
 import { mapClass } from './map-classes.js';
 import { emptyPlan } from './plan.js';
-import { markHoles } from './shape-holes.js';
+import { cutsOf, markHoles } from './shape-holes.js';
 
 /** The grid the skeleton is found on, in millimeters per cell. */
 export const CELL_MM = 0.25;
@@ -840,28 +840,39 @@ function clusterWithin(centers, withinMm) {
 /**
  * Every shape of a drawing at the class it starts with, as the editor's map
  * purpose would hand them back: on the map at the floor level, as drawn. A
- * hole the drawing cuts in its own shape, and the paper under the drawing,
+ * hole in a shape, white drawn on black, and the paper under the drawing
  * start off it. A drawing that is all one of those (white lines on nothing)
  * has its shapes on the map all the same.
  *
  * @param {Array<{element: Element, pathData: string, autoRole: string, ringHole: boolean}>} elements
  *   As analyzeSvg finds them
- * @returns {Array<{key: string, index: number, name: string, class: string, pathData: string, rings: Array<Array<{x: number, y: number}>>}>}
+ * @returns {Array<{key: string, index: number, name: string, class: string, cut: string, pathData: string, rings: Array<Array<{x: number, y: number}>>}>}
  */
 export function regionsAsDrawn(elements) {
+  const rings = elements.map((el) =>
+    el.pathData ? ringsFromPathData(el.pathData) : []
+  );
+  const all = rings.flatMap((own, i) => own.map((ring) => ({ i, ring })));
+  const cuts = cutsOf(
+    elements,
+    nestingOf(all.map(({ ring }) => ring)).map(({ parent }, n) => ({
+      i: all[n].i,
+      parent,
+    }))
+  );
   const paper = (el) =>
     el.autoRole === 'ignore' ||
-    (el.autoRole === 'hole' &&
-      el.element?.getAttribute?.('data-background') === 'true');
-  const drawn = elements.map((el) => !el.ringHole && !paper(el));
+    el.element?.getAttribute?.('data-background') === 'true';
+  const drawn = elements.map((el, i) => cuts[i] === 'no' && !paper(el));
   const any = drawn.some(Boolean);
   return elements.map((el, index) => ({
     key: `shape-${index}`,
     index,
     name: el.element?.getAttribute?.('data-name') || `Shape ${index + 1}`,
     class: drawn[index] || (!any && !el.ringHole) ? 'area' : 'ignore',
+    cut: cuts[index],
     pathData: el.pathData,
-    rings: el.pathData ? ringsFromPathData(el.pathData) : [],
+    rings: rings[index],
   }));
 }
 
@@ -877,9 +888,9 @@ const MADE_NAME =
  * Turn the editor's classed regions into a map plan.
  *
  * @param {object} args
- * @param {Array<{key: string, index: number, name?: string, class: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
+ * @param {Array<{key: string, index: number, name?: string, class: string, cut?: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
  *   As the map purpose hands them back: every surviving shape, its rings in
- *   the drawing's own units
+ *   the drawing's own units, and how it cuts the one under it (shape-holes.js)
  * @param {Object<string, string>} [args.classes] - A class per region key or
  *   index, over the region's own
  * @param {{unitsPerMm: number}} [args.scale] - The scale; without one the
@@ -919,7 +930,8 @@ export function planFromRegions({
     const kind = def ? def.kind : 'ignore';
     for (const ring of region.rings || []) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
-      entries.push({ ring, region, cls, kind, def });
+      const { cut } = region;
+      entries.push({ ring, region, shape: region, cut, cls, kind, def });
     }
   }
 

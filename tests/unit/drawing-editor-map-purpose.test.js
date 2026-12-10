@@ -442,7 +442,7 @@ describe('the map purpose', () => {
       expect(d(0)).toBe(box);
     });
 
-    it('is one no more when the shape around it is deleted, and one of the next shape out when there is one', async () => {
+    it('is one no more when the shape around it is deleted, and takes its place from what is inside it when it is deleted itself', async () => {
       await open({ 0: 'area', 1: 'ignore', 2: 'area' });
       const paths = analyzeSvg(BOX).elements.map((el) => el.pathData);
       rows()[0].querySelector('[data-delete-index="0"]').click();
@@ -455,9 +455,40 @@ describe('the map purpose', () => {
       await vi.waitFor(() => expect(regionAt(1).dataset.look).toBe('opening'));
       rows()[1].querySelector('[data-delete-index="1"]').click();
       await vi.waitFor(() => expect(rows()).toHaveLength(2));
-      // With the opening gone the dot is inside the box, of its class.
+      // With the opening gone the dot is drawn on the box, more of the same.
+      expect(regionAt(2).dataset.look).toBe('level-1-area');
+      expect(d(0)).toBe(paths[0]);
+    });
+
+    it('is not what a shape drawn on another of its class is, until that shape is taken off', async () => {
+      const ON =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+        '<rect x="10" y="10" width="80" height="80" fill="black"/>' +
+        '<rect x="40" y="40" width="20" height="20" fill="black"/>' +
+        '<rect x="20" y="20" width="10" height="10" fill="white"/></svg>';
+      const onApplied = vi.fn();
+      editor.open(ON, analyzeSvg(ON), {
+        purpose: 'map',
+        onApply: onApplied,
+        onKeepOriginal: vi.fn(),
+        initialClasses: { 0: 'area', 1: 'area', 2: 'area' },
+      });
+      await vi.waitFor(() => expect(regionPaths()).toHaveLength(3));
+      const paths = analyzeSvg(ON).elements.map((el) => el.pathData);
+      expect(regionAt(1).dataset.look).toBe('level-1-area');
+      // White on black reads as a hole, at the class of the black or at none.
       expect(regionAt(2).dataset.look).toBe('opening');
       expect(d(0)).toBe(`${paths[0]} ${paths[2]}`);
+      choose(1, 'ignore');
+      expect(regionAt(1).dataset.look).toBe('opening');
+      expect(d(0)).toBe(`${paths[0]} ${paths[1]} ${paths[2]}`);
+      applyButton().click();
+      await vi.waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
+      expect(onApplied.mock.calls[0][0].regions.map((r) => r.cut)).toEqual([
+        'no',
+        'no',
+        'light',
+      ]);
     });
   });
 
