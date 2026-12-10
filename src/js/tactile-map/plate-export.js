@@ -452,6 +452,8 @@ function aboutOf(about) {
  *   for the places' numbers standing in it
  * @param {object} [input.tape] - the labels' tape as `tapeSentence` takes
  *   it, with `failed` when the braille engine did not load
+ * @param {boolean} [input.labels] - whether the map carries labels, or
+ *   channels for them; without any the README speaks of neither
  * @param {boolean} [input.channelsThrough] - the channels cut right through
  *   the plate for tape on the backing board; a recess with a floor when not
  * @returns {string}
@@ -473,6 +475,7 @@ export function readmeText({
   trimMm = 0,
   numbersInMargin = false,
   tape = null,
+  labels = true,
   channelsThrough = false,
   blankTitles = [],
 }) {
@@ -494,7 +497,9 @@ export function readmeText({
   return (
     `${PROTOTYPE_README}\n\n` +
     (pdfName
-      ? `${pdfName} shows where each label goes, with its text, for assembly and labeling.\n`
+      ? labels
+        ? `${pdfName} shows where each label goes, with its text, for assembly and labeling.\n`
+        : `${pdfName} shows the map with its places named, for assembly.\n`
       : '') +
     (lead ? `${lead}\n` : '') +
     `${mapName}: ${n} ${n === 1 ? 'plate' : 'plates'} for a ${bedName} bed, ` +
@@ -509,10 +514,12 @@ export function readmeText({
     `and glue them edge to edge onto a backing board of ${size.w} x ${size.h} mm. ` +
     `Levels, measured from the underside: base ${mm(heights.base)} mm, ` +
     `then ${heights.tops.map(mm).join(', ')} mm. ` +
-    `Label channels take ${tapeWidthMm} mm tape, ` +
-    (channelsThrough
-      ? 'cut right through the plate so the tape lies on the backing board. '
-      : 'a recess with a floor under the tape so it sits nearly flush. ') +
+    (labels
+      ? `Label channels take ${tapeWidthMm} mm tape, ` +
+        (channelsThrough
+          ? 'cut right through the plate so the tape lies on the backing board. '
+          : 'a recess with a floor under the tape so it sits nearly flush. ')
+      : '') +
     (tape ? `${tapeSentence(tape)} ` : '') +
     (tape?.failed ? `${ENGINE_ESTIMATE_SENTENCE} ` : '') +
     'The picture plate_grid.svg shows the layout.\n' +

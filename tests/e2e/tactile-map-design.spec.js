@@ -161,22 +161,21 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await axeClean(page, 'step 4');
 
     // The first draft: the places are named, and most of the data starts off.
-    // Every named area the way passes carries a number, and a place with no
-    // room for its name is no warning: its number carries it. The cafes are
-    // rows of their own, off. The clinic and the bus stop stand more than
-    // 30 m from the way, so they wait, off and unnumbered.
+    // The map starts with no labels, so the sentence speaks of no key. The
+    // cafes are rows of their own, off. The clinic and the bus stop stand
+    // more than 30 m from the way, so they wait, off.
     await makeTheMap(page);
     await expect(status).toHaveText(
-      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays. The key has 3 symbols and 1 numbered place.'
+      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays.'
     );
     await expectSaidCountListed(page);
     const rows = await page
       .locator('#drawingEditorSurface .svg-prep-object-name')
       .allTextContents();
     expect(rows).toHaveLength(286);
-    // The rows read with the number first, the address's own building 1.
+    // With no labels on the map, no row's name starts with a number.
     expect(rows).toContain(
-      '1 Building: Center on Human Development and Disability South'
+      'Building: Center on Human Development and Disability South'
     );
     const row = (pattern) => rows.some((name) => pattern.test(name));
     expect(
@@ -222,10 +221,9 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await nextStep(page, 4, 'Make the map');
 
     await makeTheMap(page);
-    // The ready sentence counts step 5's own list, the labels measured in
-    // contracted UEB.
+    // The ready sentence counts step 5's own list.
     await expect(status).toHaveText(
-      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays. The key has 3 symbols and 1 numbered place.'
+      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays.'
     );
     await expectSaidCountListed(page);
     await closeTheEditor(page);
@@ -233,7 +231,12 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await nextStep(page, 5, 'Check and print');
     await axeClean(page, 'step 5');
     // A place map prints at its size, the whole 480 x 360 face in its band,
-    // with no trim to cut it: four plates. The key is a piece a row: its
+    // with no trim to cut it: four plates, and with no labels no key.
+    await expect(page.locator('#tactileMapLabels')).toHaveValue('none');
+    await expect(page.locator('#tactileMapSummary')).toHaveText(
+      '4 plates of 250 x 198 mm, A1 to B2. No labels, so no key prints.'
+    );
+    // Braille wedges, chosen by keyboard. The key is a piece a row: its
     // title, its three kinds and the one place Named places numbers here,
     // the address's own building (the others along the way hold no public
     // place); on wedges a name too long for one wedge goes on to a piece of
@@ -246,12 +249,17 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
           .__forgeMapPanel.keyBeds().length;
         return n === 1 ? 'one bed' : `${n} beds`;
       });
+    await tabTo(page, '#tactileMapLabels', 80);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#tactileMapLabels')).toHaveValue('wedge');
+    await expect(page.locator('#tactileMapSummary')).toContainText(
+      ' The key: 7 pieces on ',
+      { timeout: 30000 }
+    );
     const WEDGE_BEDS = await bedsNow();
     await expect(page.locator('#tactileMapSummary')).toHaveText(
       `4 plates of 250 x 198 mm, A1 to B2. The key: 7 pieces on ${WEDGE_BEDS}.`
     );
-    // The key follows Labels, braille wedges to start.
-    await expect(page.locator('#tactileMapLabels')).toHaveValue('wedge');
     const key = await page.evaluate(() => {
       const p = document.getElementById('tactileMapPanel').__forgeMapPanel;
       const k = p.labeled().key;

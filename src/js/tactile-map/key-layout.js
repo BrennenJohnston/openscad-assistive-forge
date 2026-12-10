@@ -32,6 +32,7 @@ import {
   cellsBraille,
   channelLengthMm,
   DEFAULT_LABEL_STYLE,
+  NO_LABELS,
   identifierBox,
   LABEL_CELL_MM,
   LABEL_END_MM,
@@ -331,7 +332,7 @@ const bitsOf = (dots) => dots.reduce((b, d) => b | (1 << (d - 1)), 0);
  * line farthest from the reader as on a page; on wedges each further line
  * is a piece of its own, since a wedge behind another would stand in its
  * shadow. Every part keeps the sign's 9.525 mm from the next and from the
- * piece's edge (ADA 703.2.7, 703.3.2).
+ * piece's edge (ADA 703.2.7, 703.3.2). With no labels there are no pieces.
  *
  * @param {{ entries: Array<object>, numbers: Array<object> }} key
  * @param {object} options
@@ -356,6 +357,7 @@ export function keyPieces(
     braille = null,
   } = {}
 ) {
+  if (style === NO_LABELS) return [];
   const s = { ...DEFAULT_SETTINGS, ...settings };
   const across = s.tapeWidthMm + s.channelClearanceMm;
   const cellsOf = s.tape?.of ? (text) => s.tape.of(text).cells : labelCells;

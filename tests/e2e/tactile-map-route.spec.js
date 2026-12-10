@@ -125,7 +125,7 @@ test('a route map from the Husky Union Building to the Bill & Melinda Gates Cent
   await expect(make).toHaveText('Make the map');
   await make.click();
   await expect(status).toHaveText(
-    /^Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way\. The map is 192 x 380 mm, its title and margin included\. The key has \d+ symbols? and \d+ numbered places?\.$/,
+    /^Route map ready: a 244 m walk from Husky Union Building to Bill & Melinda Gates Center, 1 crossing and 1 flight of steps on the way\. The map is 192 x 380 mm, its title and margin included\.$/,
     { timeout: 30000 }
   );
   const editor = page.locator('#drawingEditorSurface .drawing-editor');
@@ -292,7 +292,7 @@ test('a route by bus and train: the journeys found on a press, the walk to the 7
   await page.locator('#tactileMapMake').click();
   const status = page.locator('#tactileMapAddressStatus');
   await expect(status).toHaveText(
-    /^Route map ready: a \d+ m walk from Husky Union Building to East Stevens Way NE & Benton Ln, .* The journey: 22 min, 1 change: the 72 to Stevens Way & Rainier Vista NE, then the 2 Line to Symphony\. The key has \d+ symbols? and \d+ numbered places?\.$/,
+    /^Route map ready: a \d+ m walk from Husky Union Building to East Stevens Way NE & Benton Ln, .* The journey: 22 min, 1 change: the 72 to Stevens Way & Rainier Vista NE, then the 2 Line to Symphony\.$/,
     { timeout: 60000 }
   );
   await expect(

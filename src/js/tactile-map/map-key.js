@@ -285,9 +285,10 @@ export function keyFor(plan, settings = {}) {
 }
 
 /**
- * The key as text, for the README in the plate zip.
+ * The key as text, for the README in the plate zip. A key that is not
+ * `numbered`, a map's with no labels, names its places alone.
  *
- * @param {{ entries: Array<object>, numbers: Array<object> }} key
+ * @param {{ entries: Array<object>, numbers: Array<object>, numbered?: boolean }} key
  * @returns {string}
  */
 export function keyText(key) {
@@ -296,8 +297,14 @@ export function keyText(key) {
   out.push('', 'Symbols, You are here first:');
   for (const e of key.entries) out.push(`- ${e.name}: ${e.shape}`);
   if (key.numbers.length) {
-    out.push('', 'Numbered places on the map:');
-    for (const n of key.numbers) out.push(`- ${n.number} ${n.name}`);
+    const numbered = key.numbered !== false;
+    out.push(
+      '',
+      numbered ? 'Numbered places on the map:' : 'Places on the map:'
+    );
+    for (const n of key.numbers) {
+      out.push(`- ${numbered ? `${n.number} ` : ''}${n.name}`);
+    }
   }
   if (key.labels?.length) {
     out.push('', 'Labels to write on braille tape, each for its channel:');

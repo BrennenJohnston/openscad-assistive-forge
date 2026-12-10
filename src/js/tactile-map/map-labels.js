@@ -12,8 +12,8 @@
  *
  * With the Labels switch given (identifiers.js), a thing carries only its
  * number: a braille wedge, a channel for its braille number on tape, or a
- * raised numeral, and its name is in the key. Given where the plates are
- * cut, no piece stands across a cut. A number with no room on its thing is
+ * raised numeral, and its name is in the key; at No labels it carries
+ * nothing. Given where the plates are cut, no piece stands across a cut. A number with no room on its thing is
  * handed on for the margin band; with wedges over lines allowed, a wedge
  * first tries its thing once more, over lines and edges, still 3 mm from
  * every symbol, number and channel, and each line it stands over is warned.
@@ -25,7 +25,12 @@
 import { centroid } from '../ring-geometry.js';
 import { keyFor, labelCells, LABEL_CELLS } from './map-key.js';
 import { mapClass } from './map-classes.js';
-import { numberedName, numberedThings, numberNamed } from './map-numbers.js';
+import {
+  numberedName,
+  numberedThings,
+  numberNamed,
+  withoutNumbers,
+} from './map-numbers.js';
 import {
   buildLevelRings,
   DEFAULT_SETTINGS,
@@ -39,6 +44,7 @@ import {
   LABEL_CELL_MM,
   LABEL_END_MM,
   markAt,
+  NO_LABELS,
   numberBraille,
   PART_GAP_MM,
   wedgeCells,
@@ -290,6 +296,16 @@ function candidates([x, y], half, length, across, gap) {
  */
 export function labelPlan(plan, settings = {}) {
   const s = { ...DEFAULT_SETTINGS, ...settings };
+  if (s.labels === NO_LABELS) {
+    return {
+      plan: withoutNumbers(plan),
+      labels: [],
+      key: { ...keyFor(plan, s), labels: [], numbered: false },
+      warnings: [],
+      marks: [],
+      pending: [],
+    };
+  }
   const keep = s.channelKeepClearMm;
   const across = s.tapeWidthMm + s.channelClearanceMm;
   const { textBoxes } = buildLevelRings(plan, s);

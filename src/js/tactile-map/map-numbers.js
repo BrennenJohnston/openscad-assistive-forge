@@ -195,6 +195,24 @@ export function numberNamed(plan) {
 }
 
 /**
+ * The plan with no number on anything, for a map with no labels. The plan
+ * handed in is not changed.
+ *
+ * @param {object} plan
+ * @returns {object}
+ */
+export function withoutNumbers(plan) {
+  return {
+    ...plan,
+    features: (plan?.features || []).map((f) => {
+      const out = { ...f };
+      delete out.number;
+      return out;
+    }),
+  };
+}
+
+/**
  * A name as a person reads it, with its number first when it has one.
  *
  * @param {{number?: number}} f

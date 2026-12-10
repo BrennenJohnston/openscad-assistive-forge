@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A place map and a route map start with no labels: no numbers on the map
+  and no key to print, with the symbols and places listed in the README and
+  the PDF. **Labels** in Check and print brings back braille wedges, label
+  tape or raised numbers and letters.
+
 ## [5.11.0] - 2026-12-04
 
 ### Added

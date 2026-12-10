@@ -1118,6 +1118,7 @@ describe('the map panel', () => {
     const labels = document.getElementById('tactileMapLabels');
     expect(labels.value).toBe('wedge');
     expect([...labels.options].map((o) => o.textContent)).toEqual([
+      'No labels',
       'Braille wedges',
       'Braille label tape',
       'Raised numbers and letters',
@@ -2760,9 +2761,9 @@ describe('the map Make the map drafts', () => {
     await vi.waitFor(() => expect(getMapData()).not.toBeNull());
   }
 
-  // 3600 Ferry Pl NE from its map tiles, with braille wedges: enough
+  // 3600 Ferry Pl NE from its map tiles, with braille wedges unless told: enough
   // numbers that some stand in the margin's band, across plates' seams.
-  async function draftFerry() {
+  async function draftFerry(options = { labels: 'wedge' }) {
     const FERRY = {
       name: 'Center on Human Development and Disability South, 3600, Ferry Place Northeast, Seattle',
       lat: 47.6481285,
@@ -2791,7 +2792,6 @@ describe('the map Make the map drafts', () => {
     opened = null;
     mount({
       type: 'place',
-      labels: 'wedge',
       config: {
         plateKindParam: 'plate_kind',
         raisedWordsParam: 'raised_words',
@@ -2800,6 +2800,7 @@ describe('the map Make the map drafts', () => {
       searchPlaces: vi.fn(async () => [FERRY]),
       pullArea: vi.fn(async () => ({ elements, bytes: 1, ms: 1 })),
       getEditor: async () => editor,
+      ...options,
     });
     const input = document.getElementById('tactileMapAddress');
     input.value = '3600 Ferry Pl NE';
@@ -2815,6 +2816,99 @@ describe('the map Make the map drafts', () => {
     await vi.waitFor(() => expect(opened).not.toBeNull(), { timeout: 15000 });
     return document.getElementById('tactileMapPanel').__forgeMapPanel;
   }
+
+  const LABELED = {
+    plateKindParam: 'plate_kind',
+    raisedWordsParam: 'raised_words',
+    numberWedgesParam: 'number_wedges',
+    leadLinesParam: 'lead_lines',
+    brailleWedgesParam: 'braille_wedges',
+  };
+  const chooseLabels = (value) => {
+    const labels = document.getElementById('tactileMapLabels');
+    labels.value = value;
+    labels.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const keyRadios = () =>
+    document.querySelectorAll('#tactileMapPlates input[value^="key"]');
+
+  it('starts with no labels: no number on the map, in the margin or in a row, no key to print, and the README and the plan name the places; a kind chosen brings the numbers and the key', async () => {
+    letterBraille.mockClear();
+    const panel = await draftFerry({ config: LABELED });
+    expect(document.getElementById('tactileMapLabels').value).toBe('none');
+    expect(addressStatus()).toMatch(/^Draft map ready: \d+ of \d+ features on;/);
+    expect(addressStatus()).not.toMatch(/key|number/i);
+    const key = panel.labeled().key;
+    expect(key.numbers.length).toBeGreaterThan(0);
+    const named = key.numbers.map((n) => n.name);
+    for (const name of named) {
+      expect(opened.svg).toContain(`data-name="${name}"`);
+    }
+    expect(letterBraille).not.toHaveBeenCalled();
+
+    await vi.waitFor(
+      () => expect(summary()).toMatch(/ No labels, so no key prints\.$/),
+      SETTLE
+    );
+    expect(keyRadios()).toHaveLength(0);
+    expect(params().number_wedges).toBe('');
+    expect(params().lead_lines).toBe('');
+    const { labeled, sheet } = panel.clearedPlan(panel.labeled());
+    expect(labeled.marks).toEqual([]);
+    expect(Math.max(...Object.values(sheet.band))).toBeLessThanOrEqual(
+      sheet.marginMm
+    );
+
+    click('tactileMapRenderAll');
+    const { zip, names, readme } = await readZip();
+    expect(names.some((n) => /key/.test(n))).toBe(false);
+    expect(readme).toContain(
+      `\nPlaces on the map:\n${named.map((n) => `- ${n}\n`).join('')}`
+    );
+    expect(readme).toContain('\nSymbols, You are here first:\n');
+    expect(readme).toContain(
+      'map_print.pdf shows the map with its places named, for assembly.\n'
+    );
+    expect(readme).not.toMatch(/Numbered places|label|key prints/i);
+    const plan = JSON.parse(await zip.file('map_plan.json').async('string'));
+    expect(plan.features.some((f) => 'number' in f)).toBe(false);
+
+    chooseLabels('wedge');
+    await vi.waitFor(
+      () => expect(summary()).toMatch(/ The key: \d+ pieces on /),
+      SETTLE
+    );
+    expect(keyRadios().length).toBeGreaterThan(named.length);
+    expect(params().number_wedges).not.toBe('');
+    await panel.openDraft();
+    expect(opened.svg).toContain(`data-name="1 ${named[0]}"`);
+    chooseLabels('none');
+    await vi.waitFor(() => expect(params().number_wedges).toBe(''), SETTLE);
+    expect(keyRadios()).toHaveLength(0);
+  });
+
+  it('starts the labels by the map type, and keeps a choice made when the type changes', async () => {
+    mount({ type: 'place', config: LABELED });
+    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    const value = () => document.getElementById('tactileMapLabels').value;
+    expect(value()).toBe('none');
+    panel.setType('drawing');
+    expect(value()).toBe('wedge');
+    expect(document.getElementById('tactileMapWedgePlace').hidden).toBe(false);
+    await vi.waitFor(() => expect(keyRadios().length).toBeGreaterThan(0), SETTLE);
+    panel.setType('route');
+    expect(value()).toBe('none');
+    expect(document.getElementById('tactileMapWedgePlace').hidden).toBe(true);
+    chooseLabels('raised');
+    panel.setType('place');
+    expect(value()).toBe('raised');
+    panel.setType('drawing');
+    expect(value()).toBe('raised');
+    // A model with no wedges of its own has no switch, and keeps its tape.
+    mount({ type: 'place' });
+    expect(document.getElementById('tactileMapLabels')).toBeNull();
+    expect(document.getElementById('tactileMapTapeGrade').hidden).toBe(false);
+  });
 
   it("says in plain words when the editor's code file did not load, without its address", async () => {
     const notLoaded = new TypeError(

@@ -841,10 +841,11 @@ test.describe('the map data row', () => {
  * step 5. Hands back the address step's status line.
  *
  * @param {import('@playwright/test').Page} page
- * @param {{ detail?: string }} [options] - a step 3 level other than the
- *   first, by its radio's id end (`buildings`, `everything`)
+ * @param {{ detail?: string, labels?: string|null }} [options] - a step 3
+ *   level other than the first, by its radio's id end (`buildings`,
+ *   `everything`); the Labels choice made in step 5, null for none made
  */
-async function makeFerryDraft(page, { detail } = {}) {
+async function makeFerryDraft(page, { detail, labels = 'wedge' } = {}) {
   const TILES = {
     5250: readFileSync(
       'tests/fixtures/tactile-map/sourdough-15-5250-11438.mvt'
@@ -900,14 +901,13 @@ async function makeFerryDraft(page, { detail } = {}) {
   await page.locator('#tactileMapMake').click();
   const status = page.locator('#tactileMapAddressStatus');
   await expect(status).toContainText('Draft map ready: ', { timeout: 15000 });
-  await expect(status).toHaveText(
-    / The key has \d+ symbols and \d+ numbered places?\.$/
-  );
+  await expect(status).not.toContainText('The key has');
   await expect(
     page.locator('#drawingEditorSurface .drawing-editor').first()
   ).toHaveAttribute('data-purpose', 'map', { timeout: 60000 });
   await page.keyboard.press('Escape');
   await goToStep(page, 5);
+  if (labels) await page.locator('#tactileMapLabels').selectOption(labels);
   return status;
 }
 
@@ -1241,8 +1241,13 @@ test.describe('the draft map', () => {
     test.setTimeout(240_000);
     // Every building, where the bus stop is on: it stands beyond the 30 m
     // Named places keeps to.
-    const status = await makeFerryDraft(page, { detail: 'buildings' });
-    await expect(page.locator('#tactileMapSummary')).toContainText('The key: ');
+    const status = await makeFerryDraft(page, {
+      detail: 'buildings',
+      labels: null,
+    });
+    await expect(page.locator('#tactileMapSummary')).toContainText(
+      'No labels, so no key prints.'
+    );
     // The ready sentence counts the warnings step 5 lists for the draft as
     // it was made, before the labels change.
     const said = Number(
@@ -1404,14 +1409,15 @@ test.describe('the draft map', () => {
 });
 
 test.describe('numbers on the map', () => {
-  test('the Labels switch at 3600 Ferry Pl NE: one kind at a time on the map and in the key, braille wedges to start, then label tape, then raised numbers and letters', async ({
+  test('the Labels switch at 3600 Ferry Pl NE: no labels and no key to start, then one kind at a time on the map and in the key, braille wedges, label tape, raised numbers and letters', async ({
     page,
   }) => {
     test.setTimeout(300_000);
-    await makeFerryDraft(page);
+    await makeFerryDraft(page, { labels: null });
     const labels = page.locator('#tactileMapLabels');
-    await expect(labels).toHaveValue('wedge');
+    await expect(labels).toHaveValue('none');
     await expect(labels.locator('option')).toHaveText([
+      'No labels',
       'Braille wedges',
       'Braille label tape',
       'Raised numbers and letters',
@@ -1480,12 +1486,35 @@ test.describe('numbers on the map', () => {
           );
         });
 
+    // No labels: nothing of any kind on a plate, and no key to render.
+    await expect(page.locator('#tactileMapSummary')).toHaveText(
+      /^\d+ plates of .*\. No labels, so no key prints\.$/
+    );
+    await expect(
+      page.locator('#tactileMapPlates input[value^="key"]')
+    ).toHaveCount(0);
+    let shown = await shownPlate(page);
+    expect(shown.wedges).toBe('');
+    expect(shown.words).not.toMatch(NUMERAL);
+    expect(shown.levels).toMatch(NO_CHANNELS);
+    expect(shown.paper).not.toMatch(/<g id="paper-wedges"[^>]*><rect /);
+    await expect(grade).toBeHidden();
+    await expect(page.locator('#tactileMapWedgePlace')).toBeHidden();
+    const bare = await renderAll();
+    expect(bare.length).toBeGreaterThan(0);
+    for (const x of bare) {
+      expect(x.kind).toBe('Map');
+      expect(x.wedges || x.leads || x.braille || '').toBe('');
+      expect(x.words || '').not.toMatch(NUMERAL);
+    }
+
     // Braille wedges: wedges on the map, no tape, no numeral; each key row a
     // piece, a place's number on a wedge and its name on wedges.
+    await labels.selectOption('wedge');
     await expect
       .poll(async () => (await shownPlate(page)).wedges)
       .toMatch(WEDGE_ROW);
-    let shown = await shownPlate(page);
+    shown = await shownPlate(page);
     expect(shown.words).not.toMatch(NUMERAL);
     expect(shown.levels).toMatch(NO_CHANNELS);
     expect(shown.paper).toMatch(/<g id="paper-wedges"[^>]*><rect /);
@@ -2032,9 +2061,11 @@ test.describe('a place map, end to end', () => {
     page,
   }) => {
     test.setTimeout(420_000);
-    const status = await makeFerryDraft(page, { detail: 'buildings' });
-    const places = Number(
-      (await status.textContent()).match(/and (\d+) numbered places\.$/)[1]
+    await makeFerryDraft(page, { detail: 'buildings' });
+    const places = await page.evaluate(
+      () =>
+        document.getElementById('tactileMapPanel').__forgeMapPanel.labeled().key
+          .numbers.length
     );
     // Named places numbers 1 here; every building numbers 15, the medical
     // center, mapped as its building and a clinic in it, once.
