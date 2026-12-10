@@ -2576,15 +2576,10 @@ test.describe('the map purpose on its canvas', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => window.stateManager?.getState()?.parameters?.map_file?.name
-          ),
-        { timeout: 30000 }
-      )
-      .toBe('three.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: three.svg, 3 shapes.',
+      { timeout: 30000 }
+    );
     await goToStep(page, 3);
     await page.locator('#tactileMapEditDrawing').click();
     await expect(
@@ -2612,10 +2607,10 @@ test.describe('the map purpose on its canvas', () => {
     const statusLine = page.locator(
       '#drawingEditorSurface .drawing-editor-status'
     );
-    await expect(statusLine).toHaveText(/, no class yet\.$/);
+    await expect(statusLine).toHaveText(/, Area\.$/);
     const first = await statusLine.textContent();
     await page.keyboard.press('ArrowRight');
-    await expect(statusLine).toHaveText(/, no class yet\.$/);
+    await expect(statusLine).toHaveText(/, Area\.$/);
     expect(await statusLine.textContent()).not.toBe(first);
 
     // A click on a shape: its row's Class menu takes the focus.
@@ -2702,15 +2697,10 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(ROOMS),
     });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => window.stateManager?.getState()?.parameters?.map_file?.name
-          ),
-        { timeout: 30000 }
-      )
-      .toBe('rooms.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: rooms.svg, 12 shapes.',
+      { timeout: 30000 }
+    );
     await goToStep(page, 3);
     await page.locator('#tactileMapEditDrawing').click();
     const editor = page.locator('#drawingEditorSurface');
@@ -2816,11 +2806,11 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       const walls = [0, 1, 2, 5, 6];
       expect(await classes()).toEqual(
         Array.from({ length: SHAPES }, (_, i) =>
-          walls.includes(i) ? 'wall' : 'ignore'
+          walls.includes(i) ? 'wall' : 'area'
         )
       );
       await editor.getByRole('button', { name: 'Undo', exact: true }).click();
-      expect(await classes()).toEqual(Array(SHAPES).fill('ignore'));
+      expect(await classes()).toEqual(Array(SHAPES).fill('area'));
       await several.click();
       await expect(bar).toBeHidden();
       await expect(checks).toHaveCount(0);
@@ -2839,7 +2829,7 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       for (const [row, value] of [
         [0, 'stairs'],
         [2, 'wall'],
-        [6, 'area'],
+        [6, 'ignore'],
       ])
         await selects.nth(row).selectOption(value);
       const status = editor.locator('.drawing-editor-status');
@@ -2862,20 +2852,20 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       await setPanel(true);
       expect(await classes()).toEqual([
         'wall',
-        'ignore',
         'area',
         'ignore',
-        'ignore',
-        'ignore',
+        'area',
+        'area',
+        'area',
       ]);
       await undoCrop.focus();
       await page.keyboard.press('Enter');
       await expect(status).toHaveText('Crop undone. 12 shapes.');
       await expect(undoCrop).toBeHidden();
       await expect(crop).toBeFocused();
-      const whole = Array(SHAPES).fill('ignore');
+      const whole = Array(SHAPES).fill('area');
       expect(await classes()).toEqual(
-        Object.assign([...whole], { 0: 'stairs', 2: 'wall', 6: 'area' })
+        Object.assign([...whole], { 0: 'stairs', 2: 'wall', 6: 'ignore' })
       );
 
       await saveHalf();
@@ -2945,15 +2935,10 @@ test.describe('the map purpose in color', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => window.stateManager?.getState()?.parameters?.map_file?.name
-          ),
-        { timeout: 30000 }
-      )
-      .toBe('three.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: three.svg, 3 shapes.',
+      { timeout: 30000 }
+    );
     await goToStep(page, 3);
     await page.locator('#tactileMapEditDrawing').click();
     await expect(
@@ -2973,8 +2958,9 @@ test.describe('the map purpose in color', () => {
       page.locator(
         `#drawingEditorSurface .drawing-editor-class-select[data-original="${i}"]`
       );
-    await classOf(0).selectOption('area');
+    await expect(classOf(0)).toHaveValue('area');
     await classOf(1).selectOption('landmark');
+    await classOf(2).selectOption('ignore');
 
     const svg = page.locator(
       '#drawingEditorSurface .drawing-editor-canvas-svg'
@@ -3106,28 +3092,25 @@ test.describe('a map from your drawing, step by step', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => window.stateManager?.getState()?.parameters?.map_file?.name
-          ),
-        { timeout: 30000 }
-      )
-      .toBe('station.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 2 shapes.',
+      { timeout: 30000 }
+    );
     // One door into the editor, step 3's: the control's own stays out.
     await expect(
       one.getByRole('button', { name: 'Open the drawing editor' })
     ).toHaveCount(0);
-    // A drawing not classed yet is raised whole, with no levels looked up,
-    // so the preview gives no warnings.
+    // The drawing is on the map as it is drawn, and the preview of it gives
+    // no warnings.
     await expect
-      .poll(() =>
-        page.evaluate(
-          () => window.stateManager?.getState()?.parameters?.map_file_kind
-        )
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file_kind
+          ),
+        { timeout: 15000 }
       )
-      .toBe('drawing');
+      .toBe('levels');
     await previewSettled(page);
     await expect(page.locator('#echoDrawerLabel')).not.toContainText('warning');
 

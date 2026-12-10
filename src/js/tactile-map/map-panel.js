@@ -314,6 +314,7 @@ function renderThroughEngine(getController) {
  * @param {string} paramName
  * @param {string} fileName
  * @param {string} svgText
+ * @param {boolean} [keepName] - the control goes on naming the person's file
  * @returns {boolean} Whether the control took it
  */
 export function setFileThroughControl(
@@ -5012,9 +5013,9 @@ class MapPanel {
         coneRows(cones, frame, edge)
       );
     }
-    // A drawing chosen in the control stays there until its shapes are
-    // classed: the model raises it whole, and this file would replace it. So
-    // does a file still on its way, or a picture still to be converted.
+    // A drawing chosen in the control stays there until its shapes are on
+    // the map, which this file would take the place of. So does a file still
+    // on its way, or a picture still to be converted.
     const arriving =
       this.mapType === 'drawing' && Boolean(this.heldFile?.dataset.picture);
     if (!arriving && (!this.holdsDrawing || this.drawing?.regions)) {

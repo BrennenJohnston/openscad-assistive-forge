@@ -2,8 +2,9 @@
  * The three map types end to end, by keyboard, from the chooser to Check
  * and print: a place map at "A building and its doors" with its curb ramps
  * and folded warnings; a route by bus and train with a journey picked and
- * the walk to its stop made; a map from a drawing, raised whole until its
- * shapes are classed, rendered into a zip whose README says what it is.
+ * the walk to its stop made; a map from a drawing, on the map as it is drawn
+ * until its shapes are classed, rendered into a zip whose README says what it
+ * is.
  * The panel passes an axe scan at every step, and the whole page at the
  * end. The address search, the map tiles (the University of Washington,
  * fetched 2026-11-01; OpenStreetMap contributors, ODbL) and the journey
@@ -195,7 +196,7 @@ test.describe('the three map types end to end', () => {
     await axeClean(page, 'route step 6');
   });
 
-  test('a map from a drawing: raised whole until classed, then classed, rendered, and its README says what it is', async ({
+  test('a map from a drawing: on the map as it is drawn, then classed, rendered, and its README says what it is', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -215,17 +216,44 @@ test.describe('the three map types end to end', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
+    // On the map at once, every shape at the floor level.
     await expect
       .poll(() => parameter(page, 'map_file'), { timeout: 30000 })
-      .toBe('station.svg');
-    // Not classed yet: the model raises the drawing whole.
-    await expect
-      .poll(() => parameter(page, 'map_file_kind'), { timeout: 10000 })
-      .toBe('drawing');
+      .toBe('levels_whole.svg');
+    expect(await parameter(page, 'map_file_kind')).toBe('levels');
+    const plate = async () => [
+      await parameter(page, 'map_width_mm'),
+      await parameter(page, 'map_height_mm'),
+    ];
+    expect(await plate()).toEqual([320, 220]);
+    await expect(
+      page.locator('#tactileMapSteps-step-1 .file-info')
+    ).toContainText('station.svg');
     await axeClean(page, 'drawing step 1');
 
     await nextStep(page, 2, "The drawing's real width");
-    await expect(page.locator('#tactileMapDrawingWidth')).toHaveValue('340');
+    const width = page.locator('#tactileMapDrawingWidth');
+    await expect(width).toHaveValue('340');
+    // A width typed is the map's at once, plate and drawing both.
+    for (const [mm, sheet] of [
+      ['170', [170, 120]],
+      ['340', [320, 220]],
+    ]) {
+      await width.fill(mm);
+      await width.press('Tab');
+      await expect.poll(plate, { timeout: 10000 }).toEqual(sheet);
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const { data } =
+                window.stateManager.getState().parameters.map_file;
+              return /viewBox="([^"]+)"/.exec(atob(data.split(',')[1]))[1];
+            }),
+          { timeout: 10000 }
+        )
+        .toBe(`0 0 ${sheet.join(' ')}`);
+    }
     await axeClean(page, 'drawing step 2');
     await nextStep(page, 3, 'Class the shapes');
     await tabTo(page, '#tactileMapEditDrawing');
@@ -237,8 +265,8 @@ test.describe('the three map types end to end', () => {
       '#drawingEditorSurface .drawing-editor-class-select'
     );
     await expect(selects).toHaveCount(2);
+    for (const i of [0, 1]) await expect(selects.nth(i)).toHaveValue('area');
     await selects.nth(0).selectOption('wall');
-    await selects.nth(1).selectOption('area');
     await tabTo(page, '#drawingEditorSurface .drawing-editor-apply');
     await page.keyboard.press('Enter');
     await expect(page.locator('#drawingEditorSurface')).toBeHidden();
@@ -305,9 +333,17 @@ test.describe('the three map types end to end', () => {
       'Your drawing: station.svg, 2 shapes.',
       { timeout: 15000 }
     );
+    // Its own map, of its own two shapes, in place of the sample's.
     await page.waitForTimeout(1500);
-    expect(await parameter(page, 'map_file')).toBe('station.svg');
-    expect(await parameter(page, 'map_file_kind')).toBe('drawing');
+    expect(
+      await page.evaluate(() =>
+        document
+          .getElementById('tactileMapPanel')
+          .__forgeMapPanel.plan.features.map((f) => f.class)
+      )
+    ).toEqual(['area', 'area']);
+    expect(await parameter(page, 'map_width_mm')).toBe(320);
+    expect(await parameter(page, 'map_file_kind')).toBe('levels');
     await expect(
       page.locator('#tactileMapSteps-step-1 .file-info')
     ).toContainText('station.svg');
@@ -400,10 +436,9 @@ test.describe('the three map types end to end', () => {
     await expect(page.locator('#tactileMapSteps-step-1 .file-info')).toHaveText(
       'streets.svg (converted from streets.png)'
     );
-    await expect(start).toHaveText('Convert again');
     await expect(next).toBeEnabled();
-    // Not classed yet, the model raises the whole of it: a picture's pixels
-    // are no millimeters, so it has a size that its plate holds.
+    // The whole of it is on the map: a picture's pixels are no millimeters,
+    // so it has a size that its plate holds, its margins around it.
     const sizes = () =>
       page.evaluate(() => {
         const p = window.stateManager.getState().parameters;
@@ -411,16 +446,55 @@ test.describe('the three map types end to end', () => {
         const mm = (name) =>
           Number(new RegExp(` ${name}="([\\d.]+)mm"`).exec(svg)?.[1]);
         return {
-          drawing: [mm('width'), mm('height')],
+          drawing: [mm('width'), mm('height')].map(Math.round),
           plate: [p.map_width_mm, p.map_height_mm],
+          kind: p.map_file_kind,
         };
       });
-    await expect
-      .poll(async () => (await sizes()).plate[0], { timeout: 10000 })
-      .toBeGreaterThanOrEqual(480);
-    const { drawing, plate } = await sizes();
-    expect(drawing).toEqual([480, 360]);
-    expect(plate[1]).toBeGreaterThanOrEqual(360);
+    await expect.poll(sizes, { timeout: 15000 }).toEqual({
+      drawing: [500, 380],
+      plate: [500, 380],
+      kind: 'levels',
+    });
+    // The streets and the buildings stand up, the ground between them does
+    // not: no shape of the plan is open where another shape stands.
+    const stands = await page.evaluate(async () => {
+      const { pointInPolygon } = await import('/src/js/svg-nesting.js');
+      const { plan } =
+        document.getElementById('tactileMapPanel').__forgeMapPanel;
+      const pts = (ring) => ring.map(([x, y]) => ({ x, y }));
+      const mm = 480 / 1200;
+      return [
+        ['a building', 130, 90],
+        ['a building in a block the streets go all around', 480, 340],
+        ['the ground of that block', 350, 260],
+        ['the ground of another block', 450, 180],
+        ['a street', 800, 210],
+        ['the lake', 600, 800],
+      ].map(([name, x, y]) => {
+        const at = { x: x * mm, y: y * mm };
+        const on = plan.features.some(
+          (f) =>
+            pointInPolygon(at, pts(f.ring)) &&
+            !(f.holes || []).some((hole) => pointInPolygon(at, pts(hole)))
+        );
+        return `${name}: ${on ? 'up' : 'flat'}`;
+      });
+    });
+    expect(stands).toEqual([
+      'a building: up',
+      'a building in a block the streets go all around: up',
+      'the ground of that block: flat',
+      'the ground of another block: flat',
+      'a street: up',
+      'the lake: up',
+    ]);
+    // The picture can still be converted at other settings.
+    await expect(start).toBeVisible();
+    await expect(start).toHaveText('Convert again');
+    await expect(page.locator('#tactileMapSteps-step-1 .file-info')).toHaveText(
+      'streets.svg (converted from streets.png)'
+    );
     // Past the moment the editor opened by itself, before.
     await page.waitForTimeout(1500);
     await expect(surface).toBeHidden();
@@ -430,8 +504,6 @@ test.describe('the three map types end to end', () => {
     await axeClean(page, 'photo step 1');
 
     // Cropped in step 1 after it converted: converted again, in the steps.
-    const whole = await parameter(page, 'map_file');
-    expect(whole).toBe('streets.svg');
     const dataOf = () =>
       page.evaluate(
         () => window.stateManager.getState().parameters.map_file.data
@@ -472,7 +544,7 @@ test.describe('the three map types end to end', () => {
     await expect(held).toHaveText(said);
   });
 
-  test('a small line picture: enlarged before its lines are found, the editor one press away in every step, and Apply classes waits for the classes', async ({
+  test('a small line picture: enlarged before its lines are found, on the map at the width typed with no need of the editor, and the editor one press away in every step', async ({
     page,
   }) => {
     test.setTimeout(240_000);
@@ -525,46 +597,124 @@ test.describe('the three map types end to end', () => {
     );
     // Four times its pixels, and the conversion says so.
     const box = await page.evaluate(() => {
-      const data = window.stateManager.getState().parameters.map_file.data;
-      return /viewBox="([^"]+)"/.exec(atob(data.split(',')[1]))[1];
+      const { drawing } =
+        document.getElementById('tactileMapPanel').__forgeMapPanel;
+      return /viewBox="([^"]+)"/.exec(drawing.svg)[1];
     });
     expect(box).toBe('0 0 1200 960');
     await expect(page.locator('.ink-controls-summary').first()).toContainText(
       /Enlarged to 1200 px wide first, so its lines stay smooth at [\d.]+ mm\./
     );
 
-    // The door stands under the line that names the drawing, the step's own
-    // action until classes are applied.
+    // The door stands under the line that names the drawing; the drawing is
+    // on the map already, and the picture can still be converted again.
     const door = page.locator('#tactileMapEditDrawing');
     await expect(page.locator('#tactileMapSteps-step-1').locator(door)).toBeVisible();
-    await expect(door).toHaveClass(/btn-primary/);
+    await expect
+      .poll(() => parameter(page, 'map_file_kind'), { timeout: 15000 })
+      .toBe('levels');
+    await expect(door).toHaveClass(/btn-secondary/);
+    await expect(start).toBeVisible();
+    await expect(start).toHaveText('Convert again');
+    await expect(page.locator('#tactileMapSteps-step-1 .file-info')).toHaveText(
+      'circuit.svg (converted from circuit.png)'
+    );
     await axeClean(page, 'small picture step 1');
     await nextStep(page, 2, "The drawing's real width");
     await expect(door).toBeHidden();
+    // 100 mm for the picture's 300 pixels: its lines span 262 of them, 87 mm.
+    await page.locator('#tactileMapDrawingWidth').fill('100');
+    await page.locator('#tactileMapDrawingWidth').press('Tab');
+    await expect
+      .poll(async () => Number(await parameter(page, 'map_width_mm')), {
+        timeout: 15000,
+      })
+      .toBeLessThan(112);
+    expect(Number(await parameter(page, 'map_width_mm'))).toBeGreaterThan(104);
     await nextStep(page, 3, 'Class the shapes');
     await expect(page.locator('#tactileMapSteps-step-3').locator(door)).toBeVisible();
     await nextStep(page, 4, 'Apply classes');
     const next = page.locator('#tactileMapSteps-next');
+    await expect(next).toBeEnabled();
+    const note = page.locator('#tactileMapApplyNote');
+    await expect(note).toHaveText(
+      'The drawing is on the map as it is drawn. To raise a line higher or take a shape off, press Edit drawing as a map. If it is right as it is, go on to the next step.'
+    );
+    await axeClean(page, 'small picture step 4');
+
+    const surface = page.locator('#drawingEditorSurface');
+    const selects = surface.locator('.drawing-editor-class-select');
+    const openDoor = async () => {
+      await tabTo(page, '#tactileMapEditDrawing');
+      await page.keyboard.press('Enter');
+      await expect(surface.locator('.drawing-editor').first()).toHaveAttribute(
+        'data-purpose',
+        'map',
+        { timeout: 60000 }
+      );
+      await expect(surface).toBeVisible();
+    };
+    await openDoor();
+    // The picture shows the diagram's lines, open between them as on the map.
+    const lines = surface.locator(
+      '[data-layer="regions"] path[data-look="level-1-area"]'
+    );
+    await expect(lines.first()).toBeVisible();
+    await expect(
+      surface.locator('[data-layer="regions"] path[data-look="opening"]')
+    ).not.toHaveCount(0);
+    // A press four pixels off a line, on the open ground beside it, is for
+    // the line: its Class menu takes the focus.
+    const beside = await lines.first().evaluate((path) => {
+      const m = path.getScreenCTM();
+      const lookAt = (x, y) => document.elementFromPoint(x, y)?.dataset.look;
+      const all = path.getTotalLength();
+      for (let i = 0; i < 400; i += 1) {
+        const p = path.getPointAtLength((all * i) / 400);
+        const [x, y] = [m.a * p.x + m.e, m.d * p.y + m.f];
+        for (const [dx, dy] of [
+          [4, 0],
+          [-4, 0],
+          [0, 4],
+          [0, -4],
+        ]) {
+          if (lookAt(x + dx, y + dy) === 'opening')
+            return { x: x + dx, y: y + dy, key: path.dataset.region };
+        }
+      }
+      return null;
+    });
+    expect(beside).not.toBeNull();
+    await page.mouse.click(beside.x, beside.y);
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.dataset.original)
+      )
+      .toBe(beside.key);
+
+    // Every shape taken off: the step says so, and Next waits.
+    await surface.getByRole('button', { name: 'Choose several' }).click();
+    const bar = surface.locator('.drawing-editor-choose-bar');
+    await surface.getByRole('button', { name: 'All', exact: true }).click();
+    await surface
+      .getByLabel('Class for the chosen shapes')
+      .selectOption('ignore');
+    await bar.getByRole('button', { name: 'Set class' }).click();
+    await surface.locator('.drawing-editor-apply').click();
+    await expect(surface).toBeHidden();
     await expect(next).toBeDisabled();
     await expect(page.locator('#tactileMapSteps-reason')).toHaveText(
       'Apply classes in the editor first.'
     );
-    const note = page.locator('#tactileMapApplyNote');
     await expect(note).toHaveText(
-      'Nothing is on the map yet. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.'
+      'Every shape is set to Ignore, so nothing is on the map. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.'
     );
-    await axeClean(page, 'small picture step 4');
-    await tabTo(page, '#tactileMapEditDrawing');
-    await page.keyboard.press('Enter');
-    await expect(
-      page.locator('#drawingEditorSurface .drawing-editor').first()
-    ).toHaveAttribute('data-purpose', 'map', { timeout: 60000 });
-    await page
-      .locator('#drawingEditorSurface .drawing-editor-class-select')
-      .first()
-      .selectOption('wall');
-    await page.locator('#drawingEditorSurface .drawing-editor-apply').click();
-    await expect(page.locator('#drawingEditorSurface')).toBeHidden();
+    await expect(door).toHaveClass(/btn-primary/);
+
+    await openDoor();
+    await selects.first().selectOption('wall');
+    await surface.locator('.drawing-editor-apply').click();
+    await expect(surface).toBeHidden();
     await expect(door).toBeFocused();
     await expect(door).toHaveClass(/btn-secondary/);
     await expect(note).toHaveText(
@@ -616,9 +766,10 @@ test.describe('the three map types end to end', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
-    await expect
-      .poll(() => parameter(page, 'map_file'), { timeout: 30000 })
-      .toBe('station.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 9 shapes.',
+      { timeout: 30000 }
+    );
     await nextStep(page, 2, "The drawing's real width");
     await nextStep(page, 3, 'Class the shapes');
     await tabTo(page, '#tactileMapEditDrawing');
