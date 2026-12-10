@@ -1034,10 +1034,8 @@ function gapsOf({ comp, comps, work, dt, sk, half }, W, H) {
     const ex = (i % W) - from.x;
     const ey = (i - (i % W)) / W - from.y;
     let ahead = ex * hx + ey * hy;
-    const aside = Math.abs(ex * hy - ey * hx);
-    if (aside > 4 * h) continue;
     // A line whose tip hooks to one side goes on from the tip, its own way.
-    if (aside > h + 1) {
+    if (Math.abs(ex * hy - ey * hx) > h + 1) {
       from = middle([i]);
       ahead = 0;
     }
@@ -1053,7 +1051,6 @@ function gapsOf({ comp, comps, work, dt, sk, half }, W, H) {
       const j = y * W + x;
       if (out < 0) {
         if (comp[j] < 0) out = t;
-        else if (t > ahead + 2 * h + 2) break;
       } else if (comp[j] >= 0) {
         if (work[j] && t - out <= GAP_WIDTHS * widthOf(h)) {
           hit = t;

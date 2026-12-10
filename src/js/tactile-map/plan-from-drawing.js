@@ -61,6 +61,7 @@ import {
   areaOf,
   centroid,
   nestingBySet,
+  nestingOf,
   ringsFromPathData,
 } from '../ring-geometry.js';
 import { rasterizeRings, ridgeWidthOfRings } from '../shape-thickness.js';
@@ -854,13 +855,12 @@ export function regionsAsDrawn(elements) {
   );
   const all = rings.flatMap((own, i) => own.map((ring) => ({ i, ring })));
   const pieces = piecesOf(elements);
-  const nesting = nestingBySet(
-    all.map(({ ring }) => ring),
-    all.map(({ i }) => pieces[i])
-  );
   const cuts = cutsOf(
     elements,
-    nesting.map(({ parent }, n) => ({ i: all[n].i, parent }))
+    nestingOf(all.map(({ ring }) => ring)).map(({ parent }, n) => ({
+      i: all[n].i,
+      parent,
+    }))
   );
   const paper = (el) =>
     el.autoRole === 'ignore' ||
