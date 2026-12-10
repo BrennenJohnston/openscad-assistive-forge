@@ -279,13 +279,25 @@ let boundHeaderDoor = null;
 
 /**
  * Name the file parameters whose drawing editor has a door of its own, so the
- * header offers none for them. Called when a manifest loads; an empty list
- * clears it.
+ * header offers none for them, and their drawing is handed over as it is: not
+ * merged into one design, and no editor opened by itself. Called when a
+ * manifest loads; an empty list clears it.
  * @param {string[]} paramNames
  */
 export function setEditorDoorExclusions(paramNames) {
   editorDoorExclusions = new Set(paramNames || []);
   syncHeaderDoor();
+}
+
+let mapDrawingSizer = null;
+
+/**
+ * How a map's drawing is sized for its plate before the model reads it, from
+ * the panel that owns it; null when no such panel is up.
+ * @param {((svgText: string) => string)|null} fn
+ */
+export function setMapDrawingSizer(fn) {
+  mapDrawingSizer = fn;
 }
 
 /** The first registered door the header may open, if any. */
@@ -2518,6 +2530,8 @@ function createFileControl(
   // to choose a drawing, and by then the chunk is here.
   if (plateParams.length > 0) loadStencilEngine().catch(() => {});
 
+  // `data-picture="waiting"` while a picture chosen here is still to be
+  // converted: a host that writes to this control leaves it alone until then.
   const container = document.createElement('div');
   container.className = 'param-control param-control--file';
 
@@ -3239,6 +3253,7 @@ function createFileControl(
     if (!conversionDialog) {
       conversionDialog = createConversionDialog({
         onCancel: () => cancelConversion(),
+        stageText: isMapDrawing() ? { updating: 'Updating the map' } : {},
       });
     }
     return conversionDialog;
@@ -3492,6 +3507,27 @@ function createFileControl(
     statusCard.replaceChildren(...before.cardNodes);
     statusCard.style.display = before.cardDisplay;
     deferredEditorOpen = null;
+  }
+
+  /**
+   * Whether this control holds a map's drawing, whose shapes are classed one
+   * by one in the map's own editor (see setEditorDoorExclusions).
+   */
+  function isMapDrawing() {
+    return editorDoorExclusions.has(param.name);
+  }
+
+  /**
+   * The card for a drawing. A map's speaks only of what stops or limits its
+   * drawing: the rest of the card is about a charm.
+   */
+  function showStatusCard(analysis) {
+    updateStatusCard(analysis);
+    const speaks =
+      !isMapDrawing() ||
+      analysis.status === 'too_complex' ||
+      analysis.status === 'unsupported';
+    statusCard.style.display = speaks ? '' : 'none';
   }
 
   function updateStatusCard(analysis, extraWarnings = null) {
@@ -3832,7 +3868,8 @@ function createFileControl(
     reopenSentence = (n) => EDITOR_S.cropped(n);
     try {
       await applyTracedImage(inkControls.getSettings(), {
-        announceResult: false,
+        // The editor says the crop as it opens; a map's drawing opens none.
+        announceResult: isMapDrawing(),
         startedBy: 'person',
       });
     } catch {
@@ -4299,6 +4336,7 @@ function createFileControl(
           // and nothing is written yet; after the emit there is nothing to
           // cancel, and the model has the drawing.
           await checkpoint();
+          delete container.dataset.picture;
           emitFileValue(convertedFile);
           if (fileUploadListener) {
             fileUploadListener(param.name, convertedFile);
@@ -4461,6 +4499,18 @@ function createFileControl(
 
     const { analyzeSvg, prepareSvg } = svgGeometry().preparer;
     try {
+      if (isMapDrawing()) {
+        linkAsksEditor = false;
+        currentSvgAnalysis = given || analyzeSvg(rawSvgText);
+        showStatusCard(currentSvgAnalysis);
+        if (currentSvgAnalysis.recommendation === 'reject') {
+          announceChange(
+            currentSvgAnalysis.warnings?.[0] || 'SVG is too complex to prepare'
+          );
+        }
+        return mapDrawingSizer ? mapDrawingSizer(rawSvgText) : rawSvgText;
+      }
+
       const stored = currentFileName
         ? getSvgPrepMetadata(currentFileName)
         : null;
@@ -4656,6 +4706,9 @@ function createFileControl(
     linkAsksEditor = fileInput.dataset.forgeOpenEditor === '1';
     delete fileInput.dataset.forgeOpenEditor;
     let file = chosen;
+    if (isRasterImageFile(file.name) && acceptsSvg) {
+      container.dataset.picture = 'waiting';
+    }
     if (fileExtensionOf(file.name) === 'dxf' && acceptsSvg) {
       try {
         file = await convertChosenDxf(file);
@@ -4809,6 +4862,8 @@ function createFileControl(
           fileInfo.removeAttribute('aria-busy');
           fileButton.disabled = false;
           preview.style.display = 'none';
+          // A picture that could not be read is not waiting to be converted.
+          if (traceProgress.root.hidden) delete container.dataset.picture;
           announceChange(`Image conversion failed: ${err.message}`);
           console.error('[ImageImport] Conversion error:', err);
         }
@@ -4875,6 +4930,7 @@ function createFileControl(
    */
   function forgetPicture() {
     if (traceRunner && traceRunner.isRunning()) traceRunner.cancel();
+    delete container.dataset.picture;
     traceProgress.finish();
     traceProgress.hide();
     inkControlsContainer.hidden = true;
@@ -5004,8 +5060,7 @@ function createFileControl(
       currentRawSvg = rawSvg;
       currentPlan = (stored && stored.prepPlan) || null;
       currentSvgAnalysis = await analyzeSvgAsync(rawSvg);
-      updateStatusCard(currentSvgAnalysis);
-      statusCard.style.display = '';
+      showStatusCard(currentSvgAnalysis);
     }
     return true;
   }
