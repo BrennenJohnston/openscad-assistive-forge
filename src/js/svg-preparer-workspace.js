@@ -1351,7 +1351,7 @@ export function createSvgPrepWorkspace(containerEl) {
   const paneViews = new Map();
   /** Paints the shape under the pointer or the walk, in every picture. */
   let paintPointed = () => {};
-  /** What the hosting editor wants to hear about the picture. */
+  /** What the hosting editor wants to hear about the picture and the list. */
   let hostHooks = {};
 
   // ARIA live region for role-change and preview announcements: the
@@ -2902,6 +2902,12 @@ export function createSvgPrepWorkspace(containerEl) {
         liveRegion.textContent = sentence;
         return true;
       }
+      // A host whose shapes carry something other than a role turns its own
+      // shapes off.
+      if (typeof hostHooks.onDeleteKey === 'function') {
+        hostHooks.onDeleteKey(rows);
+        return true;
+      }
       applyRole(rows, 'ignore', { announce: true });
       return true;
     }
@@ -2965,6 +2971,8 @@ export function createSvgPrepWorkspace(containerEl) {
   let selected = new Set();
   /** Where a Shift range starts: the last row chosen on its own. */
   let selectionAnchor = null;
+  /** A plain press on a row adds or removes it, as Ctrl does. */
+  let rowsToggle = false;
 
   function selectionSentence() {
     if (selected.size === 0) return 'Nothing selected.';
@@ -3020,26 +3028,41 @@ export function createSvgPrepWorkspace(containerEl) {
         : 'Remove from list';
   }
 
-  /** Every row, in one press (Ctrl+A). */
+  /** Every row the list shows, in one press (Ctrl+A). */
   function selectAllRows() {
-    const all = new Set(liveElements.map((_, i) => i));
-    selectionAnchor = all.size > 0 ? 0 : null;
-    setSelection(all, { announce: false });
-    const sentence =
-      all.size === 1
-        ? 'All 1 shape selected.'
-        : `All ${all.size} shapes selected.`;
-    liveRegion.textContent = sentence;
+    const all = new Set(
+      [...refs.objects.querySelectorAll('.svg-prep-object')]
+        .filter((row) => !row.hidden)
+        .map((row) => parseInt(row.dataset.index, 10))
+    );
+    selectionAnchor = all.size > 0 ? Math.min(...all) : null;
+    setSelection(all, {
+      sentence:
+        all.size === 1
+          ? 'All 1 shape selected.'
+          : `All ${all.size} shapes selected.`,
+    });
   }
 
-  /** Change the selection and say what it is now. */
-  function setSelection(next, { announce: say = true } = {}) {
+  /**
+   * Change the selection and say what it is now, unless the hosting editor
+   * answers that it counts the shapes in its own words.
+   *
+   * @param {Set<number>} next
+   * @param {object} [options]
+   * @param {boolean} [options.announce] - Say it
+   * @param {string|null} [options.sentence] - What to say, or the count
+   * @param {number|null} [options.row] - The one row added or removed
+   */
+  function setSelection(
+    next,
+    { announce: say = true, sentence = null, row = null } = {}
+  ) {
     selected = next;
     renderSelection();
-    if (say) {
-      const sentence = selectionSentence();
-      liveRegion.textContent = sentence;
-    }
+    const told =
+      hostHooks.onSelectionChange?.([...selected], { say, row }) === true;
+    if (say && !told) liveRegion.textContent = sentence || selectionSentence();
   }
 
   function clearSelection() {
@@ -3055,10 +3078,14 @@ export function createSvgPrepWorkspace(containerEl) {
    * row from the last single choice to this one, which is what every list
    * people already use does.
    */
-  function chooseRow(index, { toggle = false, range = false } = {}) {
+  function chooseRow(
+    index,
+    { toggle = false, range = false, announce: say = true } = {}
+  ) {
     if (!Number.isInteger(index) || index < 0) return;
     const next = new Set(selected);
-    if (range && selectionAnchor !== null) {
+    const ranged = range && selectionAnchor !== null;
+    if (ranged) {
       const from = Math.min(selectionAnchor, index);
       const to = Math.max(selectionAnchor, index);
       for (let i = from; i <= to; i++) next.add(i);
@@ -3071,7 +3098,10 @@ export function createSvgPrepWorkspace(containerEl) {
       next.add(index);
       selectionAnchor = index;
     }
-    setSelection(next);
+    setSelection(next, {
+      announce: say,
+      row: toggle && !ranged ? index : null,
+    });
   }
 
   /**
@@ -3091,7 +3121,7 @@ export function createSvgPrepWorkspace(containerEl) {
       return;
     }
     chooseRow(parseInt(row.dataset.index, 10), {
-      toggle: e.ctrlKey || e.metaKey,
+      toggle: rowsToggle || e.ctrlKey || e.metaKey,
       range: e.shiftKey,
     });
   }
@@ -3126,7 +3156,7 @@ export function createSvgPrepWorkspace(containerEl) {
     if (!row || e.target !== row) return;
     e.preventDefault();
     chooseRow(parseInt(row.dataset.index, 10), {
-      toggle: e.ctrlKey || e.metaKey,
+      toggle: rowsToggle || e.ctrlKey || e.metaKey,
       range: e.shiftKey,
     });
   }
@@ -4049,6 +4079,8 @@ export function createSvgPrepWorkspace(containerEl) {
     hostHooks = {
       onPictureChoose: callbacks.onPictureChoose,
       onPictureWalk: callbacks.onPictureWalk,
+      onSelectionChange: callbacks.onSelectionChange,
+      onDeleteKey: callbacks.onDeleteKey,
     };
     walkIndex = null;
     swallowClick = false;
@@ -4474,6 +4506,18 @@ export function createSvgPrepWorkspace(containerEl) {
     getOffsetOverrides,
     getDeletedIndices,
     getLayerAssignments,
+    /** The rows selected, in the list's own numbering. */
+    getSelectedIndices: () => [...selected],
+    /** Select exactly these rows; the hosting editor says so itself. */
+    setSelectedIndices: (indices) => {
+      selectionAnchor = null;
+      setSelection(new Set(indices), { announce: false });
+    },
+    chooseRow,
+    /** Whether a plain press on a row adds or removes it. */
+    setRowsToggle: (on) => {
+      rowsToggle = on === true;
+    },
     isCombining,
     whenCombined,
     setDesignWidthMm,

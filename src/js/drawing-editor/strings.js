@@ -259,6 +259,8 @@ export const EDITOR_STRINGS = Object.freeze({
   /** The status line as the highlight moves in the map purpose. A11Y (two shapes). */
   mapHighlighting: (name, cls) => `${name}, ${cls}.`,
   mapHighlightingUnclassed: (name) => `${name}, no class yet.`,
+  /** The same, for a shape chosen with Choose several. A11Y. */
+  mapHighlightingChosen: (sentence) => sentence.replace(/\.$/, ', chosen.'),
 
   // ── The regions table ──────────────────────────────────────────────────
   regionsCaption: 'Regions in this drawing',
@@ -338,6 +340,35 @@ export const EDITOR_STRINGS = Object.freeze({
   classReverted: (name, cls) => `Class of ${name} back to ${cls}.`,
   /** The command label, heard again on redo. */
   labelSetClass: (name, cls) => `${name} set to ${cls}`,
+
+  // ── Choose several ─────────────────────────────────────────────────────
+  /** The button above the list that shows a checkbox on each row. */
+  chooseSeveral: 'Choose several',
+  /** After it is pressed. A11Y. */
+  chooseHelp:
+    'Choose shapes in the list or on the picture, then set their class.',
+  /** A row's checkbox, by its shape's name. A11Y. */
+  chooseShape: (name) => `Choose ${name}`,
+  /** How many are chosen: the group's name, and said as it changes. A11Y. */
+  shapesChosen: (n, total) =>
+    `${n} of ${count(total, 'shape', 'shapes')} chosen.`,
+  /** One shape chosen on the picture or its row, or let go. A11Y. */
+  shapeChosen: (name, n, total) => `${name} chosen, ${n} of ${total}.`,
+  shapeNotChosen: (name, n, total) => `${name} not chosen, ${n} of ${total}.`,
+  /** Choose every shape the list shows, or none. */
+  chooseAll: 'All',
+  chooseNone: 'None',
+  /** The menu of classes for the shapes chosen, and its button. A11Y. */
+  chooseClass: 'Class for the chosen shapes',
+  setClass: 'Set class',
+  /** Set class with nothing chosen. A11Y. */
+  chooseFirst: 'Choose a shape first.',
+  /** After Set class, or the Delete key. A11Y. */
+  shapesSet: (n, cls) => `${count(n, 'shape', 'shapes')} set to ${cls}.`,
+  /** The command label, heard again on redo. */
+  labelSetClasses: (n, cls) => `${count(n, 'shape', 'shapes')} set to ${cls}`,
+  /** After Undo takes it back. A11Y. */
+  shapesReverted: (n) => `${count(n, 'shape', 'shapes')} back as they were.`,
 
   // ── The marks: the destination and You are here ────────────────────────
   /** The button that puts You are here at the middle of the view. */
@@ -460,6 +491,7 @@ export const EDITOR_STRINGS = Object.freeze({
   mapLegendSymbol: 'Symbol level',
   mapLegendTop: 'Top level',
   mapLegendOff: 'Off, not on the map',
+  mapLegendChosen: 'Chosen',
   /** After a plate's largest few loose pieces, the rest, counted. */
   moreIslands: (plate, n) =>
     `And ${count(n, 'more loose piece', 'more loose pieces')} on plate ${plate}, all smaller.`,
