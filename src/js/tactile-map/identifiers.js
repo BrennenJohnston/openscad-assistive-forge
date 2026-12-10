@@ -1,8 +1,8 @@
 /**
  * The number a named thing carries on the map, and where it stands.
  *
- * The Labels switch says what a number is made of, one of three: a braille
- * wedge (the embosser's assembly map's form: the number sign and the digits
+ * The Labels switch says whether there are numbers, and what one is made of,
+ * one of three: a braille wedge (the embosser's assembly map's form: the number sign and the digits
  * on a face that leans back toward the reader), a channel for braille label
  * tape that holds the braille number, or a raised bold numeral. The key
  * repeats the number in the same form beside the place's name (key-layout.js).
@@ -31,13 +31,24 @@ import { featureLevel, strokePolyline } from './levels-svg.js';
  */
 export const BAND_EDGE_MM = 9.525;
 
-/** What a number on the map and in the key is made of; wedges to start. */
+/**
+ * The Labels switch's choice with no number on the map and no key to print:
+ * the README and the PDF name the places.
+ */
+export const NO_LABELS = 'none';
+
+/** What a number on the map and in the key is made of. */
 export const LABEL_STYLES = Object.freeze([
+  { key: NO_LABELS, name: 'No labels' },
   { key: 'wedge', name: 'Braille wedges' },
   { key: 'tape', name: 'Braille label tape' },
   { key: 'raised', name: 'Raised numbers and letters' },
 ]);
 export const DEFAULT_LABEL_STYLE = 'wedge';
+
+/** Where the Labels switch starts on a map of a type (map-types.js). */
+export const startingLabels = (type) =>
+  type === 'place' || type === 'route' ? NO_LABELS : DEFAULT_LABEL_STYLE;
 
 /**
  * Where a wedge stands when its place has no room by the usual rules

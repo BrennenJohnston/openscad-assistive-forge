@@ -40,6 +40,31 @@ const area = (id, x0, y0, x1, y1, extra = {}) => ({
 /** The default tape, 12.7 mm, in a channel 0.4 mm wider. */
 const ACROSS = 13.1;
 
+describe('labelPlan, with no labels', () => {
+  it('puts nothing on the map and warns of nothing: no number, channel or margin number, and the key names the places alone', () => {
+    const plan = emptyPlan(300, 200);
+    plan.features.push(
+      pt('pine', 'landmark', [80, 100], { name: 'Pine', what: 'Cafe' }),
+      area('hall', 150, 50, 250, 150, { name: 'Town Hall', number: 7 })
+    );
+    const out = labelPlan(plan, { labels: 'none' });
+    expect(out.plan.features.map((f) => f.id)).toEqual(['pine', 'hall']);
+    expect(out.plan.features.some((f) => 'number' in f)).toBe(false);
+    expect(plan.features[1].number).toBe(7);
+    expect(out.labels).toEqual([]);
+    expect(out.marks).toEqual([]);
+    expect(out.pending).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    expect(out.key.numbered).toBe(false);
+    expect(out.key.numbers.map((n) => n.name)).toHaveLength(2);
+    // Any of the three kinds puts both numbers on the map or beside it.
+    for (const labels of ['wedge', 'tape', 'raised']) {
+      const on = labelPlan(plan, { labels });
+      expect(on.marks.length + on.pending.length).toBe(2);
+    }
+  });
+});
+
 describe('labelPlan, at a point', () => {
   it('gives a short name a channel beside its symbol, and a name over six cells only its number', () => {
     const plan = emptyPlan(300, 200);

@@ -92,7 +92,7 @@ import {
   settingsForSet,
 } from './levels-svg.js';
 import { keyFor, keySentence, keyText } from './map-key.js';
-import { numberNamed } from './map-numbers.js';
+import { numberNamed, withoutNumbers } from './map-numbers.js';
 import { keyLabel, keyPieces, keyRows, KEY_LETTER_MM } from './key-layout.js';
 import { join3mf, joinStl, layKeyOnBeds } from './key-beds.js';
 import {
@@ -102,9 +102,10 @@ import {
   numberLabel,
 } from './map-labels.js';
 import {
-  DEFAULT_LABEL_STYLE,
   KEY_ONLY_SENTENCE,
   LABEL_STYLES,
+  NO_LABELS,
+  startingLabels,
   WEDGE_PLACES,
   bandPlan,
   crossesSeam,
@@ -488,10 +489,11 @@ class MapPanel {
       ? options.idStyle
       : ID_STYLES[0].key;
     // What a place's number is made of, on the map and in the key: the
-    // Labels switch.
-    this.labelStyle = LABEL_STYLES.some((w) => w.key === options.labels)
+    // Labels switch, at its start for the map's type until a person sets it.
+    this.labelsSet = LABEL_STYLES.some((w) => w.key === options.labels);
+    this.labelStyle = this.labelsSet
       ? options.labels
-      : DEFAULT_LABEL_STYLE;
+      : startingLabels(this.mapType);
     // Where a wedge goes when its place has no room by the usual rules: the
     // margin, or over the lines and edges on its place.
     this.wedgePlace = WEDGE_PLACES.some((w) => w.key === options.wedgePlace)
@@ -1315,6 +1317,34 @@ class MapPanel {
       x: once(plates.filter((p) => p.col > 0).map((p) => p.x - dx)),
       y: once(plates.filter((p) => p.row > 0).map((p) => p.y - dy)),
     };
+  }
+
+  /** Whether the map carries no labels: no numbers on it, and no key. */
+  noLabels() {
+    return (
+      Boolean(this.config.numberWedgesParam) && this.labelStyle === NO_LABELS
+    );
+  }
+
+  /** The Labels switch at its start for the map's type, until a person sets it. */
+  startLabels() {
+    const style = startingLabels(this.mapType);
+    if (this.labelsSet || style === this.labelStyle) return;
+    this.labelStyle = style;
+    if (this.refs.labels) this.refs.labels.value = style;
+    this.syncTapeParts();
+    this.syncWedgeParts();
+    this.schedule(0);
+  }
+
+  /** The plan with its places numbered, or with no number at No labels. */
+  numbered(plan) {
+    return this.noLabels() ? withoutNumbers(plan) : numberNamed(plan);
+  }
+
+  /** The key in one sentence, after a draft's; nothing when no key prints. */
+  keyNote() {
+    return this.noLabels() ? '' : ` ${keySentence(this.labeled().key)}`;
   }
 
   /** Whether the map and the key carry label tape. */
@@ -2333,9 +2363,9 @@ class MapPanel {
     add('bed', styleSelect);
     this.refs.idStyle = styleSelect;
 
-    // What a place's number and the key's words are made of: braille
-    // wedges, braille label tape, or raised numbers and letters. The tape's
-    // grade and cut show only for tape.
+    // Whether the map carries labels, and what a place's number and the
+    // key's words are made of: braille wedges, braille label tape, or raised
+    // numbers and letters. The tape's grade and cut show only for tape.
     if (this.config.numberWedgesParam) {
       const labelsLabel = el('label', 'braille-panel-label', 'Labels');
       labelsLabel.htmlFor = 'tactileMapLabels';
@@ -2351,6 +2381,7 @@ class MapPanel {
       labelsSelect.value = this.labelStyle;
       labelsSelect.addEventListener('change', () => {
         this.labelStyle = labelsSelect.value;
+        this.labelsSet = true;
         this.syncTapeParts();
         this.syncWedgeParts();
         this.schedule(0);
@@ -2810,6 +2841,7 @@ class MapPanel {
     if (!type) return;
     this.mapType = type.key;
     this.lastType = type.key;
+    this.startLabels();
     this.syncFitBox();
     this.cueForType();
     this.trim = false;
@@ -3510,7 +3542,7 @@ class MapPanel {
         (judged.warning ? ` ${judged.warning}` : '') +
         (counts.leftOut ? ADDRESS_STRINGS.leftOut(counts.leftOut) : '') +
         this.bigNote(osm) +
-        ` ${keySentence(this.labeled().key)}` +
+        this.keyNote() +
         this.waitingConeNote(osm)
     );
     await this.steepIfWanted();
@@ -3606,7 +3638,7 @@ class MapPanel {
         (judged.warning ? ` ${judged.warning}` : '') +
         (travel?.words ? ADDRESS_STRINGS.journeyNote(travel.words) : '') +
         this.bigNote(osm) +
-        ` ${keySentence(this.labeled().key)}`
+        this.keyNote()
     );
     await this.steepIfWanted();
     await this.openDraft();
@@ -3632,7 +3664,7 @@ class MapPanel {
     const opened = this.plan;
     const order = rowOrder(opened.features);
     const rows = order.map((i) => opened.features[i]);
-    const svg = drawingFromPlan(numberNamed(opened), this.levelSettings(), {
+    const svg = drawingFromPlan(this.numbered(opened), this.levelSettings(), {
       order,
     });
     const initialClasses = Object.fromEntries(
@@ -3996,11 +4028,17 @@ class MapPanel {
       about: this.mapAbout(),
       keyPlates: this.keyPages.map((p) => ({ id: p.id, name: p.name })),
       keyBeds,
-      keyText: this.keyPages.length ? keyText(cleared.key) : '',
+      keyText:
+        this.keyPages.length || this.noLabels() ? keyText(cleared.key) : '',
       keyTape: this.keyPages.map((p) => ({ id: p.id, texts: p.tape })),
       pdfName: PDF_NAME,
       unspelled: pdf.unspelled,
       tape: this.usesTape() ? this.tapeSummary(cleared) : null,
+      labels:
+        !this.noLabels() ||
+        cleared.plan.features.some(
+          (f) => f.kind === 'channel' && f.on !== false
+        ),
       // Said as the sheet was cut: a map at a typed size is never trimmed.
       trimMm: this.view?.trimmed ? sheet.marginMm : 0,
       numbersInMargin: Object.values(sheet.band).some(
@@ -4023,7 +4061,7 @@ class MapPanel {
       extension,
       rendered,
       sets,
-      plan: numberNamed(this.plan),
+      plan: this.numbered(this.plan),
       readme,
       grid,
       pdf: pdf.bytes,
@@ -4128,8 +4166,8 @@ class MapPanel {
         .trimEnd()
         .split('\n'),
       labels,
-      tapeWidthMm: this.tapeWidth(),
-      tapeLine: tapeSentence(this.tapeSummary(labeled)),
+      tapeWidthMm: this.noLabels() ? 0 : this.tapeWidth(),
+      tapeLine: this.noLabels() ? '' : tapeSentence(this.tapeSummary(labeled)),
       colors: this.paperColors(),
     });
   }
@@ -4257,7 +4295,7 @@ class MapPanel {
    * map from your own drawing keeps the channels you drew.
    */
   labeled() {
-    if (this.source !== 'draft') {
+    if (this.source !== 'draft' && !this.noLabels()) {
       return {
         plan: numberNamed(this.plan),
         key: keyFor(this.plan, this.levelSettings()),
@@ -4334,7 +4372,7 @@ class MapPanel {
    * again until the grade changes.
    */
   measureTape(labeled) {
-    if (this.measuring || this.tapeStopped) return;
+    if (this.measuring || this.tapeStopped || this.noLabels()) return;
     const texts = this.tapeTexts(labeled);
     const grades = TAPE_GRADES.filter(
       (g) => this.tape.missing(texts, g.key).length > 0
@@ -4356,7 +4394,7 @@ class MapPanel {
    */
   async measureNow() {
     if (this.measuring) await this.measuring;
-    if (this.tapeStopped) return;
+    if (this.tapeStopped || this.noLabels()) return;
     const texts = this.tapeTexts(this.labeled());
     for (const g of TAPE_GRADES) {
       if (this.tape.missing(texts, g.key).length) {
@@ -4630,6 +4668,8 @@ class MapPanel {
     if (k) {
       const b = this.keyBeds().length;
       sentence += ` The key: ${k === 1 ? 'one piece' : `${k} pieces`} on ${b === 1 ? 'one bed' : `${b} beds`}.`;
+    } else if (this.layout && this.noLabels()) {
+      sentence += ' No labels, so no key prints.';
     }
     if (this.refs.summary.textContent !== sentence)
       this.refs.summary.textContent = sentence;

@@ -24,6 +24,7 @@ import {
   numberBraille,
   KEY_ONLY_SENTENCE,
   LABEL_STYLES,
+  startingLabels,
   DEFAULT_LABEL_STYLE,
   WEDGE_PLACES,
   LEAD,
@@ -165,13 +166,18 @@ describe('the wedge and the numeral, measured as the model builds them', () => {
     expect(brailleCells('\u2801 \u2800\u2803')).toEqual([[1], [], [], [1, 2]]);
   });
 
-  it('offers the three, one at a time, braille wedges to start', () => {
+  it('offers no labels, then the three kinds, one at a time: none to start on a place or route map, braille wedges on one from a drawing', () => {
     expect(LABEL_STYLES.map((s) => s.name)).toEqual([
+      'No labels',
       'Braille wedges',
       'Braille label tape',
       'Raised numbers and letters',
     ]);
     expect(DEFAULT_LABEL_STYLE).toBe('wedge');
+    expect(startingLabels('place')).toBe('none');
+    expect(startingLabels('route')).toBe('none');
+    expect(startingLabels('drawing')).toBe('wedge');
+    expect(startingLabels(null)).toBe('wedge');
   });
 });
 
