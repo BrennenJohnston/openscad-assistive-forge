@@ -520,6 +520,8 @@ export const EDITOR_STRINGS = Object.freeze({
     `Keeping ${w} % of the width and ${h} % of the height.`,
   cropStartsOver:
     'A crop starts the shape list over: roles, layers and deletions belong to the shapes as they are now.',
+  /** The same place, where the shapes keep what was chosen for them. A11Y. */
+  cropKeepsClasses: 'The shapes that stay keep their class.',
   cropped: (n) => `Cropped. ${count(n, 'shape', 'shapes')}.`,
   cropNothing: 'The crop would keep nothing of the picture.',
   undoCrop: 'Undo crop',

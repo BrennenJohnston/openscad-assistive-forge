@@ -417,7 +417,11 @@ export function createDrawingEditor({
       const onCrop = callbacks.onCrop;
       leaveCropView();
       if (cropFirst) dismissSurface();
-      if (typeof onCrop === 'function') onCrop(rect, insets);
+      if (typeof onCrop !== 'function') return;
+      // A host that could not crop hands back the sentence that says so.
+      Promise.resolve(onCrop(rect, insets)).then((sentence) => {
+        if (isOpen && typeof sentence === 'string') say(sentence);
+      });
     },
     onCancel: () => {
       leaveCropView();
@@ -425,15 +429,18 @@ export function createDrawingEditor({
     },
   });
 
-  /** Crop and Undo crop belong to the drawing view of a relief editor. */
+  /** Crop and Undo crop belong to the drawing view, for a host that crops. */
   function syncCrop() {
-    const drawing = purpose === 'relief' && view === 'drawing';
+    const drawing = purpose !== 'stencil' && view === 'drawing';
+    const onUndo = document.activeElement === undoCropBtn;
     cropBtn.hidden = !(drawing && typeof callbacks.onCrop === 'function');
     undoCropBtn.hidden = !(
       drawing &&
       callbacks.cropUndoable === true &&
       typeof callbacks.onUndoCrop === 'function'
     );
+    // The button that has the keyboard never goes away from under it.
+    if (onUndo && undoCropBtn.hidden) cropBtn.focus();
   }
 
   function svgDataUrl(svg) {
@@ -484,6 +491,7 @@ export function createDrawingEditor({
       insets: callbacks.cropInsets || {},
       returnTo: cropBehindMore ? moreBtn : returnTo,
       ...(sentences ? { sentences } : {}),
+      ...(purpose === 'map' ? { note: S.cropKeepsClasses } : {}),
     });
   }
 

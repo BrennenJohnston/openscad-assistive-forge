@@ -15,7 +15,11 @@
  * @license GPL-3.0-or-later
  */
 
-import { getEffectivePaint, parseSvgElements } from './svg-preparer.js';
+import {
+  analyzeSvg,
+  getEffectivePaint,
+  parseSvgElements,
+} from './svg-preparer.js';
 import { readDrawingBox } from './image-crop.js';
 
 export { readDrawingBox };
@@ -105,6 +109,60 @@ function formatNumber(n) {
 }
 
 /**
+ * The rectangle a drawing is clipped to, pulled inside the drawing, as the
+ * ring the clip uses and as the empty drawing the kept shapes go into.
+ */
+function startCrop(svgString, rect) {
+  const source = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+  const sourceRoot = source.querySelector('svg');
+  const box = sourceRoot ? readDrawingBox(sourceRoot) : null;
+  if (!box) throw new Error('The drawing has no size to crop within.');
+  const clip = clampRectToBox(rect, box);
+  const out = new DOMParser().parseFromString(
+    `<svg xmlns="${SVG_NS}"></svg>`,
+    'image/svg+xml'
+  );
+  const root = out.documentElement;
+  root.setAttribute(
+    'viewBox',
+    [clip.x, clip.y, clip.width, clip.height].map(formatNumber).join(' ')
+  );
+  root.setAttribute('width', formatNumber(clip.width));
+  root.setAttribute('height', formatNumber(clip.height));
+  return {
+    clip,
+    clipRing: [
+      { x: clip.x, y: clip.y },
+      { x: clip.x + clip.width, y: clip.y },
+      { x: clip.x + clip.width, y: clip.y + clip.height },
+      { x: clip.x, y: clip.y + clip.height },
+    ],
+    out,
+    root,
+  };
+}
+
+/** What a shape's rings cover, under the fill rule it really has. */
+function regionOf(element, rings) {
+  const rule = String(
+    getEffectivePaint(element, 'fill-rule') || 'nonzero'
+  ).toLowerCase();
+  return rule === 'evenodd' ? evenOddUnion(rings) : union(rings, []);
+}
+
+/** A path that looks as the shape did: its attributes, less the geometry. */
+function pathLike({ element, fill, stroke }, out) {
+  const path = out.createElementNS(SVG_NS, 'path');
+  for (const attr of Array.from(element.attributes)) {
+    if (GEOMETRY_ATTRIBUTES.has(attr.name)) continue;
+    path.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+  }
+  if (fill) path.setAttribute('fill', fill);
+  if (stroke) path.setAttribute('stroke', stroke);
+  return path;
+}
+
+/**
  * Clip a drawing to a rectangle.
  *
  * @param {string} svgString
@@ -113,17 +171,7 @@ function formatNumber(n) {
  * @throws {Error} when the string is not a drawing, or the rectangle keeps nothing
  */
 export function cropSvgDrawing(svgString, rect) {
-  const source = new DOMParser().parseFromString(svgString, 'image/svg+xml');
-  const sourceRoot = source.querySelector('svg');
-  const box = sourceRoot ? readDrawingBox(sourceRoot) : null;
-  if (!box) throw new Error('The drawing has no size to crop within.');
-  const clip = clampRectToBox(rect, box);
-  const clipRing = [
-    { x: clip.x, y: clip.y },
-    { x: clip.x + clip.width, y: clip.y },
-    { x: clip.x + clip.width, y: clip.y + clip.height },
-    { x: clip.x, y: clip.y + clip.height },
-  ];
+  const { clip, clipRing, out, root } = startCrop(svgString, rect);
 
   // The parser hands back one descriptor per subpath, transforms baked; a
   // shape is the element, so its subpaths are gathered back together here.
@@ -138,37 +186,16 @@ export function cropSvgDrawing(svgString, rect) {
     entry.rings.push(...ringsFromPathData(descriptor.pathData));
   }
 
-  const out = new DOMParser().parseFromString(
-    `<svg xmlns="${SVG_NS}"></svg>`,
-    'image/svg+xml'
-  );
-  const root = out.documentElement;
-  root.setAttribute(
-    'viewBox',
-    [clip.x, clip.y, clip.width, clip.height].map(formatNumber).join(' ')
-  );
-  root.setAttribute('width', formatNumber(clip.width));
-  root.setAttribute('height', formatNumber(clip.height));
-
   let kept = 0;
   let dropped = 0;
   for (const { descriptor, rings } of byElement.values()) {
-    const rule = String(
-      getEffectivePaint(descriptor.element, 'fill-rule') || 'nonzero'
-    ).toLowerCase();
-    const region = rule === 'evenodd' ? evenOddUnion(rings) : union(rings, []);
+    const region = regionOf(descriptor.element, rings);
     const clipped = region.length ? intersect(region, [clipRing]) : [];
     if (!clipped.length) {
       dropped += 1;
       continue;
     }
-    const path = out.createElementNS(SVG_NS, 'path');
-    for (const attr of Array.from(descriptor.element.attributes)) {
-      if (GEOMETRY_ATTRIBUTES.has(attr.name)) continue;
-      path.setAttribute(attr.name, attr.value);
-    }
-    if (descriptor.fill) path.setAttribute('fill', descriptor.fill);
-    if (descriptor.stroke) path.setAttribute('stroke', descriptor.stroke);
+    const path = pathLike(descriptor, out);
     path.setAttribute('d', ringsToPathData(clipped));
     root.appendChild(path);
     kept += 1;
@@ -180,4 +207,63 @@ export function cropSvgDrawing(svgString, rect) {
     dropped,
     rect: clip,
   };
+}
+
+/**
+ * Clip a drawing to a rectangle, shape by shape as the editor lists them
+ * (`analyzeSvg`: each ring of a path, a stroke as its outline), so what a
+ * person chose for a shape can follow it into the new drawing. A shape the
+ * edge cuts in two is two shapes there.
+ *
+ * @param {string} svgString
+ * @param {{x: number, y: number, width: number, height: number}} rect - In the drawing's units
+ * @param {number[]} [without] - Shapes to leave out, by their place in the list
+ * @returns {{svg: string, from: number[]}} `from[i]` is the place shape i of
+ *   the new drawing had in the old one
+ * @throws {Error} when the string is not a drawing
+ */
+export function cropSvgShapes(svgString, rect, without = []) {
+  const { clipRing, out, root } = startCrop(svgString, rect);
+  const leftOut = new Set(without);
+  const from = [];
+  // The rings of one path go into one path again, so that its holes are
+  // read as holes; a traced color's path is listed by its outer ring alone,
+  // so each piece of one is a path of its own.
+  let path = null;
+  let pathOf = null;
+  let d = [];
+  const putDown = () => {
+    if (d.length) {
+      path.setAttribute('d', d.join(' '));
+      root.appendChild(path);
+    }
+    path = null;
+    d = [];
+  };
+  analyzeSvg(svgString).elements.forEach((shape, index) => {
+    if (leftOut.has(index)) return;
+    const { element } = shape;
+    const region = regionOf(element, ringsFromPathData(shape.pathData));
+    const clipped = region.length ? intersect(region, [clipRing]) : [];
+    for (const ring of clipped) {
+      if (
+        path === null ||
+        pathOf !== element ||
+        element.hasAttribute('data-colour')
+      ) {
+        putDown();
+        path = pathLike(shape, out);
+        pathOf = element;
+        if (shape.strokeConverted) {
+          path.removeAttribute('style');
+          path.setAttribute('fill', shape.stroke);
+          path.setAttribute('stroke', 'none');
+        }
+      }
+      d.push(ringsToPathData([shape.ringHole ? [...ring].reverse() : ring]));
+      from.push(index);
+    }
+  });
+  putDown();
+  return { svg: new XMLSerializer().serializeToString(out), from };
 }

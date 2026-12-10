@@ -1939,21 +1939,96 @@ class MapPanel {
       this.sayDrawing('The drawing editor is not on this page.', true);
       return;
     }
-    const { analyzeSvg } = await import('../svg-preparer.js');
-    const analysis = analyzeSvg(drawing.svg);
-    editor.open(drawing.svg, analysis, {
-      purpose: 'map',
-      sourceName: drawing.name,
-      initialClasses: drawing.classes,
-      designWidthMm: this.drawingWidthMm,
-      designWidthKnown: true,
-      onApply: (result) => {
-        this.takeRegions(result);
-        backTo(opener);
-      },
-      onKeepOriginal: () => backTo(opener),
-      onClose: () => backTo(opener),
-    });
+    const [{ analyzeSvg }, { EDITOR_STRINGS }] = await Promise.all([
+      import('../svg-preparer.js'),
+      import('../drawing-editor/strings.js'),
+    ]);
+    const cropped = async (shown, rect) => {
+      const { cropSvgShapes } = await import('../svg-crop.js');
+      const classes = editor.getMapClasses?.() || {};
+      const removed = editor.getDeletedIndices?.() || [];
+      for (const index of removed) delete classes[index];
+      const { svg, from } = cropSvgShapes(shown.svg, rect, removed);
+      if (!from.length) return EDITOR_STRINGS.cropNothing;
+      const kept = {};
+      from.forEach((was, i) => {
+        if (classes[was]) kept[i] = classes[was];
+      });
+      show(
+        {
+          svg,
+          name: shown.name,
+          box: drawingBox(svg),
+          classes: kept,
+          regions: null,
+          from,
+          uncropped: { ...shown, classes, uncropped: null },
+        },
+        EDITOR_STRINGS.cropped
+      );
+      return null;
+    };
+    const uncropped = ({ from, uncropped: before }) => {
+      const now = editor.getMapClasses?.() || {};
+      const classes = { ...before.classes };
+      for (const was of from) delete classes[was];
+      from.forEach((was, i) => {
+        if (now[i]) classes[was] = now[i];
+      });
+      show({ ...before, classes }, EDITOR_STRINGS.cropUndone);
+    };
+    // A crop is of the drawing in the editor; the one kept here changes
+    // when classes are applied, as they do.
+    const show = (shown, sentence = null) => {
+      const analysis = analyzeSvg(shown.svg);
+      editor.open(shown.svg, analysis, {
+        purpose: 'map',
+        sourceName: shown.name,
+        initialClasses: shown.classes,
+        designWidthMm: this.widthOf(shown),
+        designWidthKnown: true,
+        ...(sentence
+          ? { openedSentence: sentence(analysis.elements.length) }
+          : {}),
+        ...(shown.box
+          ? {
+              onCrop: (rect) =>
+                cropped(shown, rect).catch((err) =>
+                  failedSentence(err, ADDRESS_STRINGS.notDone.crop)
+                ),
+            }
+          : {}),
+        cropUndoable: Boolean(shown.uncropped),
+        onUndoCrop: () => uncropped(shown),
+        onApply: (result) => {
+          this.keepDrawing(shown);
+          this.takeRegions(result);
+          backTo(opener);
+        },
+        onKeepOriginal: () => backTo(opener),
+        onClose: () => backTo(opener),
+      });
+    };
+    show(drawing);
+  }
+
+  /** How wide a crop of the drawing is, at the scale the drawing has. */
+  widthOf({ box }) {
+    const whole = this.drawing?.box;
+    if (!box || !whole || box.width === whole.width) return this.drawingWidthMm;
+    return (
+      Math.round((this.drawingWidthMm * box.width * 100) / whole.width) / 100
+    );
+  }
+
+  /** The drawing the editor held is the one kept here, at its own width. */
+  keepDrawing(drawing) {
+    if (drawing === this.drawing) return;
+    this.drawingWidthMm = this.widthOf(drawing);
+    this.drawing = drawing;
+    if (this.refs.drawingWidth)
+      this.refs.drawingWidth.value = String(this.drawingWidthMm);
+    this.syncFitBox();
   }
 
   /** The editor's Apply classes: the regions become this panel's plan. */
