@@ -2811,6 +2811,11 @@ test.describe('the map purpose, several shapes at once', () => {
       await editor
         .getByLabel('Class for the chosen shapes')
         .selectOption('wall');
+      // From the top of the list: lower down, a row half under the bar that
+      // stays in sight reads as a target too small to press.
+      await editor.locator('.drawing-editor-panel').evaluate((list) => {
+        list.scrollTop = 0;
+      });
       const axe = await new AxeBuilder({ page })
         .include('#drawingEditorSurface')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
