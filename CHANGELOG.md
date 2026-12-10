@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit drawing as a map** stands under the drawing in step 1 and in every
   later step but the width's, where only step 3 had it; **Apply classes**
   says what is on the map, and **Next** waits there until something is.
+- A thin, large model (a tactile map's plate) looks right in the 3D preview:
+  the bed grid no longer shows through it, and its top no longer shows its
+  underside color in bands. Seen from below, the grid no longer draws across
+  a model.
+- The grid opacity setting takes at once and outlives a bed size change,
+  where it waited for a theme change or a reload.
 
 ### Changed
 
