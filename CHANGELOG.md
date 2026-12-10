@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Choose several**, in the map's editor, gives many shapes one class: tick
+  them in the list, or press or box them on the picture, then **Set class**.
+  One Undo takes it back.
+
+### Fixed
+
+- Delete on a shape's row in the map's editor turns the shape off, where it
+  said so and changed nothing.
+
 ## [5.11.0] - 2026-12-04
 
 ### Added

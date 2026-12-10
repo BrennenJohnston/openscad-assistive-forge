@@ -18701,6 +18701,118 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   outline-offset: 2px;
 }
 
+/* Choose several: the button with All and None beside it, and the bar that
+   classes the shapes ticked. */
+.drawing-editor-choose,
+.drawing-editor-choose-whole {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.drawing-editor-choose {
+  margin: 0 0 var(--space-sm);
+}
+
+.drawing-editor-choose[hidden],
+.drawing-editor-choose-whole[hidden],
+.drawing-editor-choose-bar[hidden] {
+  display: none;
+}
+
+.drawing-editor-choose .btn,
+.drawing-editor-choose-bar .btn {
+  min-height: var(--size-touch-target);
+}
+
+.drawing-editor-choose-btn[aria-pressed='true'] {
+  background: var(--color-hover-bg);
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.drawing-editor-choose-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  min-width: 0;
+  margin: 0 0 var(--space-sm);
+  padding: 0 0 var(--space-xs);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-elevated, var(--color-bg-secondary));
+}
+
+/* Floated, a legend is laid out as any other child: unfloated it sits on the
+   fieldset's top edge, above the bar's own ground, and the rows scrolling
+   under the bar showed behind it. */
+.drawing-editor-choose-bar legend {
+  float: left;
+  flex-basis: 100%;
+  padding: var(--space-2xs) 0 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.drawing-editor-choose-bar label {
+  flex-basis: 100%;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.drawing-editor-choose-class {
+  flex: 1 1 8rem;
+  min-width: 0;
+  min-height: var(--size-touch-target);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.drawing-editor-choose-class:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* The bar stays at the top of the panel as a long list scrolls, where the
+   panel is tall enough to spare it (the surface measures, and keeps what
+   the keyboard reaches clear of it). */
+.drawing-editor[data-choose-sticks] .drawing-editor-choose-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-index-sticky);
+}
+
+/* A row's checkbox, its label the 44 px target around it. */
+.drawing-editor-choose-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-touch-target);
+  min-height: var(--size-touch-target);
+  cursor: pointer;
+}
+
+.drawing-editor-choose-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.drawing-editor-choose-check input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 .drawing-editor-class-heading {
   margin: 0 0 var(--space-xs);
   font-size: var(--font-size-sm);
@@ -19236,6 +19348,10 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   gap: var(--space-xs);
 }
 
+.drawing-editor-legend li[hidden] {
+  display: none;
+}
+
 .drawing-editor-legend-chip {
   width: 1.1em;
   height: 1.1em;
@@ -19280,6 +19396,12 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 
 .drawing-editor-map-legend [data-kind='level-3'] .drawing-editor-legend-chip {
   background: var(--drawing-editor-level-3);
+}
+
+/* The mark a chosen shape wears: a dashed ring on a dark edge. */
+.drawing-editor-map-legend [data-kind='chosen'] .drawing-editor-legend-chip {
+  background: transparent;
+  border: 2px dashed var(--color-focus);
 }
 
 .drawing-editor-map-legend [data-kind='off'] .drawing-editor-legend-chip {

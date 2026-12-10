@@ -2680,6 +2680,164 @@ test.describe('the map purpose on its canvas', () => {
   });
 });
 
+// Choose several: a plan of many shapes, classed a set at a time. Pressed for
+// real in both windows: on the short phone the list's sheet is hardly taller
+// than the bar, which stuck to its top and took every press meant for a row.
+test.describe('the map purpose, several shapes at once', () => {
+  const SHAPES = 12;
+  const ROOMS =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
+    Array.from(
+      { length: SHAPES },
+      (_, i) =>
+        `<rect x="${10 + (i % 4) * 48}" y="${8 + Math.floor(i / 4) * 32}" width="30" height="20"/>`
+    ).join('') +
+    '</svg>';
+  for (const [width, height] of [
+    [1280, 720],
+    [412, 810],
+  ]) {
+    test(`at ${width} x ${height}: ticked in the list, pressed and boxed on the picture, then one class and one Undo`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => {
+        localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+        localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+      });
+      await page.goto('/?example=tactile-map&type=drawing');
+      await expect(page.locator('#tactileMapPanel')).toBeAttached({
+        timeout: 60000,
+      });
+      const notNow = page.locator('#saveProjectNotNow');
+      try {
+        await notNow.waitFor({ state: 'visible', timeout: 5000 });
+        await notNow.click();
+      } catch {
+        // no prompt
+      }
+      const drawer = page.locator('#mobileDrawerToggle');
+      if (
+        (await drawer.isVisible()) &&
+        (await drawer.getAttribute('aria-expanded')) === 'false'
+      ) {
+        await drawer.click();
+      }
+      await page.setInputFiles('#param-map_file', {
+        name: 'rooms.svg',
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(ROOMS),
+      });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => window.stateManager?.getState()?.parameters?.map_file?.name
+            ),
+          { timeout: 30000 }
+        )
+        .toBe('rooms.svg');
+      await goToStep(page, 3);
+      await page.locator('#tactileMapEditDrawing').click();
+      const editor = page.locator('#drawingEditorSurface');
+      await expect(editor.locator('.drawing-editor').first()).toHaveAttribute(
+        'data-purpose',
+        'map',
+        { timeout: 60000 }
+      );
+      const toggle = editor.locator('.drawing-editor-panel-toggle');
+      const setPanel = async (open) => {
+        if ((await toggle.getAttribute('aria-expanded')) !== String(open))
+          await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+      };
+      await setPanel(true);
+      const several = editor.getByRole('button', { name: 'Choose several' });
+      await several.click();
+      await expect(several).toHaveAttribute('aria-pressed', 'true');
+      const bar = editor.locator('.drawing-editor-choose-bar');
+      const count = bar.locator('legend');
+      const checks = editor.locator('.drawing-editor-choose-check input');
+      await expect(checks).toHaveCount(SHAPES);
+      await checks.nth(0).click();
+      await checks.nth(1).click();
+      await expect(count).toHaveText(`2 of ${SHAPES} shapes chosen.`);
+
+      // Up the list from its last row, what has the focus is in sight, not
+      // under the bar. A row can be taller than the phone's whole list, so
+      // any part of it will do.
+      await checks.nth(SHAPES - 1).focus();
+      for (let i = 0; i < 3 * (SHAPES - 1); i += 1) {
+        await page.keyboard.press('Shift+Tab');
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const el = document.activeElement;
+                const r = el.getBoundingClientRect();
+                for (let y = r.top + 1; y < r.bottom; y += 4) {
+                  const x = r.x + Math.min(r.width / 2, 20);
+                  if (el.contains(document.elementFromPoint(x, y))) return true;
+                }
+                return el.className;
+              }),
+            { timeout: 3000 }
+          )
+          .toBe(true);
+      }
+
+      await setPanel(false);
+      const region = (i) =>
+        editor.locator(`[data-layer="regions"] [data-region="${i}"]`);
+      await region(2).click({ force: true });
+      const status = editor.locator('.drawing-editor-status');
+      await expect(status).toHaveText(/ chosen, 3 of 12\.$/);
+      await region(2).click({ force: true });
+      await expect(status).toHaveText(/ not chosen, 2 of 12\.$/);
+      await editor.locator('.drawing-editor-tool[data-tool="marquee"]').click();
+      const from = await region(1).boundingBox();
+      const to = await region(6).boundingBox();
+      await page.mouse.move(from.x - 4, from.y - 4);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width + 4, to.y + to.height + 4, {
+        steps: 8,
+      });
+      await page.mouse.up();
+      // Shapes 1, 2, 5 and 6 are in the box; 0 and 1 were ticked already.
+      await expect(status).toHaveText('5 of 12 shapes chosen.');
+
+      await setPanel(true);
+      await editor
+        .getByLabel('Class for the chosen shapes')
+        .selectOption('wall');
+      const axe = await new AxeBuilder({ page })
+        .include('#drawingEditorSurface')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      expect(axe.violations).toEqual([]);
+      await bar.getByRole('button', { name: 'Set class' }).click();
+      await expect(status).toHaveText('5 shapes set to Wall.');
+      await expect(count).toHaveText(`0 of ${SHAPES} shapes chosen.`);
+      const classes = () =>
+        editor
+          .locator('.drawing-editor-class-select')
+          .evaluateAll((all) => all.map((s) => s.value));
+      const walls = [0, 1, 2, 5, 6];
+      expect(await classes()).toEqual(
+        Array.from({ length: SHAPES }, (_, i) =>
+          walls.includes(i) ? 'wall' : 'ignore'
+        )
+      );
+      await editor.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await classes()).toEqual(Array(SHAPES).fill('ignore'));
+      await several.click();
+      await expect(bar).toBeHidden();
+      await expect(checks).toHaveCount(0);
+    });
+  }
+});
+
 // The map purpose paints in the charm customizer's colors: a shape takes its
 // class's level (floor blue, symbol orange, top yellow-green) with a light edge
 // that reads on the dark ground, and a shape with no class is hatched. Before
@@ -2800,7 +2958,7 @@ test.describe('the map purpose in color', () => {
       '#drawingEditorSurface .drawing-editor-map-legend'
     );
     await expect(legend).toBeVisible();
-    await expect(legend.locator('li')).toHaveCount(4);
+    await expect(legend.locator('li:not([hidden])')).toHaveCount(4);
   });
 });
 

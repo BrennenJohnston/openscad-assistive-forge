@@ -108,7 +108,7 @@ describe('the canvas view', () => {
     document.body.innerHTML = '';
   });
 
-  it('draws the layers in order: art, edges, regions, plate, trim, highlight, marquee', () => {
+  it('draws the layers in order: art, edges, regions, plate, trim, highlight, chosen, marquee', () => {
     const layers = [...canvas.svg.querySelectorAll('[data-layer]')].map(
       (el) => el.dataset.layer
     );
@@ -119,6 +119,7 @@ describe('the canvas view', () => {
       'plate',
       'trim',
       'highlight',
+      'chosen',
       'marquee',
     ]);
     expect(canvas.svg.querySelector('defs pattern')).not.toBeNull();

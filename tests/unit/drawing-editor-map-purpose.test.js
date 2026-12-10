@@ -371,7 +371,7 @@ describe('the map purpose', () => {
     expect(legend.hidden).toBe(false);
     expect(legend.getAttribute('aria-label')).toBe(S.mapLegendLabel);
     expect(
-      [...legend.querySelectorAll('li')].map((li) => [
+      [...legend.querySelectorAll('li:not([hidden])')].map((li) => [
         li.dataset.kind,
         li.textContent,
       ])
@@ -1092,5 +1092,315 @@ describe("the editor's navigation", () => {
     expect(viewBox()[1]).toBeCloseTo(y0, 5);
     expect(S.mapCanvasHelp).toContain('Shift and arrows move the picture');
     expect(S.canvasHelp).toContain('Shift and arrows move the picture');
+  });
+});
+
+describe('choose several', () => {
+  /** Two buildings, one on, and a named place, off. */
+  const DRAFT = {
+    draft: true,
+    initialClasses: { 0: 'area' },
+    features: [
+      { id: 'a', class: 'area', kind: 'area', on: true },
+      { id: 'b', class: 'area', kind: 'area', on: false },
+      { id: 'c', class: 'landmark', kind: 'point', on: false },
+    ],
+    mmPerM: 0.5,
+  };
+  const BOX = {
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 200,
+    right: 400,
+    bottom: 200,
+  };
+  const NAMES = ['Circle 1 (r=10)', 'Circle 2 (r=10)', 'Circle 3 (r=10)'];
+  const find = (selector) => surface.querySelector(selector);
+  const action = (name) => find(`[data-action="${name}"]`);
+  const several = () => action('choose-several');
+  const bar = () => find('.drawing-editor-choose-bar');
+  const count = () => bar().querySelector('legend').textContent;
+  const checks = () =>
+    rows().map((r) => r.querySelector('.drawing-editor-choose-check input'));
+  const ticked = () => checks().map((box) => box?.checked);
+  const classes = () => [0, 1, 2].map((i) => selectOf(i).value);
+  const svg = () => find('.drawing-editor-canvas-svg');
+  const regionAt = (i) =>
+    find(
+      `.drawing-editor-canvas-svg [data-layer="regions"] [data-region="${i}"]`
+    );
+  const marked = () =>
+    surface.querySelectorAll('[data-layer="chosen"] .svg-prep-selected-path')
+      .length;
+  const undoButton = () =>
+    find('.drawing-editor-history [data-action="undo"]');
+  const Pointer =
+    typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const pointer = (target, type, clientX, clientY) =>
+    target.dispatchEvent(
+      new Pointer(type, {
+        clientX,
+        clientY,
+        button: 0,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  const tap = (i) => {
+    pointer(regionAt(i), 'pointerdown', 10, 10);
+    pointer(regionAt(i), 'pointerup', 10, 10);
+  };
+  const key = (target, k, init = {}) =>
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: k,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      })
+    );
+  const setClass = (value) => {
+    find('.drawing-editor-choose-class').value = value;
+    action('set-class').click();
+  };
+  const toolsShown = () =>
+    [...surface.querySelectorAll('.drawing-editor-tool')]
+      .filter((b) => !b.hidden)
+      .map((b) => b.dataset.tool);
+
+  async function openChoosing(extra = {}) {
+    openMap(extra);
+    await vi.waitFor(() => expect(regionAt(2)).not.toBeNull());
+    svg().getBoundingClientRect = () => BOX;
+    several().click();
+  }
+
+  it('shows a checkbox on each row, the count, All, None, the classes and Set class while it is pressed, and none of them otherwise', () => {
+    openMap();
+    expect(several().textContent).toBe('Choose several');
+    expect(several().getAttribute('aria-pressed')).toBe('false');
+    expect(bar().hidden).toBe(true);
+    expect(checks()).toEqual([null, null, null]);
+    expect(toolsShown()).toEqual(['select', 'hand', 'route']);
+
+    several().click();
+    expect(several().getAttribute('aria-pressed')).toBe('true');
+    expect(bar().tagName).toBe('FIELDSET');
+    expect(bar().hidden).toBe(false);
+    expect(count()).toBe('0 of 3 shapes chosen.');
+    expect(checks().map((box) => box.getAttribute('aria-label'))).toEqual(
+      NAMES.map((name) => `Choose ${name}`)
+    );
+    const whole = find('.drawing-editor-choose-whole');
+    expect(whole.hidden).toBe(false);
+    expect([...whole.children].map((b) => b.textContent)).toEqual([
+      'All',
+      'None',
+    ]);
+    expect(
+      document.getElementById(whole.getAttribute('aria-labelledby'))
+    ).toBe(several());
+    expect(action('set-class').textContent).toBe('Set class');
+    const menu = find('.drawing-editor-choose-class');
+    expect(find(`label[for="${menu.id}"]`).textContent).toBe(
+      'Class for the chosen shapes'
+    );
+    expect([...menu.options].map((o) => o.value)).toEqual(CHOOSING_ORDER);
+    expect(status()).toBe(S.chooseHelp);
+    expect(toolsShown()).toEqual(['select', 'marquee', 'hand', 'route']);
+
+    several().click();
+    expect(bar().hidden).toBe(true);
+    expect(checks()).toEqual([null, null, null]);
+    expect(toolsShown()).toEqual(['select', 'hand', 'route']);
+  });
+
+  it('classes the ticked shapes as one step for Undo, says one sentence, and starts the next set empty', async () => {
+    await openChoosing();
+    checks()[0].click();
+    checks()[2].click();
+    expect(ticked()).toEqual([true, false, true]);
+    expect(count()).toBe('2 of 3 shapes chosen.');
+    expect(marked()).toBe(2);
+    // The checkbox said its own state: the status line adds nothing.
+    expect(status()).toBe(S.chooseHelp);
+
+    setClass('wall');
+    expect(classes()).toEqual(['wall', 'ignore', 'wall']);
+    expect(status()).toBe('2 shapes set to Wall.');
+    expect(ticked()).toEqual([false, false, false]);
+    expect(count()).toBe('0 of 3 shapes chosen.');
+    expect(marked()).toBe(0);
+
+    undoButton().click();
+    expect(classes()).toEqual(['ignore', 'ignore', 'ignore']);
+    expect(status()).toBe('2 shapes back as they were.');
+    expect(undoButton().disabled).toBe(true);
+    editor.redo();
+    expect(classes()).toEqual(['wall', 'ignore', 'wall']);
+    expect(status()).toBe('Redone: 2 shapes set to Wall.');
+  });
+
+  it('asks for a shape when none is chosen, and names the shape when one is', async () => {
+    await openChoosing();
+    setClass('wall');
+    expect(status()).toBe('Choose a shape first.');
+    expect(undoButton().disabled).toBe(true);
+    checks()[1].click();
+    setClass('area');
+    expect(status()).toBe(`${NAMES[1]} set to Area.`);
+    undoButton().click();
+    expect(status()).toBe(S.classReverted(NAMES[1], 'Ignore'));
+  });
+
+  it('All chooses every shape the list shows and None lets them go; a shape the Show filter hides is not reached', async () => {
+    await openChoosing(DRAFT);
+    action('choose-all').click();
+    expect(ticked()).toEqual([true, true, true]);
+    expect(status()).toBe('3 of 3 shapes chosen.');
+    const show = find('.drawing-editor-map-show select');
+    show.value = 'on';
+    show.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(rows().map((r) => r.hidden)).toEqual([false, true, true]);
+    expect(count()).toBe('1 of 3 shapes chosen.');
+    action('choose-none').click();
+    expect(status()).toBe('0 of 3 shapes chosen.');
+    action('choose-all').click();
+    expect(ticked()).toEqual([true, false, false]);
+    // Ctrl+A in the list is All.
+    action('choose-none').click();
+    key(rows()[0], 'a', { ctrlKey: true });
+    expect(ticked()).toEqual([true, false, false]);
+    expect(status()).toBe('1 of 3 shapes chosen.');
+  });
+
+  it('a press on the picture chooses a shape or lets it go, with the mouse or Enter, and never opens its Class menu or moves a mark', async () => {
+    await openChoosing({
+      draft: true,
+      features: [
+        { id: 'a', class: 'area', kind: 'area', on: true },
+        {
+          id: 'destination',
+          class: 'destination',
+          kind: 'point',
+          at: [90, 50],
+          on: true,
+        },
+        { id: 'c', class: 'area', kind: 'area', on: false },
+      ],
+      mmPerM: 0.5,
+    });
+    tap(2);
+    expect(ticked()).toEqual([false, false, true]);
+    expect(status()).toBe(`${NAMES[2]} chosen, 1 of 3.`);
+    expect(document.activeElement).not.toBe(selectOf(2));
+    tap(2);
+    expect(status()).toBe(`${NAMES[2]} not chosen, 0 of 3.`);
+
+    key(svg(), 'Home');
+    key(svg(), 'Enter');
+    expect(ticked()).toEqual([true, false, false]);
+    key(svg(), 'ArrowRight');
+    expect(status()).toBe(S.mapHighlightingUnclassed(NAMES[1]));
+    key(svg(), ' ');
+    expect(svg().dataset.carrying).toBeUndefined();
+    expect(ticked()).toEqual([true, true, false]);
+    key(svg(), 'ArrowLeft');
+    expect(status()).toBe(`${NAMES[0]}, no class yet, chosen.`);
+    expect(svg().getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      document.getElementById(svg().getAttribute('aria-describedby'))
+        .textContent
+    ).toBe(S.reliefPictureHelp);
+  });
+
+  it('a press on a row chooses it or lets it go, and Shift takes every row between', async () => {
+    await openChoosing();
+    rows()[0].click();
+    expect(ticked()).toEqual([true, false, false]);
+    expect(status()).toBe(`${NAMES[0]} chosen, 1 of 3.`);
+    rows()[2].dispatchEvent(
+      new MouseEvent('click', { bubbles: true, shiftKey: true })
+    );
+    expect(ticked()).toEqual([true, true, true]);
+    expect(status()).toBe('3 of 3 shapes chosen.');
+    key(rows()[1], ' ');
+    expect(ticked()).toEqual([true, false, true]);
+    expect(status()).toBe(`${NAMES[1]} not chosen, 2 of 3.`);
+  });
+
+  it('the marquee adds the shapes inside it, and the Select tool comes back with the mode', async () => {
+    await openChoosing();
+    tap(2);
+    key(svg(), 'm');
+    expect(editor.getTool()).toBe('marquee');
+    const vb = svg().getAttribute('viewBox').split(' ').map(Number);
+    const scale = 400 / vb[2];
+    const height = vb[3] * scale;
+    svg().getBoundingClientRect = () => ({ ...BOX, height, bottom: height });
+    const px = ([x, y]) => [(x - vb[0]) * scale, (y - vb[1]) * scale];
+    pointer(svg(), 'pointerdown', ...px([38, 38]));
+    pointer(svg(), 'pointermove', ...px([102, 62]));
+    pointer(svg(), 'pointerup', ...px([102, 62]));
+    expect(ticked()).toEqual([true, true, true]);
+    expect(status()).toBe('3 of 3 shapes chosen.');
+    several().click();
+    expect(editor.getTool()).toBe('select');
+  });
+
+  it('a removed row starts the choice again, and a drawing opened next starts with the mode off', async () => {
+    await openChoosing();
+    checks()[2].click();
+    rows()[0].querySelector('.svg-prep-object-delete').click();
+    await vi.waitFor(() => expect(checks()).toHaveLength(2));
+    await vi.waitFor(() => expect(checks()[1]).toBeTruthy());
+    expect(ticked()).toEqual([false, false]);
+    expect(count()).toBe('0 of 2 shapes chosen.');
+    checks()[1].click();
+    setClass('wall');
+    expect(editor.getMapClasses()).toEqual({ 2: 'wall' });
+    openMap();
+    expect(several().getAttribute('aria-pressed')).toBe('false');
+    expect(bar().hidden).toBe(true);
+  });
+
+  it('is away in the relief purpose', () => {
+    openMap();
+    several().click();
+    editor.open(THREE, analyzeSvg(THREE), {
+      onApply: vi.fn(),
+      onKeepOriginal: vi.fn(),
+    });
+    expect(several().closest('.drawing-editor-choose').hidden).toBe(true);
+    expect(checks()).toEqual([null, null, null]);
+    expect(toolsShown()).toEqual(['select', 'hand']);
+    // A plain press on a row chooses that row alone again.
+    rows()[0].click();
+    rows()[1].click();
+    expect(
+      rows().map((r) => r.classList.contains('svg-prep-object--selected'))
+    ).toEqual([false, true, false]);
+  });
+
+  it('the Delete key turns a shape off in the map too, as one step for Undo', async () => {
+    openMap();
+    choose(1, 'wall');
+    choose(2, 'wall');
+    rows()[1].focus();
+    key(rows()[1], 'Delete');
+    expect(classes()).toEqual(['ignore', 'ignore', 'wall']);
+    expect(status()).toBe(`${NAMES[1]} set to Ignore.`);
+    undoButton().click();
+    expect(classes()).toEqual(['ignore', 'wall', 'wall']);
+
+    several().click();
+    action('choose-all').click();
+    key(rows()[0], 'Delete');
+    expect(classes()).toEqual(['ignore', 'ignore', 'ignore']);
+    expect(status()).toBe('3 shapes set to Ignore.');
+    expect(ticked()).toEqual([false, false, false]);
+    undoButton().click();
+    expect(classes()).toEqual(['ignore', 'wall', 'wall']);
   });
 });

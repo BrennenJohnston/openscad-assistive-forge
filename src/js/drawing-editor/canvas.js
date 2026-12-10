@@ -192,6 +192,11 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
   focusStroke.setAttribute('class', 'drawing-editor-highlight-stroke');
   highlightLayer.append(halo, focusStroke);
   highlightLayer.setAttribute('visibility', 'hidden');
+  // The shapes chosen on a canvas that paints looks, marked over them all.
+  const chosenLayer = document.createElementNS(SVG_NS, 'g');
+  chosenLayer.setAttribute('data-layer', 'chosen');
+  chosenLayer.setAttribute('aria-hidden', 'true');
+  chosenLayer.setAttribute('pointer-events', 'none');
   const marquee = document.createElementNS(SVG_NS, 'rect');
   marquee.setAttribute('data-layer', 'marquee');
   marquee.setAttribute('class', 'drawing-editor-marquee');
@@ -205,6 +210,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
     plateLayer,
     trimFrame,
     highlightLayer,
+    chosenLayer,
     marquee
   );
   svg.dataset.view = 'plan';
@@ -411,6 +417,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       path.setAttribute('aria-hidden', 'true');
     }
     stackByLook(looks);
+    markChosen(Object.keys(looks).length > 0 ? selected : new Set());
     // A canvas that paints looks draws every shape itself; the dimmed art
     // underneath would only darken the ground inside an Off hatch.
     if (Object.keys(looks).length > 0) artLayer.setAttribute('display', 'none');
@@ -441,6 +448,23 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       if (path) regionLayer.appendChild(path);
       const edge = edgeByKey.get(key);
       if (edge) edgeLayer.appendChild(edge);
+    }
+  }
+
+  /** The charm picture's mark for a selected shape, on each chosen one. */
+  function markChosen(keys) {
+    chosenLayer.replaceChildren();
+    for (const key of keys) {
+      const path = pathByKey.get(key);
+      if (!path || path.classList.contains('is-removed')) continue;
+      for (const name of ['svg-prep-selected-halo', 'svg-prep-selected-path']) {
+        const mark = document.createElementNS(SVG_NS, 'path');
+        mark.setAttribute('d', path.getAttribute('d'));
+        mark.setAttribute('class', name);
+        const moved = path.getAttribute('transform');
+        if (moved) mark.setAttribute('transform', moved);
+        chosenLayer.appendChild(mark);
+      }
     }
   }
 
