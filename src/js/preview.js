@@ -12,6 +12,7 @@ import {
   CanvasTexture,
   Color,
   ColorManagement,
+  CustomBlending,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -26,6 +27,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshPhongMaterial,
+  NormalBlending,
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
@@ -85,6 +87,15 @@ ColorManagement.enabled = false;
 
 /** Default grid config — 220×220mm matches popular mid-range FDM printers (Creality K1C, FlashForge Adventurer 5M Pro) */
 const DEFAULT_GRID_CONFIG = { widthMm: 220, heightMm: 220 };
+
+// The nearest distance the perspective camera draws: this share of its
+// distance to the point it orbits, never nearer than the floor. A fixed
+// 0.1 mm spends the depth buffer on the first millimeters, and a meter away
+// one depth step is then wider than a thin plate: its underside shows through
+// its top. Desktop OpenSCAD takes a tenth; a hundredth is enough and cuts
+// away less in front of the camera.
+const CAMERA_NEAR_FLOOR_MM = 0.1;
+const CAMERA_NEAR_SHARE = 1 / 100;
 
 /**
  * How far above a face the reference overlay sits when it is placed on that
@@ -655,7 +666,12 @@ export class PreviewManager {
     // Create camera with OpenSCAD-compatible Z-up coordinate system
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
-    this.camera = new PerspectiveCamera(45, width / height, 0.1, 10000);
+    this.camera = new PerspectiveCamera(
+      45,
+      width / height,
+      CAMERA_NEAR_FLOOR_MM,
+      10000
+    );
 
     // Initialize resize tracking state
     this._lastAspect = width / height;
@@ -1418,6 +1434,7 @@ export class PreviewManager {
     // each frame drawn behind them is a software render, and the first frame
     // shown again would wait for every one of them.
     if (this.renderer.domElement?.style.display === 'none') return;
+    this._fitDepthRange();
     if (this._renderOverride) {
       // The HFM alternative view replaces the whole pass, triad included.
       this._renderOverride();
@@ -1425,6 +1442,23 @@ export class PreviewManager {
       this.renderer.render(this.scene, this.getActiveCamera());
       this._renderAxisTriadPass();
     }
+  }
+
+  /**
+   * Keep the perspective camera's near distance in step with how far it
+   * stands from the point it orbits (CAMERA_NEAR_SHARE).
+   * @private
+   */
+  _fitDepthRange() {
+    const target = this.controls?.target;
+    if (!this.camera || !target) return;
+    const distance = this.camera.position.distanceTo(target);
+    const near = Math.max(CAMERA_NEAR_FLOOR_MM, distance * CAMERA_NEAR_SHARE);
+    // Under a hundredth of a change is not worth a new projection on every
+    // frame of a zoom.
+    if (Math.abs(near - this.camera.near) < this.camera.near * 0.01) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
   }
 
   /**
@@ -3458,15 +3492,22 @@ export class PreviewManager {
   _applyGridOpacity() {
     if (!this.gridHelper) return;
     const opacity = this.gridOpacity / 100;
+    const fade = (m) => {
+      // Never `transparent`: the renderer draws those after every solid
+      // thing, and the bed is drawn before them all (_createGridHelper).
+      // Custom blending, at the material's own source-alpha defaults, fades
+      // the grid where it stands. The shader is built for one or the other,
+      // so a change asks for it again.
+      m.transparent = false;
+      m.blending = opacity < 1 ? CustomBlending : NormalBlending;
+      m.opacity = opacity;
+      m.needsUpdate = true;
+    };
     const mat = this.gridHelper.material;
     if (Array.isArray(mat)) {
-      mat.forEach((m) => {
-        m.transparent = opacity < 1;
-        m.opacity = opacity;
-      });
+      mat.forEach(fade);
     } else if (mat) {
-      mat.transparent = opacity < 1;
-      mat.opacity = opacity;
+      fade(mat);
     }
   }
 
@@ -3515,6 +3556,13 @@ export class PreviewManager {
     );
     // Stretch non-square beds by scaling the shorter axis
     helper.scale.set(widthMm / size, 1, heightMm / size);
+    // The bed is the ground: drawn before everything else and leaving no
+    // depth behind, so whatever stands on it covers it. A depth test cannot
+    // promise that. A surface sits a little behind its own depth (the
+    // polygon offset that keeps its edges clean), and on a thin plate seen
+    // from far that is more than the plate is thick.
+    helper.renderOrder = -1;
+    helper.material.depthWrite = false;
     return helper;
   }
 
@@ -3586,6 +3634,7 @@ export class PreviewManager {
     this.gridHelper = this._createGridHelper(gridColors);
     this.gridHelper.rotation.x = Math.PI / 2;
     this.gridHelper.visible = this.gridEnabled;
+    this._applyGridOpacity();
     this.scene.add(this.gridHelper);
 
     console.log(
