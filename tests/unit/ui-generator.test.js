@@ -2880,6 +2880,128 @@ describe('the drawing editor door', () => {
     expect(headerDoor.classList.contains('hidden')).toBe(false);
   });
 
+  // A map's shapes are classed one by one in the map's own editor: this
+  // control hands its drawing over as it is.
+  describe('for a parameter the tile names', () => {
+    const DRAWING = '<svg><path d="M0 0h9v9z"/><path d="M1 1h2v2z"/></svg>';
+    const verdict = (status, recommendation, warnings = []) => ({
+      status,
+      recommendation,
+      elements: [{ pathData: 'M0 0h9v9z' }, { pathData: 'M1 1h2v2z' }],
+      warnings,
+      unsupportedFeatures: [],
+    });
+
+    async function choose(onChange) {
+      setEditorDoorExclusions(['design_file']);
+      renderParameterUI(designSchema(), container, onChange, {});
+      const fileInput = container.querySelector('input[type="file"]');
+      Object.defineProperty(fileInput, 'files', {
+        value: [new File([DRAWING], 'plan.svg', { type: 'image/svg+xml' })],
+        configurable: true,
+      });
+      fileInput.dispatchEvent(new Event('change'));
+      await vi.waitFor(
+        () =>
+          expect(onChange.mock.calls.at(-1)?.[0].design_file?.name).toBe(
+            'plan.svg'
+          ),
+        { timeout: 5000 }
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    beforeEach(() => {
+      vi.mocked(prepareSvg).mockClear();
+      vi.mocked(prepareSvg).mockReturnValue('<svg><path d="merged"/></svg>');
+    });
+
+    afterEach(() => {
+      vi.mocked(prepareSvg).mockImplementation((svg) => svg);
+    });
+
+    it.each([
+      ['needs a look', 'needs_review', 'open_editor'],
+      ['would be merged', 'ready', 'auto_prepare'],
+      ['is ready', 'ready', 'pass_through'],
+    ])(
+      'keeps a drawing that %s as it is: no editor, no merge, no card',
+      async (_, status, recommendation) => {
+        vi.mocked(analyzeSvg).mockReturnValue(verdict(status, recommendation));
+        const onChange = vi.fn();
+        const before = opensSoFar();
+        await choose(onChange);
+        const value = onChange.mock.calls.at(-1)[0].design_file;
+        expect(dataUrlToText(value.data)).toBe(DRAWING);
+        expect(prepareSvg).not.toHaveBeenCalled();
+        expect(opensSoFar()).toBe(before);
+        expect(container.querySelector('.svg-prep-status').style.display).toBe(
+          'none'
+        );
+      }
+    );
+
+    it("says a chosen file is on its way, and keeps it when a host's own file is read after it", async () => {
+      vi.mocked(analyzeSvg).mockReturnValue(verdict('ready', 'pass_through'));
+      const readers = [];
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL(file) {
+            readers.push({ file, done: this });
+          }
+        }
+      );
+      try {
+        setEditorDoorExclusions(['design_file']);
+        const onChange = vi.fn();
+        renderParameterUI(designSchema(), container, onChange, {});
+        const fileInput = container.querySelector('input[type="file"]');
+        const control = fileInput.closest('.param-control--file');
+        const hand = (name) => {
+          Object.defineProperty(fileInput, 'files', {
+            value: [new File([DRAWING], name, { type: 'image/svg+xml' })],
+            configurable: true,
+          });
+          fileInput.dispatchEvent(new Event('change'));
+        };
+        fileInput.dataset.forgeFromHost = '1';
+        hand('levels_whole.svg');
+        expect(control.dataset.picture).toBeUndefined();
+        hand('plan.svg');
+        expect(control.dataset.picture).toBe('arriving');
+        await vi.waitFor(() => expect(readers).toHaveLength(2));
+        const read = (name) => {
+          const { done } = readers.find((r) => r.file.name === name);
+          return done.onload({
+            target: { result: `data:image/svg+xml;base64,${btoa(DRAWING)}` },
+          });
+        };
+        await read('plan.svg');
+        expect(control.dataset.picture).toBeUndefined();
+        await read('levels_whole.svg');
+        expect(
+          onChange.mock.calls.map(([values]) => values.design_file?.name)
+        ).toEqual(['plan.svg']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('still shows what stops a drawing from being used', async () => {
+      vi.mocked(analyzeSvg).mockReturnValue({
+        ...verdict('too_complex', 'reject', ['Too many shapes.']),
+        elements: [],
+        elementCount: 1200,
+      });
+      await choose(vi.fn());
+      const card = container.querySelector('.svg-prep-status');
+      expect(card.style.display).toBe('');
+      expect(card.textContent).toContain('Too complex (1200 elements)');
+      expect(card.textContent).toContain('Too many shapes.');
+    });
+  });
+
   it('steps aside while the card offers its own button, and comes back when the file is cleared', async () => {
     vi.mocked(analyzeSvg).mockReturnValue({
       status: 'needs_review',
