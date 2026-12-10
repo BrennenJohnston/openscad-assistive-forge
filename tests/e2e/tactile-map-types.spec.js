@@ -472,6 +472,113 @@ test.describe('the three map types end to end', () => {
     await expect(held).toHaveText(said);
   });
 
+  test('a small line picture: enlarged before its lines are found, the editor one press away in every step, and Apply classes waits for the classes', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    // A diagram as the web gives one: 300 pixels across, lines two pixels
+    // thick, for a map that prints each pixel a millimeter and a half wide.
+    const picture = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 300;
+      c.height = 240;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 300, 240);
+      x.strokeStyle = '#000';
+      x.lineWidth = 2;
+      x.strokeRect(60, 50, 160, 120);
+      for (const [x0, y0, x1, y1] of [
+        [20, 50, 60, 50],
+        [220, 110, 280, 110],
+        [140, 50, 140, 170],
+        [60, 170, 100, 220],
+      ]) {
+        x.beginPath();
+        x.moveTo(x0, y0);
+        x.lineTo(x1, y1);
+        x.stroke();
+      }
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.setInputFiles('#param-map_file', {
+      name: 'circuit.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    // A picture this small converts by itself; a bigger one waits for Start.
+    const start = page.locator('.trace-progress-start');
+    const held = page.locator('#tactileMapDrawingHeld');
+    await expect
+      .poll(
+        async () =>
+          `${await start.textContent()} | ${await held.textContent()}`,
+        { timeout: 60000 }
+      )
+      .toMatch(/Start conversion|Your drawing: /);
+    if ((await start.textContent()) === 'Start conversion') await start.click();
+    await expect(held).toHaveText(
+      /^Your drawing: circuit\.svg, \d+ shapes?\.$/,
+      { timeout: 60000 }
+    );
+    // Four times its pixels, and the conversion says so.
+    const box = await page.evaluate(() => {
+      const data = window.stateManager.getState().parameters.map_file.data;
+      return /viewBox="([^"]+)"/.exec(atob(data.split(',')[1]))[1];
+    });
+    expect(box).toBe('0 0 1200 960');
+    await expect(page.locator('.ink-controls-summary').first()).toContainText(
+      /Enlarged to 1200 px wide first, so its lines stay smooth at [\d.]+ mm\./
+    );
+
+    // The door stands under the line that names the drawing, the step's own
+    // action until classes are applied.
+    const door = page.locator('#tactileMapEditDrawing');
+    await expect(page.locator('#tactileMapSteps-step-1').locator(door)).toBeVisible();
+    await expect(door).toHaveClass(/btn-primary/);
+    await axeClean(page, 'small picture step 1');
+    await nextStep(page, 2, "The drawing's real width");
+    await expect(door).toBeHidden();
+    await nextStep(page, 3, 'Class the shapes');
+    await expect(page.locator('#tactileMapSteps-step-3').locator(door)).toBeVisible();
+    await nextStep(page, 4, 'Apply classes');
+    const next = page.locator('#tactileMapSteps-next');
+    await expect(next).toBeDisabled();
+    await expect(page.locator('#tactileMapSteps-reason')).toHaveText(
+      'Apply classes in the editor first.'
+    );
+    const note = page.locator('#tactileMapApplyNote');
+    await expect(note).toHaveText(
+      'Nothing is on the map yet. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.'
+    );
+    await axeClean(page, 'small picture step 4');
+    await tabTo(page, '#tactileMapEditDrawing');
+    await page.keyboard.press('Enter');
+    await expect(
+      page.locator('#drawingEditorSurface .drawing-editor').first()
+    ).toHaveAttribute('data-purpose', 'map', { timeout: 60000 });
+    await page
+      .locator('#drawingEditorSurface .drawing-editor-class-select')
+      .first()
+      .selectOption('wall');
+    await page.locator('#drawingEditorSurface .drawing-editor-apply').click();
+    await expect(page.locator('#drawingEditorSurface')).toBeHidden();
+    await expect(door).toBeFocused();
+    await expect(door).toHaveClass(/btn-secondary/);
+    await expect(note).toHaveText(
+      /^Applied: 1 of \d+ shapes? is on the map\. The plates in the next step follow what you applied\.$/
+    );
+    await expect(next).toBeEnabled();
+    await nextStep(page, 5, 'Check and print');
+    await expect(page.locator('#tactileMapSteps-step-5').locator(door)).toBeVisible();
+    await expect(page.locator('#tactileMapSummary')).toHaveText(
+      /^(One plate|\d+ plates) of /,
+      { timeout: 10000 }
+    );
+  });
+
   test('a station drawing: every station class, turnstiles and an escalator turned as drawn, my SeaTac set in step 3, and the key in its words', async ({
     page,
   }) => {

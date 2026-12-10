@@ -157,6 +157,30 @@ describe('the photo defaults', () => {
     expect(potraceTrace.mock.calls[0][1]).toBe(1400);
   });
 
+  it('a small picture that prints big is enlarged before its ink is found, and the summary says so', async () => {
+    const out = await run({
+      id: 21,
+      image: speckled(334, 348),
+      ink: { mode: 'lineart', camera: false, mmPerPixel: 431 / 334 },
+      engine: 'potrace',
+    });
+    const reply = done(out);
+    expect(reply.summary.working).toEqual({
+      from: 334,
+      width: 1336,
+      height: 1392,
+      factor: 0.25,
+      printedWidthMm: 431,
+      enlarged: true,
+    });
+    expect(potraceTrace.mock.calls[0][1]).toBe(1336);
+    expect(potraceTrace.mock.calls[0][2]).toBe(1392);
+    expect(potraceTrace.mock.calls[0][3].turdsize).toBe(32);
+    expect(reply.svg).toContain('width="1336" height="1392"');
+    // The line widths are of the enlarged picture, as the drawing is.
+    expect(reply.summary.lineWidthPx.p50).toBeGreaterThan(20);
+  });
+
   it("the speck floor drops what is under 0.1 mm² and sets Potrace's floor to match", async () => {
     const out = await run({
       id: 3,

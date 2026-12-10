@@ -235,6 +235,9 @@ export const PLATES_INTRO = Object.freeze({
 
 /** How long the routes wait after a dot moves before they are found again. */
 const ROUTES_WAIT_MS = 400;
+/** A map from a drawing: the door's own step, and the Apply classes step. */
+const DOOR_HOME_STEP = 2;
+const APPLY_STEP = 3;
 const PLATE_TIMEOUT_MS = 60_000;
 const ENGINE_NOT_READY =
   'The OpenSCAD engine has not initialized yet. Please wait or refresh the page.';
@@ -1815,6 +1818,7 @@ class MapPanel {
       this.setTitle(WAITING_TITLE);
       this.schedule(0);
     }
+    this.syncClasses();
   }
 
   /**
@@ -1871,6 +1875,68 @@ class MapPanel {
         drawing.shapes
       );
     }
+    this.placeDoor();
+  }
+
+  /**
+   * The door goes to the step shown, when the step has a place for it; the
+   * first step's only while a drawing is held, else it waits in Class the
+   * shapes. A door already there is left alone: moving the button a person
+   * is on would drop their focus.
+   */
+  placeDoor(index = this.steps?.index()) {
+    const slots = this.doorSlots;
+    if (!slots) return;
+    const held = this.holdsMapFile() && Boolean(this.drawing);
+    const slot = index === 0 && !held ? slots[DOOR_HOME_STEP] : slots[index];
+    if (!slot || slot.contains(this.refs.editDrawing)) return;
+    for (const node of this.parts.door || []) slot.appendChild(node);
+  }
+
+  /**
+   * How many shapes of the drawing held are on the map, or null when the
+   * map is not made from a drawing the person chose (the sample station).
+   */
+  classedShapes() {
+    if (this.mapType !== 'drawing' || this.source !== 'drawing') return null;
+    if (!this.drawing) return null;
+    return (this.drawing.regions || []).filter(
+      (region) => region.class && region.class !== 'ignore'
+    ).length;
+  }
+
+  /** Whether a drawing is held with none of its shapes on the map yet. */
+  classesWait() {
+    return this.classedShapes() === 0;
+  }
+
+  /**
+   * What follows from the classes applied or not: the door is the step's own
+   * action while they wait, the Apply classes step says where things stand,
+   * and Next there waits.
+   */
+  syncClasses() {
+    const waits = this.classesWait();
+    const door = this.refs.editDrawing;
+    if (door) {
+      door.classList.toggle('btn-primary', waits);
+      door.classList.toggle('btn-secondary', !waits);
+    }
+    const note = this.refs.applyNote;
+    if (note) {
+      const classed = this.classedShapes();
+      const regions = this.drawing?.regions;
+      let text = WORKFLOW_STRINGS.drawingApply;
+      if (classed > 0) {
+        text = WORKFLOW_STRINGS.drawingApplied(classed, regions.length);
+      } else if (classed === 0) {
+        text = regions
+          ? WORKFLOW_STRINGS.drawingNoneApplied
+          : WORKFLOW_STRINGS.drawingNotApplied;
+      }
+      if (note.textContent !== text) note.textContent = text;
+    }
+    this.steps?.refresh();
   }
 
   /**
@@ -2044,6 +2110,7 @@ class MapPanel {
     );
     this.source = 'drawing';
     this.rebuildFromDrawing();
+    this.syncClasses();
   }
 
   /** The plan from the kept regions at the width the control says. */
@@ -2766,6 +2833,7 @@ class MapPanel {
       need: (i) => this.stepNeed(i),
       onShow: (i) => {
         this.stepShown = i;
+        this.placeDoor(i);
         this.syncGenerateHold();
         this.syncReview();
         this.showRoutes();
@@ -2792,6 +2860,8 @@ class MapPanel {
     };
     const [s1, s2, s3, s4, s5, s6] = this.steps.sections;
     this.fileSlot = null;
+    this.doorSlots = null;
+    this.refs.applyNote = null;
     // The bed's plates are said where the bed is chosen: under the size for
     // a place or route map, in Check and print's first sentence for a drawing.
     const sized = this.sizeStep() >= 0;
@@ -2830,10 +2900,21 @@ class MapPanel {
       held.id = 'tactileMapDrawingHeld';
       held.hidden = true;
       this.refs.drawingHeld = held;
-      fill(s1, [note(WORKFLOW_STRINGS.drawingChoose), [this.fileSlot, held]]);
+      // The door has a place in every step but the width's, and stands in
+      // the one shown: a person who has just converted a picture, or who is
+      // told to press Apply classes, finds the editor where they are.
+      const slot = () => el('div', 'tactile-map-door-slot');
+      this.doorSlots = { 0: slot(), 2: slot(), 3: slot(), 4: slot() };
+      const applyNote = el('p', 'braille-panel-help');
+      applyNote.id = 'tactileMapApplyNote';
+      this.refs.applyNote = applyNote;
+      fill(s1, [
+        note(WORKFLOW_STRINGS.drawingChoose),
+        [this.fileSlot, held, this.doorSlots[0]],
+      ]);
       fill(s2, [p.width]);
-      fill(s3, [p.door, a.symbolSet]);
-      fill(s4, [note(WORKFLOW_STRINGS.drawingApply)]);
+      fill(s3, [[this.doorSlots[2]], a.symbolSet]);
+      fill(s4, [[applyNote, this.doorSlots[3]]]);
       fill(s5, [
         p.intro,
         note(WORKFLOW_STRINGS.drawingNorth),
@@ -2841,13 +2922,15 @@ class MapPanel {
         p.printer,
         p.bed,
         p.warnings,
+        [this.doorSlots[4]],
         p.render,
       ]);
+      fill(this.doorSlots[DOOR_HOME_STEP], [p.door]);
     }
     box.replaceChildren(this.steps.el);
     this.syncFileControl();
     this.syncHeldDrawing();
-    this.steps.refresh();
+    this.syncClasses();
     if (focus) this.steps.show(0);
   }
 
@@ -2964,6 +3047,9 @@ class MapPanel {
       return WORKFLOW_STRINGS.needDrawing;
     }
     if (index === 0 && this.pictureWaits()) return WORKFLOW_STRINGS.needConvert;
+    if (index === APPLY_STEP && this.classesWait()) {
+      return WORKFLOW_STRINGS.needApply;
+    }
     if (key === 'route' && index === 1) {
       const travel = this.address?.getTravel();
       if (travel?.mode === 'transit' && !travel.journey) {
@@ -4722,7 +4808,10 @@ class MapPanel {
     const pw = Math.round(layout.plateW * 10) / 10;
     const ph = Math.round(layout.plateH * 10) / 10;
     let sentence;
-    if (tooSmall) {
+    const waiting = this.classesWait();
+    if (waiting) {
+      sentence = WORKFLOW_STRINGS.drawingWaiting;
+    } else if (tooSmall) {
       sentence = `A ${bed.w} x ${bed.d} mm bed cuts this map into plates of ${pw} x ${ph} mm, under the ${PLATE_MIN_MM.w} x ${PLATE_MIN_MM.h} mm minimum. Choose a larger bed.`;
     } else if (n === 1) {
       sentence = `One plate of ${pw} x ${ph} mm; the whole map fits.`;
@@ -4730,23 +4819,23 @@ class MapPanel {
       sentence = `${n} plates of ${pw} x ${ph} mm, ${layout.plates[0].id} to ${layout.plates[n - 1].id}.`;
     }
     const t = layout.titlePlates.length;
-    if (t && !tooSmall) {
+    if (t && !tooSmall && !waiting) {
       sentence += ` The title takes ${t === 1 ? 'a plate of its own' : `${t} plates of its own`} above row A.`;
       const blank = this.blankTitleIds(layout, sheet);
       if (blank.length) {
         sentence += ` ${blank.map(titleLabel).join(' and ')} ${blank.length === 1 ? 'is' : 'are'} blank.`;
       }
     }
-    if (arrowColumn && !tooSmall) {
+    if (arrowColumn && !tooSmall && !waiting) {
       sentence +=
         ' The north arrow stands in a column of its own at the right, clear of the map.';
     }
     this.keyPages = this.layout ? this.buildKeyPages(layout) : [];
     const k = this.keyPages.length;
-    if (k) {
+    if (!waiting && k) {
       const b = this.keyBeds().length;
       sentence += ` The key: ${k === 1 ? 'one piece' : `${k} pieces`} on ${b === 1 ? 'one bed' : `${b} beds`}.`;
-    } else if (this.layout && this.noLabels()) {
+    } else if (!waiting && this.layout && this.noLabels()) {
       sentence += ' No labels, so no key prints.';
     }
     if (this.refs.summary.textContent !== sentence)

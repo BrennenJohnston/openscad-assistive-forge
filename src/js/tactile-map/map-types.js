@@ -101,9 +101,23 @@ export const WORKFLOW_STRINGS = Object.freeze({
   /** The drawing workflow's last step, under its first line. */
   drawingNorth:
     'A map from a drawing starts with no north cue, since a drawing carries its own; Title and north adds one.',
-  /** The drawing workflow's fourth step. */
+  /** The drawing workflow's fourth step, on the sample station. */
   drawingApply:
     'Press Apply classes in the editor. The plates in the next step follow what you applied.',
+  /** That step while the drawing held has no classes applied. */
+  drawingNotApplied:
+    'Nothing is on the map yet. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.',
+  /** That step when every shape was applied as Ignore. */
+  drawingNoneApplied:
+    'Every shape is set to Ignore, so nothing is on the map. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.',
+  /** That step once classes are applied. */
+  drawingApplied: (classed, total) =>
+    `Applied: ${classed} of ${total} ${total === 1 ? 'shape' : 'shapes'} ${classed === 1 ? 'is' : 'are'} on the map. The plates in the next step follow what you applied.`,
+  /** A11Y: beside Next on that step while the drawing's classes wait. */
+  needApply: 'Apply classes in the editor first.',
+  /** A11Y: Check and print's summary while the drawing's classes wait. */
+  drawingWaiting:
+    'No map yet. Open the editor, give shapes a class and press Apply classes.',
 });
 
 /** @returns {object|null} the type with this key */

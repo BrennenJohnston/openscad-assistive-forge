@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the map's file could take its place.
 - The crop view shows a drawing's dark lines in a dark theme, where they
   could hardly be seen, and the keyboard keeps its place after Undo crop.
+- A small picture that prints large (a 330 pixel diagram on a 430 mm map)
+  is enlarged smoothly before its lines are found: its lines come out
+  straight and its lettering can be read, where both smeared.
+- **Edit drawing as a map** stands under the drawing in step 1 and in every
+  later step but the width's, where only step 3 had it; **Apply classes**
+  says what is on the map, and **Next** waits there until something is.
 
 ### Changed
 
