@@ -37,6 +37,7 @@ vi.mock('../../src/js/ui-generator.js', async () => {
       return true;
     }),
     setDesignFitBoxMm: vi.fn(),
+    setMapDrawingSizer: vi.fn(),
   };
 });
 
@@ -61,6 +62,7 @@ import {
 } from '../../src/js/tactile-map/osm-geometry.js';
 import {
   setDesignFitBoxMm,
+  setMapDrawingSizer,
   setParameterValue,
 } from '../../src/js/ui-generator.js';
 import {
@@ -421,6 +423,43 @@ describe("a map from a drawing's first step", () => {
   const atHome = (control) =>
     control.parentNode === group() &&
     control.nextElementSibling?.querySelector('#param-map_width_mm');
+
+  it('leaves a file on its way in the Map file control: no file of its own over it until it lands', async () => {
+    holdFile('sample_station.svg');
+    const control = buildCustomizer();
+    mount({ type: 'drawing' });
+    await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+    const written = files.length;
+    control.dataset.picture = 'arriving';
+    document.getElementById('tactileMapPanel').__forgeMapPanel.schedule(0);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(files).toHaveLength(written);
+    // Only a picture has anything for the person to do first.
+    expect(next().disabled).toBe(false);
+    // It came to nothing: the file that waited is written.
+    delete control.dataset.picture;
+    await vi.waitFor(() => expect(files).toHaveLength(written + 1), SETTLE);
+  });
+
+  it('leaves a picture in the Map file control until it is converted: no file of its own over it, and Next waits', async () => {
+    holdFile('sample_station.svg');
+    const control = buildCustomizer();
+    mount({ type: 'drawing' });
+    await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+    expect(next().disabled).toBe(false);
+    control.dataset.picture = 'waiting';
+    await vi.waitFor(() => expect(next().disabled).toBe(true));
+    expect(reason().textContent).toBe('Convert the picture first.');
+    const written = files.length;
+    const p = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    p.schedule(0);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(files).toHaveLength(written);
+    delete control.dataset.picture;
+    await vi.waitFor(() => expect(next().disabled).toBe(false));
+    expect(reason().textContent).toBe('');
+    await vi.waitFor(() => expect(files).toHaveLength(written + 1), SETTLE);
+  });
 
   it("holds the tile's Map file control in step 1 under its note, out of the Customizer", () => {
     holdFile('sample_station.svg');
@@ -2055,6 +2094,40 @@ describe('the drawing door', () => {
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith({ w: 170, h: 120 });
     destroyMapPanel();
     expect(setDesignFitBoxMm).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sizes a picture that declares no size so its plate holds the whole of it: at the width a drawing starts at, a tall one at less, and at the width typed', async () => {
+    mountWithDoor();
+    await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+    const sized = (w, h) =>
+      setMapDrawingSizer.mock.lastCall[0](
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect x="10" y="10" width="90" height="20"/></svg>`
+      );
+    const start = getMapPlan().size.w;
+    expect(sized(1200, 900)).toContain(
+      `width="${start}mm" height="${start * 0.75}mm" viewBox="0 0 1200 900"`
+    );
+    // 450 mm is as tall as the model's plate goes.
+    expect(sized(900, 1800)).toContain('width="225mm" height="450mm"');
+    stateManager.setState({
+      parameters: {
+        ...params(),
+        map_file: { name: 'tall.svg', data: svgToDataUrl(sized(900, 1800)) },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(getMapPlan().size).toEqual({ w: 225, h: 450 })
+    );
+    expect(getMapPlan().meta.waiting).toBe(true);
+    const width = document.getElementById('tactileMapDrawingWidth');
+    expect(width.value).toBe('225');
+    // The next picture starts over, and follows a width once one is typed.
+    expect(sized(1200, 900)).toContain(`width="${start}mm"`);
+    width.value = '300';
+    width.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sized(1200, 900)).toContain('width="300mm" height="225mm"');
+    destroyMapPanel();
+    expect(setMapDrawingSizer).toHaveBeenLastCalledWith(null);
   });
 
   it('says the scale when the drawing width changes, and rebuilds the plan at it', async () => {

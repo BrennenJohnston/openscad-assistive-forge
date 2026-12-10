@@ -28,6 +28,7 @@ import {
   scaleFromDistance,
   scaleFromWidth,
   scaleSentence,
+  withRealWidth,
 } from '../../src/js/tactile-map/plan-from-drawing.js';
 import { validatePlan } from '../../src/js/tactile-map/plan.js';
 import { buildLevelRings } from '../../src/js/tactile-map/levels-svg.js';
@@ -98,6 +99,50 @@ const build = (svg, classes, extra = {}) =>
     mapWidthMm: 480,
     ...extra,
   });
+
+describe("withRealWidth, for a drawing that declares no real size", () => {
+  const openTag = (svg) => /<svg\b[^>]*>/.exec(svg)[0];
+
+  it('gives a traced picture the width in millimeters, its height in shape', () => {
+    const traced =
+      '<svg width="1200" height="900" version="1.1" xmlns="http://www.w3.org/2000/svg"><path d="M0 0h9v9z"/></svg>';
+    const out = withRealWidth(traced, 480);
+    expect(drawingBox(out)).toEqual({
+      x: 0,
+      y: 0,
+      width: 1200,
+      height: 900,
+      widthMm: 480,
+      heightMm: 360,
+    });
+    // The drawing itself is untouched, and no attribute is there twice.
+    expect(out.replace(openTag(out), '')).toBe(
+      traced.replace(openTag(traced), '')
+    );
+    expect(openTag(out).match(/\bwidth=/g)).toHaveLength(1);
+    expect(openTag(out).match(/\bheight=/g)).toHaveLength(1);
+  });
+
+  it('keeps a viewBox, and one that starts off the corner', () => {
+    const out = withRealWidth('<svg viewBox="-10 20 300 100"><g/></svg>', 150);
+    expect(drawingBox(out)).toEqual({
+      x: -10,
+      y: 20,
+      width: 300,
+      height: 100,
+      widthMm: 150,
+      heightMm: 50,
+    });
+  });
+
+  it('leaves a drawing that declares its size as it is, and one with no size at all', () => {
+    const real = '<svg width="340mm" height="240mm" viewBox="0 0 340 240"></svg>';
+    expect(withRealWidth(real, 480)).toBe(real);
+    expect(withRealWidth('<svg><g/></svg>', 480)).toBe('<svg><g/></svg>');
+    const traced = '<svg width="12" height="9"></svg>';
+    expect(withRealWidth(traced, 0)).toBe(traced);
+  });
+});
 
 describe('a plan from a drawing', () => {
   it('lists five rows for the drawing, the outline wall as two', () => {

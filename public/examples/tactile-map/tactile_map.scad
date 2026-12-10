@@ -35,8 +35,8 @@
 // =============================================================================
 
 /* [Map file] */
-// The map's levels file (SVG). The Tactile Map Designer panel writes it; you can also choose one you saved.
-map_file = "sample_station.svg"; // [file:svg]
+// The map's levels file (SVG). The Tactile Map Designer panel writes it; you can also choose one you saved. For a map from your drawing, choose the drawing here: an SVG, a DXF or a photo.
+map_file = "sample_station.svg"; // [file:svg,png,jpg,jpeg,dxf]
 // What the map file holds. The Tactile Map Designer panel sets it: levels for a levels file, drawing for a drawing whose shapes are not classed yet, shown raised whole on the first level until they are.
 map_file_kind = "levels"; // [levels, drawing]
 // Width of the whole map (mm). About two hand spans: 480 is the default.
