@@ -25,6 +25,9 @@ import {
   resetPotrace,
   countSubpaths,
   pathDataToSvg,
+  piecesToSvg,
+  shiftPathData,
+  traceSeparated,
   POTRACE_DEFAULTS,
   POTRACE_WASM_URL,
 } from '../../src/js/potrace-trace.js'
@@ -245,6 +248,99 @@ describe('the Potrace engine', () => {
       expect(svg).toContain(`d="${pathData}"`)
       expect(countSubpaths(pathData)).toBe(2)
       expect(svg.match(/<path /g)).toHaveLength(1)
+    })
+  })
+
+  describe('lines set apart', () => {
+    const apart = (m, mmPerPixel) =>
+      traceSeparated(m.data, m.width, m.height, mmPerPixel, {}, (data, width, height, settings) =>
+        trace(data, width, height, { loader, wasmUrl: WASM, ...settings })
+      )
+    /** A 200-pixel square with a line across it and one down it. */
+    const crossing = () =>
+      fill(fill(mask(200, 200), 20, 98, 180, 103), 98, 20, 103, 180)
+    const pathsOf = (svg) =>
+      [...svg.matchAll(/<path (?:data-piece="(\w+)" )?[^>]* d="([^"]+)"/g)].map(
+        ([, kind, pathData]) => ({ kind, ...box(pathData) })
+      )
+
+    it('each line is a path of its own, where it was drawn', async () => {
+      const { svg, separated } = await apart(crossing())
+      expect(separated).toEqual({ lines: 2, dots: 0, solids: 0, gaps: 0 })
+      expect(svg).toContain('<svg width="200" height="200"')
+      const paths = pathsOf(svg)
+      expect(paths.map((p) => p.kind)).toEqual(['line', 'line'])
+      const across = paths.find((p) => p.maxX - p.minX > 100)
+      const down = paths.find((p) => p.maxY - p.minY > 100)
+      const near = (value, at) => expect(Math.abs(value - at)).toBeLessThanOrEqual(1)
+      near(across.minX, 20)
+      near(across.maxX, 180)
+      near(across.minY, 98)
+      near(across.maxY, 103)
+      near(down.minY, 20)
+      near(down.maxY, 180)
+      near(down.minX, 98)
+      near(down.maxX, 103)
+    })
+
+    it('ink too small to take apart comes back after the pieces, as one path', async () => {
+      const { svg } = await apart(fill(crossing(), 20, 20, 30, 26))
+      const paths = pathsOf(svg)
+      expect(paths.map((p) => p.kind)).toEqual(['line', 'line', undefined])
+      expect(paths[2].maxX).toBeLessThan(40)
+    })
+
+    it('what counts as small is 15 mm at the printed size', async () => {
+      const m = fill(fill(mask(200, 200), 80, 99, 120, 101), 99, 80, 101, 120)
+      expect(await apart(m, 0.4)).not.toBeNull()
+      expect(await apart(m, 0.3)).toBeNull()
+    })
+
+    it('one line, broken, is traced whole, and nothing to set apart is no answer', async () => {
+      const line = fill(mask(200, 200), 20, 98, 180, 103)
+      expect(await apart(line)).toBeNull()
+      fill(line, 120, 90, 124, 110, 0)
+      const { svg, separated } = await apart(line)
+      expect(separated).toEqual({ lines: 0, dots: 0, solids: 0, gaps: 1 })
+      const paths = pathsOf(svg)
+      expect(paths).toHaveLength(1)
+      expect(paths[0].maxX - paths[0].minX).toBeGreaterThan(150)
+    })
+
+    it('too much to set apart says so and draws nothing', async () => {
+      // Crosses, fifteen by fifteen: two lines each.
+      const m = mask(700, 700)
+      for (let y = 10; y < 685; y += 45) {
+        for (let x = 10; x < 685; x += 45) {
+          fill(m, x, y + 20, x + 41, y + 21)
+          fill(m, x + 20, y, x + 21, y + 41)
+        }
+      }
+      expect(await apart(m)).toEqual({ separated: { tooMany: true } })
+    })
+
+    it('moves path data by whole pairs, whatever its numbers look like', () => {
+      expect(shiftPathData('M1 2C1 2.55 -1.45 3 2 .5L0 0Z', 10, 100)).toBe(
+        'M11 102C11 102.55 8.55 103 12 100.5L10 100Z'
+      )
+      expect(shiftPathData('M1 2Z', 0, 0)).toBe('M1 2Z')
+      expect(shiftPathData('', 4, 4)).toBe('')
+    })
+
+    it('draws only the kinds of piece it knows', () => {
+      const svg = piecesToSvg(
+        [
+          { kind: 'line', pathData: 'M0 0L1 1Z' },
+          { kind: '"><script>', pathData: 'M0 0L1 1Z' },
+          { kind: 'dot', pathData: '' },
+        ],
+        '',
+        4,
+        4
+      )
+      expect(svg.match(/<path /g)).toHaveLength(1)
+      expect(svg).toContain('data-piece="line"')
+      expect(svg).not.toContain('script')
     })
   })
 

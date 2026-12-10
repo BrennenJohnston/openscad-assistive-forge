@@ -186,6 +186,28 @@ describe('a drawing as it is drawn', () => {
       mapWidthMm: 200,
     }).plan;
 
+  it('keeps a line set apart out of the lines it lies over, at any class', () => {
+    // A box drawn as one line, and a dot all inside that line's width.
+    const body = (mark) =>
+      `<path ${mark('line')} fill="black" fill-rule="evenodd" d="M20 20H120V80H20Z M40 40V60H100V40Z"/>` +
+      `<path ${mark('dot')} fill="black" d="M24 45H36V55H24Z"/>`;
+    const planWithDotOff = (svg) => {
+      const regions = regionsAsDrawn(analyzeSvg(svg).elements);
+      expect(regions.map((r) => r.class)).toEqual(['area', 'ignore', 'area']);
+      regions[2].class = 'ignore';
+      const { plan } = planFromRegions({ regions, box: drawingBox(svg), mapWidthMm: 200 });
+      return { pieces: regions.map((r) => r.piece), plan };
+    };
+    const apart = planWithDotOff(svgOf(body((kind) => `data-piece="${kind}"`)));
+    expect(apart.pieces).toEqual([0, 0, 1]);
+    // Off the map, the dot takes nothing out of the line under it.
+    expect(apart.plan.features.map((f) => f.holes.length)).toEqual([1]);
+    // The same two shapes with no line set apart: the one off the map is cut.
+    const whole = planWithDotOff(svgOf(body(() => '')));
+    expect(whole.pieces).toEqual([null, null, null]);
+    expect(whole.plan.features.map((f) => f.holes.length)).toEqual([2]);
+  });
+
   it('keeps a shape drawn on another as more of the same, never a hole in it', () => {
     const body =
       '<rect x="20" y="20" width="60" height="40"/>' +

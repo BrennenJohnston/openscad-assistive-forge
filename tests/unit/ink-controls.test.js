@@ -14,6 +14,7 @@ import {
   createInkControls,
   colourSentence,
   filamentSentence,
+  separatedSentence,
 } from '../../src/js/ink-controls.js';
 
 const STENCIL_WORDS = /stencil|plate|paint/i;
@@ -174,5 +175,112 @@ describe('ink controls: a change that waits for a press says so', () => {
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
     expect(quick.said[0]).not.toMatch(/Convert again/);
+  });
+});
+
+describe("ink controls: a map's lines", () => {
+  const build = (separation) => {
+    const said = [];
+    const changes = [];
+    const panel = createInkControls({
+      idPrefix: 'map',
+      onChange: (settings) => changes.push(settings),
+      announce: (s) => said.push(s),
+      separation,
+    });
+    const input = panel.element.querySelector('#map-lines');
+    const flip = (on) => {
+      input.checked = on;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    return { panel, said, changes, input, flip };
+  };
+
+  it('only a host that asks has the switch, and only there do the settings name it', () => {
+    const charm = build(false);
+    expect(charm.input).toBeNull();
+    expect(charm.panel.getSettings()).not.toHaveProperty('separateLines');
+    charm.panel.setSettings({ separateLines: true });
+    expect(charm.panel.getSettings()).not.toHaveProperty('separateLines');
+
+    const { panel, input } = build(true);
+    expect(input.checked).toBe(true);
+    expect(panel.getSettings().separateLines).toBe(true);
+    expect(input.labels[0].textContent).toBe('Separate the lines');
+    const help = panel.element.querySelector(
+      `#${input.getAttribute('aria-describedby')}`
+    );
+    expect(help.textContent).toMatch(/^Lines that touch come apart/);
+  });
+
+  it('turned off and on it says so and hands the settings over', () => {
+    const { said, changes, flip } = build(true);
+    flip(false);
+    expect(said.at(-1)).toMatch(/^Separate the lines: off/);
+    expect(changes.at(-1).separateLines).toBe(false);
+    flip(true);
+    expect(said.at(-1)).toMatch(/^Separate the lines: on/);
+    expect(changes.at(-1).separateLines).toBe(true);
+  });
+
+  it('is for Line art: off duty in every other mode, and keeps its answer', () => {
+    const { panel, input, changes } = build(true);
+    expect(input.disabled).toBe(false);
+    for (const mode of ['colours', 'silhouette', 'standard', 'lineart']) {
+      const radio = panel.element.querySelector(`#map-mode-${mode}`);
+      radio.checked = true;
+      radio.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(input.disabled).toBe(mode !== 'lineart');
+      expect(changes.at(-1).separateLines).toBe(true);
+    }
+  });
+
+  it('a drawing traced with it off puts it back off', () => {
+    const { panel, input, said } = build(true);
+    panel.setSettings({ mode: 'lineart', separateLines: false });
+    expect(input.checked).toBe(false);
+    expect(panel.getSettings().separateLines).toBe(false);
+    expect(said).toEqual([]);
+  });
+
+  it('says what came apart, and what was joined', () => {
+    const said = (separated) => separatedSentence({ separated });
+    expect(said({ lines: 17, dots: 4, solids: 2, gaps: 1 })).toBe(
+      'Lines that touch were separated: 17 lines, 4 dots and 2 solid parts. 1 small gap was joined.'
+    );
+    expect(said({ lines: 2, dots: 0, solids: 0, gaps: 0 })).toBe(
+      'Lines that touch were separated: 2 lines.'
+    );
+    expect(said({ lines: 1, dots: 1, solids: 0, gaps: 0 })).toBe(
+      'Lines that touch were separated: 1 line and 1 dot.'
+    );
+    expect(said({ lines: 0, dots: 0, solids: 0, gaps: 3 })).toBe(
+      '3 small gaps were joined.'
+    );
+    expect(said({ tooMany: true })).toBe(
+      'The lines were left joined: there are too many to separate.'
+    );
+    expect(said({ lines: 0, dots: 0, solids: 0, gaps: 0 })).toBe('');
+    expect(separatedSentence(null)).toBe('');
+    expect(separatedSentence({ inkCoverage: 0.1 })).toBe('');
+  });
+
+  it('the summary carries the sentence, seen and heard', () => {
+    const { panel, said } = build(true);
+    panel.setSummary(
+      {
+        applied: true,
+        inkCoverage: 0.12,
+        mode: 'lineart',
+        separated: { lines: 3, dots: 0, solids: 0, gaps: 0 },
+      },
+      5
+    );
+    const sentence =
+      '5 shapes traced, 12% of the picture is ink. Lines that touch were separated: 3 lines.';
+    expect(
+      panel.element.querySelector('.ink-controls-summary').textContent
+    ).toBe(sentence);
+    expect(said).toEqual([sentence]);
   });
 });
