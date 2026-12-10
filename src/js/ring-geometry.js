@@ -363,11 +363,10 @@ export function buildRingTree(rings) {
  * the parity that decides the offset's sign has to be the ring's own).
  *
  * The parent is the smallest larger ring that holds the ring's leftmost
- * vertex (a vertex is outside every ring nested in this one and inside every
- * ring around it, as long as rings do not touch); where that vertex is at
- * the very edge of the larger ring's box, as after a crop cut both, a point
- * inside the ring is asked for instead. The depth counts the parents above.
- * Rings that cross are read as siblings.
+ * vertex and a point inside it: two rings that only meet, as a block and the
+ * street along it do, can share the vertex and not the point. Where that
+ * vertex is at the very edge of the larger ring's box, as after a crop cut
+ * both, the point alone is asked for. The depth counts the parents above.
  *
  * @param {Array<Array<{x: number, y: number}>>} rings
  * @returns {Array<{parent: number, depth: number}>} parent -1 at the top
@@ -392,6 +391,7 @@ export function nestingOf(rings) {
     const node = byAreaAsc[i];
     if (!node.probe || !node.bounds) continue;
     const { probe } = node;
+    let interior;
     for (let j = i + 1; j < byAreaAsc.length; j++) {
       const candidate = byAreaAsc[j];
       const cb = candidate.bounds;
@@ -409,8 +409,10 @@ export function nestingOf(rings) {
         probe.x === cb.maxX ||
         probe.y === cb.minY ||
         probe.y === cb.maxY;
-      const pt = atEdge ? interiorPoint(rings[node.index]) : probe;
-      if (pt && pointInPolygon(pt, rings[candidate.index])) {
+      const around = rings[candidate.index];
+      if (!atEdge && !pointInPolygon(probe, around)) continue;
+      if (interior === undefined) interior = interiorPoint(rings[node.index]);
+      if (interior ? pointInPolygon(interior, around) : !atEdge) {
         node.parent = candidate.index;
         break;
       }
@@ -421,6 +423,29 @@ export function nestingOf(rings) {
     return depthOf(nodes[node.parent]) + 1;
   };
   return nodes.map((node) => ({ parent: node.parent, depth: depthOf(node) }));
+}
+
+/**
+ * nestingOf for rings in sets that may lie over each other: a ring is inside
+ * a ring of its own set only.
+ *
+ * @param {Array<Array<{x: number, y: number}>>} rings
+ * @param {Array<*>} sets - The set each ring is of
+ * @returns {Array<{parent: number, depth: number}>} parent -1 at the top
+ */
+export function nestingBySet(rings, sets) {
+  const bySet = new Map();
+  sets.forEach((set, n) => {
+    if (!bySet.has(set)) bySet.set(set, []);
+    bySet.get(set).push(n);
+  });
+  const found = [];
+  for (const own of bySet.values()) {
+    nestingOf(own.map((n) => rings[n])).forEach(({ parent, depth }, k) => {
+      found[own[k]] = { parent: parent < 0 ? -1 : own[parent], depth };
+    });
+  }
+  return found;
 }
 
 /**

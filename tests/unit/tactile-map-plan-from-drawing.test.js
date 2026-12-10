@@ -25,6 +25,7 @@ import {
   drawingBox,
   filledOutlines,
   planFromRegions,
+  regionsAsDrawn,
   scaleFromDistance,
   scaleFromWidth,
   scaleSentence,
@@ -144,7 +145,163 @@ describe("withRealWidth, for a drawing that declares no real size", () => {
   });
 });
 
+describe('a drawing as it is drawn', () => {
+  const classesOf = (svg) =>
+    regionsAsDrawn(analyzeSvg(svg).elements).map((r) => r.class);
+  const svgOf = (body) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">${body}</svg>`;
+
+  it('has every shape on the map, and the opening of an outline off it', () => {
+    expect(classesOf(DRAWING)).toEqual([
+      'area',
+      'area',
+      'area',
+      'area',
+      'area',
+      'ignore',
+    ]);
+    const { plan } = planFromRegions({
+      regions: regionsAsDrawn(analyzeSvg(DRAWING).elements),
+      box: drawingBox(DRAWING),
+      mapWidthMm: 480,
+    });
+    expect(plan.features.map((f) => f.kind)).toEqual(Array(5).fill('area'));
+    // The outline's wall is the wall: the map is open inside it.
+    expect(plan.features[4].holes).toHaveLength(1);
+    expect(validatePlan(plan).ok).toBe(true);
+  });
+
+  it('leaves the paper under the drawing off the map', () => {
+    const PAPER = '<rect width="200" height="100" fill="white"/>';
+    const classes = classesOf(
+      svgOf(`${PAPER}<rect x="20" y="20" width="60" height="4"/>`)
+    );
+    expect(classes).toEqual(['ignore', 'area']);
+  });
+
+  const planOf = (svg) =>
+    planFromRegions({
+      regions: regionsAsDrawn(analyzeSvg(svg).elements),
+      box: drawingBox(svg),
+      mapWidthMm: 200,
+    }).plan;
+
+  it('keeps a shape drawn on another as more of the same, never a hole in it', () => {
+    const body =
+      '<rect x="20" y="20" width="60" height="40"/>' +
+      '<rect x="40" y="30" width="10" height="10"/>' +
+      // Out over its edge, its corner inside it.
+      '<rect x="70" y="50" width="50" height="4"/>';
+    expect(classesOf(svgOf(body))).toEqual(['area', 'area', 'area']);
+    const { features } = planOf(svgOf(body));
+    expect(features).toHaveLength(3);
+    expect(features.map((f) => f.holes)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('opens what is drawn white on black, and keeps what is drawn light on paper or on light', () => {
+    const dark = '<rect x="20" y="20" width="60" height="40"/>';
+    const white = '<rect x="30" y="30" width="40" height="20" fill="white"/>';
+    const inside = '<rect x="45" y="35" width="8" height="8"/>';
+    expect(classesOf(svgOf(dark + white + inside))).toEqual([
+      'area',
+      'ignore',
+      'area',
+    ]);
+    const { features } = planOf(svgOf(dark + white + inside));
+    expect(features.map((f) => f.holes?.length || 0)).toEqual([1, 0]);
+
+    const PAPER = '<rect width="200" height="100" fill="white"/>';
+    const building = '<rect x="20" y="20" width="60" height="40" fill="#fff3c0"/>';
+    const room = '<rect x="30" y="30" width="20" height="20" fill="#e0ffe0"/>';
+    expect(classesOf(svgOf(PAPER + building + room))).toEqual([
+      'ignore',
+      'area',
+      'area',
+    ]);
+  });
+
+  it('opens the ground inside every shape stacked under it, and not under a hole of a shape on top', () => {
+    const ring = (x, y, w, h) => `M${x} ${y}H${x + w}V${y + h}H${x}Z`;
+    // A picture in colors: a street, its curb and the block inside, each
+    // the outline of what it covers.
+    const colors = svgOf(
+      `<path fill="#808080" data-colour="#808080" fill-rule="evenodd" d="${ring(10, 10, 100, 80)}"/>` +
+        `<path fill="#202020" data-colour="#202020" fill-rule="evenodd" d="${ring(20, 20, 80, 60)}"/>` +
+        `<path fill="#f0f0f0" data-colour="#f0f0f0" data-background="true" fill-rule="evenodd" d="${ring(25, 25, 70, 50)}"/>`
+    );
+    expect(planOf(colors).features.map((f) => f.holes?.length || 0)).toEqual([1, 1]);
+    // An outlined box on a filled one: the filled one shows through.
+    const box = svgOf(
+      `<path d="${ring(10, 10, 100, 80)}"/>` +
+        `<path fill-rule="evenodd" d="${ring(20, 20, 60, 40)} ${ring(25, 25, 50, 30)}"/>`
+    );
+    expect(planOf(box).features.map((f) => f.holes?.length || 0)).toEqual([0, 1]);
+  });
+
+  it('opens the inside of a shape that is one outline of two rings', () => {
+    const square = (from, to) => [
+      { x: from, y: from },
+      { x: to, y: from },
+      { x: to, y: to },
+      { x: from, y: to },
+    ];
+    const { plan } = planFromRegions({
+      regions: [
+        { key: 'a', index: 0, class: 'area', cut: 'no', rings: [square(0, 50), square(10, 40)] },
+      ],
+      mapWidthMm: 50,
+    });
+    expect(plan.features.map((f) => f.holes?.length || 0)).toEqual([1]);
+  });
+
+  it('leaves the background color of a picture in colors off the map', () => {
+    const classes = classesOf(
+      svgOf(
+        '<path data-background="true" fill="#ffffff" d="M0 0H200V100H0Z"/>' +
+          '<path fill="#202020" d="M20 20H80V24H20Z"/>'
+      )
+    );
+    expect(classes).toEqual(['ignore', 'area']);
+  });
+
+  it('puts the shapes on the map all the same when none but those are there', () => {
+    const white = '<rect x="20" y="20" width="60" height="4" fill="white"/>';
+    expect(classesOf(svgOf(white))).toEqual(['area']);
+  });
+
+  it('gives each shape the key, the place and the name the editor gives it', () => {
+    const regions = regionsAsDrawn(
+      analyzeSvg(
+        svgOf(
+          '<rect data-name="Hall" x="20" y="20" width="60" height="4"/><circle cx="50" cy="60" r="5"/>'
+        )
+      ).elements
+    );
+    expect(regions.map(({ key, index, name }) => [key, index, name])).toEqual([
+      ['shape-0', 0, 'Hall'],
+      ['shape-1', 1, 'Shape 2'],
+    ]);
+    expect(regions[0].rings[0].length).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe('a plan from a drawing', () => {
+  it('stands a drawing under the least size in the middle of a map that size, at its own scale', () => {
+    const leastMm = { w: 80, h: 55 };
+    const { plan } = build(DRAWING, { 1: 'area' }, { leastMm });
+    expect(plan.size).toEqual({ w: 80, h: 55 });
+    expect(boundsOf(plan.features[0].ring)).toEqual({
+      minX: 30,
+      maxX: 50,
+      minY: 17.5,
+      maxY: 37.5,
+    });
+    // One that is big enough one way grows the other way alone.
+    const wide = build(DRAWING, { 3: 'area' }, { leastMm }).plan;
+    expect(wide.size).toEqual({ w: 100, h: 55 });
+    expect(boundsOf(wide.features[0].ring)).toMatchObject({ minX: 0, maxX: 100 });
+  });
+
   it('lists five rows for the drawing, the outline wall as two', () => {
     expect(regionsOf(DRAWING)).toHaveLength(6);
   });

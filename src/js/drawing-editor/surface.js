@@ -63,6 +63,7 @@ import { createRegionCanvas, TOOLS } from './canvas.js';
 import { centerInScroller, NAVIGATION_TOOLS } from './navigation.js';
 import { createFootWatch } from './messages-bar-foot.js';
 import { MAP_CLASSES } from '../tactile-map/map-classes.js';
+import { cutsOf, markHoles, piecesOf } from '../tactile-map/shape-holes.js';
 import { fitRoute, routeLengthM } from '../tactile-map/route.js';
 
 /** The color engine, loaded once, on the first stencil open. */
@@ -1118,6 +1119,12 @@ export function createDrawingEditor({
   // one that survives a delete), and the elements the drawing was read into.
   const mapClasses = new Map();
   let mapElements = [];
+  /** The rings of a drawing: each one's shape, and the ring it is inside. */
+  let mapRings = [];
+  /** How each of its shapes cuts the one it is drawn on (shape-holes.js). */
+  let mapCuts = [];
+  /** The piece each of its shapes is a ring of, with its lines set apart. */
+  let mapPieces = [];
   // A draft (a plan from OpenStreetMap): the Class menu's last entry reads
   // Off and Apply says how many features are on.
   let isDraft = false;
@@ -1505,6 +1512,9 @@ export function createDrawingEditor({
 
       if (purpose === 'map') {
         mapElements = analysis?.elements || [];
+        mapRings = [];
+        mapCuts = [];
+        mapPieces = [];
         mapClasses.clear();
         markMoves.clear();
         route = [];
@@ -1789,6 +1799,9 @@ export function createDrawingEditor({
     if (!map) {
       mapClasses.clear();
       mapElements = [];
+      mapRings = [];
+      mapCuts = [];
+      mapPieces = [];
       removeClassSelects();
       mapGroups.hidden = true;
     }
@@ -2825,12 +2838,15 @@ export function createDrawingEditor({
     if (token !== openToken || !isOpen || purpose !== 'map') return;
     const list = [];
     const all = [];
+    const rings = [];
     mapElements.forEach((el, i) => {
       const d = el?.pathData || '';
       if (!d) return;
       let points = [];
       try {
-        points = geometry.ringsFromPathData(d).flat().map(asPoint);
+        const own = geometry.ringsFromPathData(d).map((r) => r.map(asPoint));
+        points = own.flat();
+        for (const ring of own) if (ring.length >= 3) rings.push({ i, ring });
       } catch {
         points = [];
       }
@@ -2843,6 +2859,16 @@ export function createDrawingEditor({
         : null;
       list.push({ key: String(i), d, bbox, interior });
     });
+    // A draft's shapes are the map's own, with no holes to find.
+    mapPieces = isDraft ? [] : piecesOf(mapElements);
+    const nesting = isDraft
+      ? []
+      : geometry.nestingBySet(
+          rings.map((r) => r.ring),
+          rings.map((r) => mapPieces[r.i])
+        );
+    mapRings = nesting.map(({ parent }, n) => ({ i: rings[n].i, parent }));
+    mapCuts = isDraft ? [] : cutsOf(mapElements, mapRings);
     canvas.setView('plan');
     setTool('select');
     canvas.setDrawing(
@@ -2853,22 +2879,72 @@ export function createDrawingEditor({
     paintMapCanvas();
   }
 
+  const classDef = (i) =>
+    MAP_CLASSES.find((c) => c.key === mapClasses.get(i)) || null;
+
+  /**
+   * The holes the map will have, with the classes as they stand: the shapes
+   * that are only an opening in another, and what each opening cuts.
+   */
+  function mapOpenings(removed) {
+    const entries = mapRings.map(({ i }) => ({
+      i,
+      shape: i,
+      cut: mapCuts[i],
+      cls: mapClasses.get(i) || 'ignore',
+      kind: classDef(i)?.kind || 'ignore',
+      parent: null,
+      depth: 0,
+    }));
+    const gone = (n) => removed.has(String(entries[n].i));
+    const live = entries.filter((e, n) => {
+      if (gone(n)) return false;
+      let p = mapRings[n].parent;
+      while (p >= 0 && gone(p)) p = mapRings[p].parent;
+      e.parent = entries[p] || null;
+      return true;
+    });
+    for (const e of live) {
+      for (let p = e.parent; p; p = p.parent) e.depth += 1;
+    }
+    const cut = new Map();
+    const outermost = new Map();
+    for (const e of markHoles(live)) {
+      const seen = outermost.get(e.i);
+      if (!seen || e.depth < seen.depth) outermost.set(e.i, e);
+      const inside = e.holes.map((hole) => hole.i).filter((i) => i !== e.i);
+      if (inside.length) {
+        cut.set(e.i, new Set([...(cut.get(e.i) || []), ...inside]));
+      }
+    }
+    const openings = new Set();
+    for (const [i, e] of outermost) if (e.hole) openings.add(i);
+    const cuts = {};
+    for (const [i, holes] of cut) {
+      cuts[i] = [...holes].map((h) => mapElements[h].pathData).join(' ');
+    }
+    return { openings, cuts };
+  }
+
   /**
    * Each shape in its class's level color, the charm customizer's layer
    * colors (floor, symbol, top), a line class drawn as a line; a shape with
-   * no class, or Off, hatched; a deleted row hatched as before.
+   * no class, or Off, hatched; a hole in a shape left open, as on the map; a
+   * deleted row hatched as before.
    */
   function paintMapCanvas() {
     if (purpose !== 'map') return;
     const fills = {};
     const looks = {};
     const removed = new Set(workspace.getDeletedIndices().map(String));
+    const { openings, cuts } = mapOpenings(removed);
     mapElements.forEach((_, i) => {
       const key = String(i);
       if (removed.has(key)) return;
-      const cls = mapClasses.get(i);
-      const def = cls ? MAP_CLASSES.find((c) => c.key === cls) : null;
-      if (def?.level) {
+      const def = classDef(i);
+      if (openings.has(i)) {
+        looks[key] = 'opening';
+      } else if (def?.level) {
         const shape = def.kind === 'line' ? 'line' : 'area';
         looks[key] = `level-${def.level}-${shape}`;
         fills[key] = `var(--drawing-editor-level-${def.level})`;
@@ -2881,7 +2957,7 @@ export function createDrawingEditor({
     const chosen = choosing
       ? workspace.getSelectedIndices().map((live) => String(originals[live]))
       : [];
-    canvas.setState({ fills, selected: new Set(chosen), removed, looks });
+    canvas.setState({ fills, selected: new Set(chosen), removed, looks, cuts });
   }
 
   /** A live row's canvas key: the shape's original index. */
@@ -3137,10 +3213,6 @@ export function createDrawingEditor({
   async function applyMap() {
     const geometry = await import('../ring-geometry.js');
     if (!isOpen || purpose !== 'map') return;
-    // A line set apart from the lines it touched (a path that says
-    // `data-piece`) overlaps them where they cross: the rings of its own
-    // path are its outline and its holes, and `piece` tells the planner so.
-    const pieces = new Map();
     const regions = originalIndices().map((orig) => {
       const el = mapElements[orig];
       const pathData = el?.pathData || '';
@@ -3149,13 +3221,11 @@ export function createDrawingEditor({
         index: orig,
         name: nameOfOriginal(orig),
         class: mapClasses.get(orig) || 'ignore',
+        ...(mapCuts[orig] ? { cut: mapCuts[orig] } : {}),
+        ...(mapPieces[orig] != null ? { piece: mapPieces[orig] } : {}),
         pathData,
         rings: pathData ? geometry.ringsFromPathData(pathData) : [],
       };
-      if (el?.element?.hasAttribute?.('data-piece')) {
-        if (!pieces.has(el.element)) pieces.set(el.element, pieces.size);
-        region.piece = pieces.get(el.element);
-      }
       // A mark moved in the editor hands back where it now stands.
       if (markMoves.has(orig)) region.at = markPosition(orig);
       return region;

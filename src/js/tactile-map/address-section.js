@@ -291,6 +291,7 @@ export const ADDRESS_STRINGS = Object.freeze({
     routes: 'the routes were not found',
     size: "the map's size was not worked out",
     drawing: 'the drawing editor did not open',
+    start: 'the drawing was not put on the map',
     crop: 'the drawing was not cropped',
     plates: 'the plates were not downloaded',
   }),

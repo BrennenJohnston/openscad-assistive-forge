@@ -585,15 +585,10 @@ test.describe('Tactile Map tile', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(drawing),
     });
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () => window.stateManager?.getState()?.parameters?.map_file?.name
-          ),
-        { timeout: 30000 }
-      )
-      .toBe('station.svg');
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 2 shapes.',
+      { timeout: 30000 }
+    );
     await expect(page.locator('#tactileMapDrawingWidth')).toHaveValue('340');
 
     await goToStep(page, 3);

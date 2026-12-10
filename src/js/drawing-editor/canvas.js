@@ -76,6 +76,9 @@ const MOVE_MIN_UNITS = 0.5;
 /** The arrow keys' steps during a carry, in drawing units (mm on a map). */
 const NUDGE_UNITS = 1;
 const NUDGE_SHIFT_UNITS = 10;
+/** How near a shape on the map a click beside it still means it, in pixels. */
+const NEAR_PX = 6;
+const NEAR_FINGER_PX = 12;
 
 const round1 = (v) => Math.round(v * 10) / 10;
 
@@ -223,6 +226,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
   let vb = { ...natural };
   let tool = 'select';
   let highlighted = null;
+  let looksNow = {};
   let drag = null;
   /** A mark picked up by keyboard: its key and the offset so far. */
   let carry = null;
@@ -387,14 +391,25 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
    * @param {Set<string>} state.removed
    * @param {Object<string, string>} [state.looks] - key -> a look the
    *   stylesheet draws (the map purpose's `level-1-area`, `level-3-line`,
-   *   `off-area`, `off-line`); an Off area takes the Off hatch
+   *   `off-area`, `off-line`, `opening`); an Off area takes the Off hatch
+   * @param {Object<string, string>} [state.cuts] - key -> the path data of
+   *   the holes another shape's rings make in it
    */
   function setState({
     fills = {},
     selected = new Set(),
     removed = new Set(),
     looks = {},
+    cuts = {},
   }) {
+    looksNow = looks;
+    for (const r of regions) {
+      const d = cuts[r.key] ? `${r.d} ${cuts[r.key]}` : r.d;
+      const path = pathByKey.get(r.key);
+      if (path.getAttribute('d') === d) continue;
+      path.setAttribute('d', d);
+      edgeByKey.get(r.key).setAttribute('d', d);
+    }
     for (const [key, path] of pathByKey) {
       const look = looks[key];
       const fill =
@@ -689,6 +704,29 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
     return el?.dataset.region ?? el?.dataset.edge ?? null;
   };
 
+  /**
+   * The shape a click is for. One on the bare ground inside or beside a thin
+   * line is for the line, when it is near enough to have been meant for it.
+   */
+  function clickedKey(event, key) {
+    if (key !== null && looksNow[key] !== 'opening') return key;
+    if (typeof document.elementFromPoint !== 'function') return key;
+    const reach = event.pointerType === 'touch' ? NEAR_FINGER_PX : NEAR_PX;
+    for (let r = 2; r <= reach; r += 2) {
+      for (let k = 0; k < 8; k += 1) {
+        const el = document.elementFromPoint(
+          event.clientX + r * Math.cos((k * Math.PI) / 4),
+          event.clientY + r * Math.sin((k * Math.PI) / 4)
+        );
+        const near = svg.contains(el) ? regionKeyOf(el) : null;
+        if (near !== null && looksNow[near] && looksNow[near] !== 'opening') {
+          return near;
+        }
+      }
+    }
+    return key;
+  }
+
   // The press is the canvas's, which also stops the browser's own focusing of
   // it: done here instead, so a click on empty ground still hands the keyboard
   // to the picture. A finger's mouse events follow its release, so left to run
@@ -801,7 +839,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       const h = Math.abs(at.y - current.start.y);
       if (w < MARQUEE_MIN_UNITS && h < MARQUEE_MIN_UNITS) {
         // A click with the marquee tool selects what it hit, like Select.
-        const key = regionKeyOf(event.target);
+        const key = clickedKey(event, regionKeyOf(event.target));
         if (key) on.onClick?.(key, event.shiftKey);
         else on.onEmptyClick?.(event.shiftKey);
         return;
@@ -821,7 +859,14 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
         return;
       }
       // A press on empty ground that went nowhere: the click it always was.
-      if (tool !== 'hand') on.onEmptyClick?.(event.shiftKey);
+      if (tool === 'hand') return;
+      const near = clickedKey(event, null);
+      if (near !== null) {
+        setHighlight(near);
+        on.onClick?.(near, event.shiftKey);
+      } else {
+        on.onEmptyClick?.(event.shiftKey);
+      }
       return;
     }
     if (current.kind === 'move') {
@@ -835,7 +880,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       return;
     }
     // A click: the region under the pointer on release, or nothing.
-    const key = regionKeyOf(event.target) ?? current.key;
+    const key = clickedKey(event, regionKeyOf(event.target) ?? current.key);
     if (tool === 'paint') {
       if (key) on.onPaint?.(key);
     } else if (tool === 'remove') {

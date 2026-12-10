@@ -2988,6 +2988,32 @@ describe('the drawing editor door', () => {
       }
     });
 
+    it('a host\'s file made from the chosen one leaves its name on the control; any other host\'s file shows its own', async () => {
+      vi.mocked(analyzeSvg).mockReturnValue(verdict('ready', 'pass_through'));
+      const onChange = vi.fn();
+      await choose(onChange);
+      const label = () => container.querySelector('.file-info').textContent;
+      expect(label()).toMatch(/^plan\.svg/);
+      const fileInput = container.querySelector('input[type="file"]');
+      const hand = async (name, keep) => {
+        Object.defineProperty(fileInput, 'files', {
+          value: [new File([DRAWING], name, { type: 'image/svg+xml' })],
+          configurable: true,
+        });
+        fileInput.dataset.forgeFromHost = '1';
+        if (keep) fileInput.dataset.forgeKeepName = '1';
+        fileInput.dispatchEvent(new Event('change'));
+        await vi.waitFor(() =>
+          expect(onChange.mock.calls.at(-1)[0].design_file.name).toBe(name)
+        );
+      };
+      await hand('levels_whole.svg', true);
+      expect(label()).toMatch(/^plan\.svg/);
+      // The word is for that one file.
+      await hand('levels_again.svg', false);
+      expect(label()).toMatch(/^levels_again\.svg/);
+    });
+
     it('still shows what stops a drawing from being used', async () => {
       vi.mocked(analyzeSvg).mockReturnValue({
         ...verdict('too_complex', 'reject', ['Too many shapes.']),

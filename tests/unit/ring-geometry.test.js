@@ -343,6 +343,29 @@ describe('nestingOf: containment on the rings as given', () => {
     ])
   })
 
+  it('a ring that only meets a larger one is beside it, whichever side of the edge its corner falls', () => {
+    // A street of two arms, and the block in the corner they make, its
+    // traced corner a hair over the street's edge.
+    const street = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 260 },
+      { x: 300, y: 260 },
+      { x: 300, y: 300 },
+      { x: 0, y: 300 },
+    ]
+    const block = [
+      { x: 39, y: 100 },
+      { x: 140, y: 100 },
+      { x: 140, y: 259 },
+      { x: 41, y: 259 },
+    ]
+    expect(nestingOf([street, block])).toEqual([
+      { parent: -1, depth: 0 },
+      { parent: -1, depth: 0 },
+    ])
+  })
+
   it('handles an empty list and a degenerate ring', () => {
     expect(nestingOf([])).toEqual([])
     expect(nestingOf([[], square(0, 0, 10, 10)])).toEqual([

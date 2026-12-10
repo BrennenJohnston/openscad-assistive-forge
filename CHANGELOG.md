@@ -32,8 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is enlarged smoothly before its lines are found: its lines come out
   straight and its lettering can be read, where both smeared.
 - **Edit drawing as a map** stands under the drawing in step 1 and in every
-  later step but the width's, where only step 3 had it; **Apply classes**
-  says what is on the map, and **Next** waits there until something is.
+  later step but the width's, where only step 3 had it.
+- A map from your drawing starts as it is drawn, and follows **Drawing
+  width** at once, where nothing was on the map until each shape had a
+  class. The editor shows the same map: what is open on it is open there,
+  and a press close beside a thin line picks the line.
+- A shape drawn on another, a building on a block or a lake on a park, no
+  longer comes out as a hole in it. **Convert again** stays in reach after
+  a picture is on the map.
 - A thin, large model (a tactile map's plate) looks right in the 3D preview:
   the bed grid no longer shows through it, and its top no longer shows its
   underside color in bands. Seen from below, the grid no longer draws across

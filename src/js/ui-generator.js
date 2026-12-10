@@ -4715,6 +4715,9 @@ function createFileControl(
     // host's is the last to be read.
     const fromHost = fileInput.dataset.forgeFromHost === '1';
     delete fileInput.dataset.forgeFromHost;
+    // A file the host made from the one a person chose: theirs stays named.
+    const keepName = fileInput.dataset.forgeKeepName === '1';
+    delete fileInput.dataset.forgeKeepName;
     const run = ++fileRuns;
     let file = chosen;
     if (!fromHost) {
@@ -4886,8 +4889,10 @@ function createFileControl(
       }
 
       // Standard file upload path (non-raster or no SVG conversion needed)
-      fileInfo.textContent = `${file.name} (${formatFileSize(file.size)})`;
-      fileInfo.title = file.name;
+      if (!keepName) {
+        fileInfo.textContent = `${file.name} (${formatFileSize(file.size)})`;
+        fileInfo.title = file.name;
+      }
       clearButton.style.display = 'inline-block';
 
       const uploadedFileObj = {
@@ -4902,7 +4907,9 @@ function createFileControl(
       if (isSvgFile) {
         const rawSvgText = dataUrlToText(dataUrl);
         currentFileName = file.name;
-        forgetPicture();
+        // A host's own file made from the picture converted here leaves the
+        // picture, so it can still be converted again at other settings.
+        if (!(fromHost && convertedOnce && inkSourceImageData)) forgetPicture();
         const processed = processSvgForOpenScad(rawSvgText);
         // Chosen from the empty editor: it opens on the drawing, whatever
         // the analysis alone would have done.
