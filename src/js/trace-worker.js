@@ -305,13 +305,8 @@ self.onmessage = async (event) => {
     if (usePotrace) {
       // Loaded only when it is used, so a visitor who never asks for it never
       // fetches the wasm.
-      const {
-        trace,
-        pathDataToSvg,
-        piecesToSvg,
-        shiftPathData,
-        FORGE_POTRACE_SETTINGS,
-      } = await import('./potrace-trace.js');
+      const { trace, traceSeparated, pathDataToSvg, FORGE_POTRACE_SETTINGS } =
+        await import('./potrace-trace.js');
       const settings = {
         ...FORGE_POTRACE_SETTINGS,
         // The speck floor, so Potrace drops what the mask already
@@ -319,53 +314,17 @@ self.onmessage = async (event) => {
         ...(turdsize !== undefined ? { turdsize } : {}),
         ...(potraceOverrides || {}),
       };
-      // A map's line drawing comes apart into its lines when the host asks:
-      // each is traced in its own box and put back in place, and the ink that
-      // stayed whole is traced as it always was.
+      // A map's line drawing comes apart into its lines when the host asks.
       if (inkAt.separateLines && inkAt.mode === 'lineart') {
-        const { separateLines, pieceMask, SEPARATE_MIN_SIDE_MM } =
-          await import('./line-separation.js');
-        const split = separateLines(inkMask, pixels.width, pixels.height, {
-          minSidePx:
-            inkAt.mmPerPixel > 0
-              ? Math.max(8, Math.round(SEPARATE_MIN_SIDE_MM / inkAt.mmPerPixel))
-              : undefined,
-        });
-        const parts = [];
-        for (const piece of split.pieces) {
-          const pathData = await trace(
-            pieceMask(piece),
-            piece.width,
-            piece.height,
-            settings
-          );
-          if (pathData) {
-            parts.push({
-              kind: piece.kind,
-              pathData: shiftPathData(pathData, piece.x, piece.y),
-            });
-          }
-        }
-        if (parts.length) {
-          const rest = await trace(
-            split.rest,
-            pixels.width,
-            pixels.height,
-            settings
-          );
-          svg = piecesToSvg(parts, rest, pixels.width, pixels.height);
-          const count = (kind) => parts.filter((p) => p.kind === kind).length;
-          summary = {
-            ...summary,
-            separated: {
-              lines: count('line'),
-              dots: count('dot'),
-              solids: count('solid'),
-            },
-          };
-        } else if (split.tooMany) {
-          summary = { ...summary, separated: { tooMany: true } };
-        }
+        const apart = await traceSeparated(
+          inkMask,
+          pixels.width,
+          pixels.height,
+          inkAt.mmPerPixel,
+          settings
+        );
+        if (apart) summary = { ...summary, separated: apart.separated };
+        svg = apart?.svg;
       }
       if (svg === undefined) {
         const pathData = await trace(

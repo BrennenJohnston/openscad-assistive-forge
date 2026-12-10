@@ -181,7 +181,7 @@ export function specksSentence(summary) {
  * the summary).
  *
  * @param {{separated?: {lines?: number, dots?: number, solids?: number,
- *   tooMany?: boolean}}|null} summary
+ *   gaps?: number, tooMany?: boolean}}|null} summary
  * @returns {string} Empty when nothing was separated and nothing stopped it
  */
 export function separatedSentence(summary) {
@@ -197,12 +197,19 @@ export function separatedSentence(summary) {
   ]
     .filter(([n]) => n > 0)
     .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
-  if (parts.length === 0) return '';
   const list =
     parts.length > 1
       ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
       : parts[0];
-  return `Lines that touch were separated: ${list}.`;
+  const said = list ? [`Lines that touch were separated: ${list}.`] : [];
+  if (found.gaps > 0) {
+    said.push(
+      found.gaps === 1
+        ? '1 small gap was joined.'
+        : `${found.gaps} small gaps were joined.`
+    );
+  }
+  return said.join(' ');
 }
 
 /**
@@ -511,7 +518,7 @@ export function createInkControls({
     ? makeSwitch(
         'lines',
         'Separate the lines',
-        'Lines that touch come apart, so each can have its own class. Works in Line art. Turn this off to keep touching lines as one shape.'
+        'Lines that touch come apart, so each can have its own class, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.'
       )
     : null;
   if (lines) {

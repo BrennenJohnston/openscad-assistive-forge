@@ -344,6 +344,126 @@ describe('dots and solid parts', () => {
   })
 })
 
+describe('a line that stops just short of another', () => {
+  /** A line across and one that comes up to it, `gap` cells of paper between. */
+  const short = (gap) => {
+    const mask = blank()
+    bar(mask, 20, 60, 180, 60)
+    bar(mask, 100, 65 + gap, 100, 180)
+    return mask
+  }
+  const drawnTogether = (result, x, y) =>
+    result.rest[y * W + x] || result.placed.some((p) => p.has(x, y))
+
+  it.each([1, 4, 7])('%i cells short of it, it is joined to the middle of it', (gap) => {
+    const result = apart(short(gap))
+    expect(result.gaps).toBe(1)
+    expect(result.counts).toEqual({ lines: 2, dots: 0, solids: 0 })
+    const stem = result.placed.find((p) => p.maxY - p.minY > 100)
+    expect(stem.minY).toBeGreaterThanOrEqual(59)
+    expect(stem.minY).toBeLessThanOrEqual(61)
+    // As wide over the gap as the line is, not a thread.
+    for (let y = 63; y < 63 + gap; y++) {
+      for (const x of [98, 100, 102]) expect(stem.has(x, y)).toBe(true)
+    }
+    expect(stem.maxX - stem.minX).toBeLessThanOrEqual(8)
+  })
+
+  it('over one and a half of its widths short, it stays as drawn', () => {
+    const mask = short(8)
+    const result = apart(mask)
+    expect(result.gaps).toBe(0)
+    expect(result.pieces).toEqual([])
+    expect(Array.from(result.rest)).toEqual(Array.from(mask))
+  })
+
+  it('a line at a slant is joined where it points', () => {
+    const mask = blank()
+    bar(mask, 20, 150, 180, 150)
+    slant(mask, 40, 30, 104, 141)
+    const result = apart(mask)
+    expect(result.gaps).toBe(1)
+    expect(result.counts.lines).toBe(2)
+    const stem = result.placed.find((p) => p.minY < 100)
+    expect(stem.maxY).toBeGreaterThanOrEqual(149)
+    expect(stem.maxX).toBeGreaterThanOrEqual(107)
+    expect(stem.maxX).toBeLessThanOrEqual(113)
+  })
+
+  it('a line whose tip hooks to one side is joined from its tip', () => {
+    const mask = blank()
+    bar(mask, 20, 160, 180, 160)
+    bar(mask, 120, 20, 120, 140)
+    slant(mask, 120, 140, 111, 149)
+    const result = apart(mask)
+    expect(result.gaps).toBe(1)
+    expect(result.counts).toEqual({ lines: 2, dots: 0, solids: 0 })
+    const stem = result.placed.find((p) => p.minY < 100)
+    expect(stem.maxY).toBeGreaterThanOrEqual(159)
+    for (let y = 152; y < 158; y++) expect(stem.has(111, y)).toBe(true)
+  })
+
+  it('a break in one line is one gap, and the line is whole again', () => {
+    const mask = blank()
+    bar(mask, 20, 100, 130, 100)
+    bar(mask, 138, 100, 180, 100)
+    const result = apart(mask)
+    expect(result.gaps).toBe(1)
+    expect(result.pieces).toEqual([])
+    for (let x = 18; x <= 182; x++) expect(result.rest[100 * W + x]).toBe(1)
+  })
+
+  it('a break in an outline closes it', () => {
+    const mask = blank()
+    bar(mask, 40, 40, 160, 40)
+    bar(mask, 40, 160, 160, 160)
+    bar(mask, 40, 40, 40, 160)
+    bar(mask, 160, 40, 160, 160)
+    for (let y = 98; y <= 101; y++) {
+      for (let x = 30; x < 50; x++) mask[y * W + x] = 0
+    }
+    const result = apart(mask)
+    expect(result.gaps).toBe(1)
+    for (let y = 98; y <= 101; y++) expect(drawnTogether(result, 40, y)).toBeTruthy()
+  })
+
+  it('a line that ends beside another, pointing past it, is not joined', () => {
+    const mask = blank()
+    bar(mask, 20, 60, 180, 60)
+    bar(mask, 20, 68, 100, 68)
+    expect(apart(mask).gaps).toBe(0)
+  })
+
+  it('the strokes of large letters are not joined to the next letter', () => {
+    const mask = blank()
+    // An E and an I, sixty cells tall, four apart.
+    bar(mask, 60, 60, 60, 120)
+    for (const y of [60, 90, 120]) bar(mask, 60, y, 95, y)
+    bar(mask, 104, 60, 104, 120)
+    const result = apart(mask)
+    expect(result.gaps).toBe(0)
+    expectAllInkKept(mask, result)
+  })
+
+  it('lettering at the end of a line is not joined to it', () => {
+    const mask = blank()
+    bar(mask, 20, 100, 140, 100)
+    bar(mask, 100, 20, 100, 180)
+    bar(mask, 148, 92, 148, 108, 3)
+    const result = apart(mask)
+    expect(result.gaps).toBe(0)
+    expectAllInkKept(mask, result)
+  })
+
+  it('too many pieces to take apart: the gaps stay as drawn too', () => {
+    const mask = short(4)
+    const result = apart(mask, { minSidePx: 40, maxPieces: 1 })
+    expect(result.tooMany).toBe(true)
+    expect(result.gaps).toBe(0)
+    expect(Array.from(result.rest)).toEqual(Array.from(mask))
+  })
+})
+
 describe('what is left as it was', () => {
   it('small ink, the size of lettering, is not taken apart', () => {
     const mask = blank()

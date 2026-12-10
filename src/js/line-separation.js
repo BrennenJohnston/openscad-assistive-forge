@@ -13,6 +13,8 @@
  *     it: in a circuit diagram the dot is what says the lines are joined.
  *   - A part drawn solid (a diode's triangle) is a shape of its own, and the
  *     lines end at it.
+ *   - A line that stops just short of another, pointing straight at it, is
+ *     joined to it first: a break a scan or a careless hand left.
  *
  * Each line comes back as a clean band along its own middle, through the
  * places where it meets others, so lines overlap where they cross. The
@@ -61,6 +63,14 @@ const LONG_WIDTHS = 3;
 /** A dot where lines meet is at most this many of their half widths. */
 const DOT_HALF_WIDTHS = 6;
 
+/**
+ * A line that stops within this many of its own widths of another is joined
+ * to it, when one of the two is this many widths long or more: the strokes
+ * of large lettering point at each other across gaps as small.
+ */
+const GAP_WIDTHS = 1.5;
+const LONG_LINE_WIDTHS = 20;
+
 /** Two lines within this many degrees of facing each other are one line. */
 const STRAIGHT_DEGREES = 28;
 
@@ -82,13 +92,14 @@ const CLEARLY_DEGREES = 20;
  * @param {number} [options.maxPieces] - More pieces than this: nothing comes apart
  * @returns {{pieces: Array<{kind: 'line'|'dot'|'solid', x: number, y: number,
  *   width: number, height: number, cells: Int32Array}>, rest: Uint8Array,
- *   counts: {lines: number, dots: number, solids: number}, tooMany: boolean}}
+ *   counts: {lines: number, dots: number, solids: number}, gaps: number,
+ *   tooMany: boolean}}
  *   Each piece is
  *   its own box of the picture, `x` and `y` the box's top left corner there
  *   (the box has a margin, so they may be -1) and `cells` its ink in the
- *   box (`pieceMask` draws it); `rest` is the ink left as it was, the size
- *   of the picture; `tooMany` says the pieces went over `maxPieces`, so
- *   nothing came apart
+ *   box (`pieceMask` draws it); `rest` is the ink that stayed together, the
+ *   size of the picture; `gaps` counts the small gaps joined; `tooMany` says
+ *   the pieces went over `maxPieces`, so nothing was touched
  */
 export function separateLines(mask, width, height, options = {}) {
   const minSide =
@@ -99,64 +110,29 @@ export function separateLines(mask, width, height, options = {}) {
   const H = height + 2;
   const N = W * H;
   const around = [-W, -W + 1, 1, W + 1, W, W - 1, -1, -W - 1];
-  const nothing = (tooMany = false) => ({
-    pieces: [],
-    rest: Uint8Array.from(mask, (v) => (v ? 1 : 0)),
-    counts: { lines: 0, dots: 0, solids: 0 },
-    tooMany,
-  });
-
-  const comp = new Int32Array(N).fill(-1);
-  const comps = [];
   const stack = [];
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (mask[y * width + x]) comp[(y + 1) * W + x + 1] = -2;
-    }
-  }
-  for (let i = 0; i < N; i++) {
-    if (comp[i] !== -2) continue;
-    const c = { minX: W, minY: H, maxX: 0, maxY: 0 };
-    const id = comps.length;
-    comp[i] = id;
-    stack.push(i);
-    while (stack.length) {
-      const k = stack.pop();
-      const x = k % W;
-      const y = (k - x) / W;
-      if (x < c.minX) c.minX = x;
-      if (x > c.maxX) c.maxX = x;
-      if (y < c.minY) c.minY = y;
-      if (y > c.maxY) c.maxY = y;
-      for (const d of around) {
-        if (comp[k + d] === -2) {
-          comp[k + d] = id;
-          stack.push(k + d);
-        }
+  let ink = readInk(mask, width, height, minSide);
+  const gaps = ink ? gapsOf(ink, W, H) : [];
+  let drawn = mask;
+  if (gaps.length) {
+    drawn = Uint8Array.from(mask, (v) => (v ? 1 : 0));
+    for (const cells of gaps) {
+      for (const k of cells) {
+        const x = k % W;
+        drawn[((k - x) / W - 1) * width + x - 1] = 1;
       }
     }
-    comps.push(c);
+    ink = readInk(drawn, width, height, minSide);
   }
-  const big = comps.map(
-    (c) => Math.max(c.maxX - c.minX, c.maxY - c.minY) + 1 >= minSide
-  );
-  if (!big.some(Boolean)) return nothing();
-
-  // The ink worked on: the big pieces. Another piece is never nearer to a
-  // cell than the paper between them, so the distances lose nothing by it.
-  const work = new Uint8Array(N);
-  for (let i = 0; i < N; i++) if (comp[i] >= 0 && big[comp[i]]) work[i] = 1;
-
-  const dt = distanceToPaper(work, W, H);
-  const sk = skeletonOf(work, W, N);
-
-  const widths = comps.map(() => []);
-  for (let i = 0; i < N; i++) if (sk[i]) widths[comp[i]].push(dt[i]);
-  const half = widths.map((list) => {
-    if (!list.length) return 1;
-    list.sort((p, q) => p - q);
-    return Math.max(1, list[list.length >> 1]);
+  const nothing = (tooMany = false) => ({
+    pieces: [],
+    rest: Uint8Array.from(tooMany ? mask : drawn, (v) => (v ? 1 : 0)),
+    counts: { lines: 0, dots: 0, solids: 0 },
+    gaps: tooMany ? 0 : gaps.length,
+    tooMany,
   });
+  if (!ink) return nothing();
+  const { comp, comps, work, dt, sk, half } = ink;
 
   const discOver = (cx, cy, radius, visit) => {
     const r2 = radius * radius;
@@ -920,7 +896,7 @@ export function separateLines(mask, width, height, options = {}) {
     });
     counts[`${piece.kind}s`] += 1;
   }
-  return { pieces: out, rest, counts, tooMany: false };
+  return { pieces: out, rest, counts, gaps: gaps.length, tooMany: false };
 }
 
 /**
@@ -933,6 +909,188 @@ export function pieceMask(piece) {
   const mask = new Uint8Array(piece.width * piece.height);
   for (const i of piece.cells) mask[i] = 1;
   return mask;
+}
+
+/**
+ * A mask's ink, in a grid with one cell of paper all round: the connected
+ * piece each cell is of, the pieces' boxes, and for those at least `minSide`
+ * long (`work`) the distances to the paper, the middle lines and each
+ * piece's usual half width. Null when no piece is that long.
+ */
+function readInk(mask, width, height, minSide) {
+  const W = width + 2;
+  const H = height + 2;
+  const N = W * H;
+  const around = [-W, -W + 1, 1, W + 1, W, W - 1, -1, -W - 1];
+  const comp = new Int32Array(N).fill(-1);
+  const comps = [];
+  const stack = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (mask[y * width + x]) comp[(y + 1) * W + x + 1] = -2;
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    if (comp[i] !== -2) continue;
+    const c = { minX: W, minY: H, maxX: 0, maxY: 0 };
+    const id = comps.length;
+    comp[i] = id;
+    stack.push(i);
+    while (stack.length) {
+      const k = stack.pop();
+      const x = k % W;
+      const y = (k - x) / W;
+      if (x < c.minX) c.minX = x;
+      if (x > c.maxX) c.maxX = x;
+      if (y < c.minY) c.minY = y;
+      if (y > c.maxY) c.maxY = y;
+      for (const d of around) {
+        if (comp[k + d] === -2) {
+          comp[k + d] = id;
+          stack.push(k + d);
+        }
+      }
+    }
+    c.long = Math.max(c.maxX - c.minX, c.maxY - c.minY) + 1;
+    comps.push(c);
+  }
+  if (!comps.some((c) => c.long >= minSide)) return null;
+
+  // Another piece is never nearer to a cell than the paper between them, so
+  // the distances lose nothing by leaving the small ones out.
+  const work = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (comp[i] >= 0 && comps[comp[i]].long >= minSide) work[i] = 1;
+  }
+  const dt = distanceToPaper(work, W, H);
+  const sk = skeletonOf(work, W, N);
+  const widths = comps.map(() => []);
+  for (let i = 0; i < N; i++) if (sk[i]) widths[comp[i]].push(dt[i]);
+  const half = widths.map((list) => {
+    if (!list.length) return 1;
+    list.sort((p, q) => p - q);
+    return Math.max(1, list[list.length >> 1]);
+  });
+  return { comp, comps, work, dt, sk, half };
+}
+
+/**
+ * The small gaps a line leaves before another line it points straight at,
+ * each as the cells of ink that close it.
+ */
+function gapsOf({ comp, comps, work, dt, sk, half }, W, H) {
+  const around = [-W, -W + 1, 1, W + 1, W, W - 1, -1, -W - 1];
+  const widthOf = (h) => 2 * h - 1;
+  const isLong = (c) => comps[c].long >= LONG_LINE_WIDTHS * widthOf(half[c]);
+  const middle = (cells) => {
+    let x = 0;
+    let y = 0;
+    for (const k of cells) {
+      x += k % W;
+      y += (k - (k % W)) / W;
+    }
+    return { x: x / cells.length, y: y / cells.length };
+  };
+  const gaps = [];
+  for (let i = 0; i < sk.length; i++) {
+    if (!sk[i]) continue;
+    let ways = 0;
+    for (let k = 0; k < 8; k++) {
+      if (!sk[i + around[k]] && sk[i + around[(k + 1) % 8]]) ways++;
+    }
+    if (ways !== 1) continue;
+    // Back along the line, far enough to read which way it points: past the
+    // fork the thinning leaves at a square end, and on as one line.
+    const seen = new Set([i]);
+    const steps = [[i]];
+    let h = 1;
+    while (steps.length <= 5 * h + 6) {
+      const next = [];
+      for (const k of steps[steps.length - 1]) {
+        for (const d of around) {
+          const j = k + d;
+          if (sk[j] && !seen.has(j)) {
+            seen.add(j);
+            next.push(j);
+          }
+        }
+      }
+      if (!next.length) break;
+      h = Math.max(1, dt[next[0]]);
+      steps.push(next);
+    }
+    if (steps.length <= 5 * h + 6) continue;
+    const back = Math.round(2.5 * h) + 1;
+    const alone = steps
+      .slice(back)
+      .every((cells) => cells.length <= 2 && isClose(cells, W));
+    if (!alone) continue;
+    let from = middle(steps[back]);
+    const tail = middle(steps[steps.length - 1]);
+    const reach = Math.hypot(from.x - tail.x, from.y - tail.y);
+    if (!(reach > 0)) continue;
+    const hx = (from.x - tail.x) / reach;
+    const hy = (from.y - tail.y) / reach;
+    const ex = (i % W) - from.x;
+    const ey = (i - (i % W)) / W - from.y;
+    let ahead = ex * hx + ey * hy;
+    const aside = Math.abs(ex * hy - ey * hx);
+    if (aside > 4 * h) continue;
+    // A line whose tip hooks to one side goes on from the tip, its own way.
+    if (aside > h + 1) {
+      from = middle([i]);
+      ahead = 0;
+    }
+
+    // Out of the line's end, over the paper, to the ink in front.
+    let out = -1;
+    let hit = -1;
+    let into = -1;
+    for (let t = Math.max(0, ahead); hit < 0; t += 0.5) {
+      const x = Math.round(from.x + hx * t);
+      const y = Math.round(from.y + hy * t);
+      if (x < 1 || y < 1 || x > W - 2 || y > H - 2) break;
+      const j = y * W + x;
+      if (out < 0) {
+        if (comp[j] < 0) out = t;
+        else if (t > ahead + 2 * h + 2) break;
+      } else if (comp[j] >= 0) {
+        if (work[j] && t - out <= GAP_WIDTHS * widthOf(h)) {
+          hit = t;
+          into = comp[j];
+        }
+        break;
+      } else if (t - out > GAP_WIDTHS * widthOf(h)) break;
+    }
+    if (hit < 0 || !(isLong(comp[i]) || isLong(into))) continue;
+    const at = {
+      x: from.x + (hx * (out + hit)) / 2,
+      y: from.y + (hy * (out + hit)) / 2,
+    };
+    // Two ends that point at each other leave one gap.
+    if (gaps.some((g) => Math.hypot(g.x - at.x, g.y - at.y) <= h)) continue;
+    const cells = new Set();
+    const r = h - 0.5;
+    for (let t = 0; t <= hit; t += 0.5) {
+      for (let u = -r; u <= r; u += 0.5) {
+        const x = Math.round(from.x + hx * t - hy * u);
+        const y = Math.round(from.y + hy * t + hx * u);
+        if (x >= 1 && y >= 1 && x <= W - 2 && y <= H - 2) cells.add(y * W + x);
+      }
+    }
+    gaps.push({ ...at, cells: [...cells] });
+  }
+  return gaps.map((gap) => gap.cells);
+}
+
+/** Whether cells of a grid `W` wide all lie beside each other. */
+function isClose(cells, W) {
+  const [a, b] = cells;
+  return (
+    b === undefined ||
+    (Math.abs((a % W) - (b % W)) <= 2 &&
+      Math.abs(Math.floor(a / W) - Math.floor(b / W)) <= 2)
+  );
 }
 
 /** The point of the run from (ax, ay) to (bx, by) nearest to (x, y). */
