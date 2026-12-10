@@ -839,9 +839,10 @@ const MADE_NAME =
  * Turn the editor's classed regions into a map plan.
  *
  * @param {object} args
- * @param {Array<{key: string, index: number, name?: string, class: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
+ * @param {Array<{key: string, index: number, name?: string, class: string, rings: Array<Array<{x: number, y: number}>>, piece?: number}>} args.regions
  *   As the map purpose hands them back: every surviving shape, its rings in
- *   the drawing's own units
+ *   the drawing's own units; `piece` on the rings of one path set apart from
+ *   the lines it touched
  * @param {Object<string, string>} [args.classes] - A class per region key or
  *   index, over the region's own
  * @param {{unitsPerMm: number}} [args.scale] - The scale; without one the
@@ -935,18 +936,26 @@ export function planFromRegions({
 
   // Holes: a ring directly inside a shape's ring, of the shape's class or
   // ignored, is that shape's hole. Parents are decided first (by depth).
-  const nesting = nestingOf(entries.map((e) => e.mm));
-  const order = entries
-    .map((_, i) => i)
-    .sort((a, b) => nesting[a].depth - nesting[b].depth);
-  for (const i of order) {
-    const e = entries[i];
-    const p = nesting[i].parent;
+  // A line set apart from the lines it touched (`piece`) lies over them
+  // where they cross, so only the rings of its own path can be its holes:
+  // the end of one line inside another's band is no hole in it.
+  const together = new Map();
+  for (const e of entries) {
+    const piece = e.region.piece ?? null;
+    if (!together.has(piece)) together.set(piece, []);
+    together.get(piece).push(e);
+  }
+  for (const list of together.values()) {
+    nestingOf(list.map((e) => e.mm)).forEach(({ parent, depth }, i) => {
+      list[i].parent = parent < 0 ? null : list[parent];
+      list[i].depth = depth;
+    });
+  }
+  for (const e of [...entries].sort((a, b) => a.depth - b.depth)) {
     e.hole = false;
     e.holes = [];
-    if (p < 0) continue;
-    const parent = entries[p];
-    if (parent.hole || parent.kind === 'ignore') continue;
+    const { parent } = e;
+    if (!parent || parent.hole || parent.kind === 'ignore') continue;
     if (e.cls === parent.cls || e.kind === 'ignore') {
       e.hole = true;
       parent.holes.push(e);

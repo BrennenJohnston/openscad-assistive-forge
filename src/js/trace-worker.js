@@ -32,7 +32,9 @@
  *
  * There are two tracing engines behind one message shape. `engine: 'potrace'`
  * takes the one-bit ink mask straight to the Forge-built Potrace wasm;
- * anything else goes to imagetracerjs. Potrace draws in one color, so it can
+ * anything else goes to imagetracerjs. A map's Line art asks for its lines set
+ * apart first (`separateLines`, line-separation.js), and Potrace then draws
+ * each piece by itself. Potrace draws in one color, so it can
  * only answer for the ink modes - Standard keeps the picture's colors and
  * Colors is a different road entirely, and both stay with imagetracerjs. When
  * Potrace is asked for and cannot answer, the reply SAYS which engine ran
@@ -303,16 +305,77 @@ self.onmessage = async (event) => {
     if (usePotrace) {
       // Loaded only when it is used, so a visitor who never asks for it never
       // fetches the wasm.
-      const { trace, pathDataToSvg, FORGE_POTRACE_SETTINGS } =
-        await import('./potrace-trace.js');
-      const pathData = await trace(inkMask, pixels.width, pixels.height, {
+      const {
+        trace,
+        pathDataToSvg,
+        piecesToSvg,
+        shiftPathData,
+        FORGE_POTRACE_SETTINGS,
+      } = await import('./potrace-trace.js');
+      const settings = {
         ...FORGE_POTRACE_SETTINGS,
         // The speck floor, so Potrace drops what the mask already
         // dropped and the two engines agree on what a speck is.
         ...(turdsize !== undefined ? { turdsize } : {}),
         ...(potraceOverrides || {}),
-      });
-      svg = pathDataToSvg(pathData, pixels.width, pixels.height);
+      };
+      // A map's line drawing comes apart into its lines when the host asks:
+      // each is traced in its own box and put back in place, and the ink that
+      // stayed whole is traced as it always was.
+      if (inkAt.separateLines && inkAt.mode === 'lineart') {
+        const { separateLines, pieceMask, SEPARATE_MIN_SIDE_MM } =
+          await import('./line-separation.js');
+        const split = separateLines(inkMask, pixels.width, pixels.height, {
+          minSidePx:
+            inkAt.mmPerPixel > 0
+              ? Math.max(8, Math.round(SEPARATE_MIN_SIDE_MM / inkAt.mmPerPixel))
+              : undefined,
+        });
+        const parts = [];
+        for (const piece of split.pieces) {
+          const pathData = await trace(
+            pieceMask(piece),
+            piece.width,
+            piece.height,
+            settings
+          );
+          if (pathData) {
+            parts.push({
+              kind: piece.kind,
+              pathData: shiftPathData(pathData, piece.x, piece.y),
+            });
+          }
+        }
+        if (parts.length) {
+          const rest = await trace(
+            split.rest,
+            pixels.width,
+            pixels.height,
+            settings
+          );
+          svg = piecesToSvg(parts, rest, pixels.width, pixels.height);
+          const count = (kind) => parts.filter((p) => p.kind === kind).length;
+          summary = {
+            ...summary,
+            separated: {
+              lines: count('line'),
+              dots: count('dot'),
+              solids: count('solid'),
+            },
+          };
+        } else if (split.tooMany) {
+          summary = { ...summary, separated: { tooMany: true } };
+        }
+      }
+      if (svg === undefined) {
+        const pathData = await trace(
+          inkMask,
+          pixels.width,
+          pixels.height,
+          settings
+        );
+        svg = pathDataToSvg(pathData, pixels.width, pixels.height);
+      }
       // One color: there is no lightest layer to drop, and dropping the only
       // path there is would erase the drawing.
       filterForeground = false;

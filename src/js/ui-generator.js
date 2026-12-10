@@ -4026,6 +4026,9 @@ function createFileControl(
       // The tile that declares plates is a stencil; every other host
       // of this control is relief, and its words say so.
       purpose: plateParams.length > 0 ? 'stencil' : 'relief',
+      // A map's lines are classed one by one, so its drawing offers to
+      // set touching lines apart.
+      separation: isMapDrawing(),
       runsBySelf: () =>
         (conversionJob && conversionJob.isRunning()) || changeRunsBySelf(),
       startLabel,

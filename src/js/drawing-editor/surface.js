@@ -3137,6 +3137,10 @@ export function createDrawingEditor({
   async function applyMap() {
     const geometry = await import('../ring-geometry.js');
     if (!isOpen || purpose !== 'map') return;
+    // A line set apart from the lines it touched (a path that says
+    // `data-piece`) overlaps them where they cross: the rings of its own
+    // path are its outline and its holes, and `piece` tells the planner so.
+    const pieces = new Map();
     const regions = originalIndices().map((orig) => {
       const el = mapElements[orig];
       const pathData = el?.pathData || '';
@@ -3148,6 +3152,10 @@ export function createDrawingEditor({
         pathData,
         rings: pathData ? geometry.ringsFromPathData(pathData) : [],
       };
+      if (el?.element?.hasAttribute?.('data-piece')) {
+        if (!pieces.has(el.element)) pieces.set(el.element, pieces.size);
+        region.piece = pieces.get(el.element);
+      }
       // A mark moved in the editor hands back where it now stands.
       if (markMoves.has(orig)) region.at = markPosition(orig);
       return region;
