@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest';
 import { cropSvgDrawing, cropSvgShapes } from '../../src/js/svg-crop.js';
 import { analyzeSvg, parseSvgElements } from '../../src/js/svg-preparer.js';
 import { ringsFromPathData, regionArea } from '../../src/js/ring-geometry.js';
+import { planFromRegions } from '../../src/js/tactile-map/plan-from-drawing.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -175,20 +176,130 @@ describe('cropSvgShapes', () => {
   });
 
   for (const rule of ['nonzero', 'evenodd']) {
-    it(`a hole stays a hole, whole or cut through, under ${rule}`, () => {
-      const svg = drawing(
-        `<path fill-rule="${rule}" d="M10 10 H90 V90 H10 Z M30 30 V70 H70 V30 Z"/>`
-      );
-      for (const width of [100, 50]) {
-        const out = cropSvgShapes(svg, { x: 0, y: 0, width, height: 100 });
+    describe(`a hole, under ${rule}`, () => {
+      /** A frame 20 wide, open from 30 to 70, in a drawing cropped to 100. */
+      const frame = (more = '') =>
+        drawing(
+          `<path fill-rule="${rule}" d="M10 10 H90 V90 H10 Z M30 30 V70 H70 V30 Z${more}"/>`
+        );
+      const cut = (svg, width, options) =>
+        cropSvgShapes(svg, { x: 0, y: 0, width, height: 100 }, options);
+      const holes = (svg) => listed(svg).map((el) => el.ringHole);
+
+      it('stays a hole where the crop leaves it whole', () => {
+        const out = cut(frame(), 100);
         expect(out.from).toEqual([0, 1]);
-        expect(listed(out.svg).map((el) => el.ringHole)).toEqual([
-          false,
-          true,
-        ]);
-      }
+        expect(holes(out.svg)).toEqual([false, true]);
+      });
+
+      it('is open ground where the edge opens it, so no line stands along the cut', () => {
+        const out = cut(frame(), 50);
+        expect(out.from).toEqual([0]);
+        expect(areas(out.svg)).toEqual([2400]);
+      });
+
+      it('keeps nothing of what surrounds a crop inside it', () => {
+        const out = cropSvgShapes(frame(), {
+          x: 40,
+          y: 40,
+          width: 20,
+          height: 20,
+        });
+        expect(out.from).toEqual([]);
+      });
+
+      it('stays a shape of its own where it has a class of its own', () => {
+        for (const [classes, from] of [
+          [{ 0: 'wall', 1: 'area' }, [0, 1]],
+          [{ 0: 'wall', 1: 'wall' }, [0]],
+          [{ 0: 'wall', 1: 'ignore' }, [0]],
+          [{ 1: 'area' }, [0, 1]],
+        ])
+          expect(cut(frame(), 50, { classes }).from, JSON.stringify(classes)).toEqual(
+            from
+          );
+        const out = cut(frame(), 50, { classes: { 0: 'wall', 1: 'area' } });
+        expect(areas(out.svg)).toEqual([2400, 800]);
+        expect(holes(out.svg)).toEqual([false, false]);
+      });
+
+      it('leaves what stands in it, and a hole the crop leaves whole', () => {
+        // A post in the opening, and a second hole in the frame's left side.
+        const more = ' M45 45 h4 v4 h-4 Z M14 40 V60 H24 V40 Z';
+        const out = cut(frame(more), 50);
+        expect(out.from).toEqual([0, 2, 3]);
+        expect(holes(out.svg)).toEqual([false, false, true]);
+        const named = cut(frame(more), 50, { classes: { 1: 'area' } });
+        expect(named.from).toEqual([0, 2, 3, 1]);
+        expect(holes(named.svg)).toEqual([false, false, true, false]);
+      });
+
+      it('is a shape like any other when its frame is off the list', () => {
+        expect(cut(frame(), 50, { without: [0] }).from).toEqual([1]);
+      });
     });
   }
+
+  it("a room's walls stay walls wherever the crop cuts it, however the scan tilts", () => {
+    const crops = {
+      right: [0, 0, 240, 300],
+      left: [160, 0, 240, 300],
+      top: [0, 120, 400, 180],
+      bottom: [0, 0, 400, 180],
+      corner: [160, 0, 240, 180],
+      between: [160, 0, 80, 300],
+      across: [0, 120, 400, 60],
+      inside: [150, 120, 60, 50],
+    };
+    const ring = (inset, degrees) => {
+      const turn = (degrees * Math.PI) / 180;
+      const [x, y] = [140 - inset, 100 - inset];
+      const at = [
+        [-x, -y],
+        [x, -y],
+        [x, y],
+        [-x, y],
+      ].map(
+        ([a, b]) =>
+          `${200 + a * Math.cos(turn) - b * Math.sin(turn)} ${150 + a * Math.sin(turn) + b * Math.cos(turn)}`
+      );
+      return `M${at.join(' L')} Z`;
+    };
+    // The room as one path with a hole, and as white paper over a dark one.
+    const drawn = {
+      path: (o, i) => `<path fill-rule="evenodd" d="${o} ${i}"/>`,
+      paper: (o, i) => `<path d="${o}"/><path fill="#fff" d="${i}"/>`,
+    };
+    for (const [kind, of] of Object.entries(drawn))
+      for (const degrees of [0, 3, -3, 20])
+        for (const [side, [x, y, width, height]] of Object.entries(crops)) {
+          if (kind === 'paper' && side === 'inside') continue;
+          const svg = drawing(
+            of(ring(0, degrees), ring(6, degrees)),
+            '0 0 400 300'
+          );
+          const box = { x, y, width, height };
+          const out = cropSvgShapes(svg, box);
+          const regions = listed(out.svg).map((el, index) => ({
+            key: `shape-${index}`,
+            index,
+            class: kind === 'paper' && out.from[index] === 1 ? 'ignore' : 'wall',
+            rings: ringsFromPathData(el.pathData),
+          }));
+          const { plan, warnings } = planFromRegions({
+            regions,
+            box,
+            scale: { unitsPerMm: 2 },
+          });
+          const said = `${kind}, ${degrees} degrees, ${side}`;
+          expect(warnings, said).toEqual([]);
+          expect(
+            plan.features.filter((f) => f.kind !== 'line'),
+            said
+          ).toEqual([]);
+          expect(plan.features.length > 0, said).toBe(side !== 'inside');
+        }
+  });
 
   it('a stroke is cut as the outline the editor lists it by', () => {
     const svg = drawing(
@@ -214,9 +325,11 @@ describe('cropSvgShapes', () => {
       '<rect x="10" y="10" width="20" height="20"/>' +
         '<rect x="50" y="10" width="20" height="20"/>'
     );
-    const out = cropSvgShapes(svg, { x: 0, y: 0, width: 200, height: 100 }, [
-      0,
-    ]);
+    const out = cropSvgShapes(
+      svg,
+      { x: 0, y: 0, width: 200, height: 100 },
+      { without: [0] }
+    );
     expect(out.from).toEqual([1]);
     expect(listed(out.svg)).toHaveLength(1);
   });

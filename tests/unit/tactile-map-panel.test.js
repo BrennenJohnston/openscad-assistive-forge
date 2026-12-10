@@ -2144,6 +2144,32 @@ describe('the drawing door', () => {
       });
     });
 
+    it('a room with a class of its own keeps it where the crop opens the walls around it', async () => {
+      const ROOM =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+        '<path fill-rule="evenodd" d="M20 20 H320 V220 H20 Z M26 26 V214 H314 V26 Z"/>' +
+        '</svg>';
+      stateManager.setState({
+        parameters: {
+          ...params(),
+          map_file: { name: 'room.svg', data: svgToDataUrl(ROOM) },
+        },
+      });
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBe(2), SETTLE);
+      expect(opens[1].svg).toBe(ROOM);
+
+      editorHas({ 0: 'wall' });
+      await opens[1].options.onCrop(RIGHT_HALF);
+      expect(opens[2].options.initialClasses).toEqual({ 0: 'wall' });
+      expect(opens[2].analysis.elements).toHaveLength(1);
+
+      editorHas({ 0: 'wall', 1: 'area' });
+      await opens[1].options.onCrop(RIGHT_HALF);
+      expect(opens[3].options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
+      expect(opens[3].analysis.elements).toHaveLength(2);
+    });
+
     it('an empty part of the drawing is not cropped to', async () => {
       const said = await opens[0].options.onCrop({
         x: 60,

@@ -1948,7 +1948,10 @@ class MapPanel {
       const classes = editor.getMapClasses?.() || {};
       const removed = editor.getDeletedIndices?.() || [];
       for (const index of removed) delete classes[index];
-      const { svg, from } = cropSvgShapes(shown.svg, rect, removed);
+      const { svg, from } = cropSvgShapes(shown.svg, rect, {
+        without: removed,
+        classes,
+      });
       if (!from.length) return EDITOR_STRINGS.cropNothing;
       const kept = {};
       from.forEach((was, i) => {

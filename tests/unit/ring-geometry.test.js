@@ -319,6 +319,30 @@ describe('nestingOf: containment on the rings as given', () => {
     expect(nestingOf(rings)[2]).toEqual({ parent: 1, depth: 2 })
   })
 
+  it('a ring that meets the one around it along an edge is still inside it', () => {
+    // Both cut at 60, where the inner one's leftmost vertex stands on the cut.
+    const outer = [
+      { x: 10, y: 0 },
+      { x: 90, y: 0 },
+      { x: 80, y: 60 },
+      { x: 0, y: 60 },
+    ]
+    const inner = [
+      { x: 20, y: 10 },
+      { x: 70, y: 10 },
+      { x: 60, y: 60 },
+      { x: 10, y: 60 },
+    ]
+    expect(nestingOf([outer, inner])).toEqual([
+      { parent: -1, depth: 0 },
+      { parent: 0, depth: 1 },
+    ])
+    expect(nestingOf([square(0, 0, 50, 50), square(0, 50, 20, 70)])).toEqual([
+      { parent: -1, depth: 0 },
+      { parent: -1, depth: 0 },
+    ])
+  })
+
   it('handles an empty list and a degenerate ring', () => {
     expect(nestingOf([])).toEqual([])
     expect(nestingOf([[], square(0, 0, 10, 10)])).toEqual([
