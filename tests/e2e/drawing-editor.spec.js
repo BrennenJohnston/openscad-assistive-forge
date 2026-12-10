@@ -2401,19 +2401,10 @@ test.describe('Reset puts the Layer column back and says so', () => {
 /**
  * The map purpose: a class per shape, so a line map becomes a plan.
  *
- * The map purpose has no door of its own yet (the plates panel's comes with
- * the plan from a drawing), so the editor the file control builds is
- * reopened in it, the way a host will: the same editor, the same element.
+ * The map's own door builds the editor on the sample station, and the test
+ * reopens that editor as its host, to read the plan Apply hands over.
  */
 test.describe('the map purpose', () => {
-  const SAMPLE = path.join(
-    process.cwd(),
-    'public',
-    'examples',
-    'tactile-map',
-    'sample_station.svg'
-  );
-
   test("by keyboard: Tab to the first row's class, Home for Ignore, Down for Area, Shift+Tab to Apply classes, Enter; the plan comes back and is said", async ({
     page,
   }) => {
@@ -2423,9 +2414,7 @@ test.describe('the map purpose', () => {
       localStorage.setItem('openscad-forge-first-visit-seen', 'true');
       localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
     });
-    // On a place map the Map file control, and its own door, stay in the
-    // Customizer; a map from a drawing holds it in its first step.
-    await page.goto('/?example=tactile-map&type=place');
+    await page.goto('/?example=tactile-map&type=drawing');
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 240000,
     });
@@ -2447,23 +2436,13 @@ test.describe('the map purpose', () => {
     } catch {
       // No save-project prompt this time.
     }
-    await page.setInputFiles('#param-map_file', SAMPLE);
-    await page.evaluate(() => {
-      let d = document.querySelector('#param-map_file')?.closest('details');
-      while (d) {
-        d.open = true;
-        d = d.parentElement?.closest('details');
-      }
-    });
-    const door = page
-      .locator('.svg-prep-status')
-      .getByRole('button', { name: 'Open the drawing editor' })
-      .first();
-    await door.waitFor({ state: 'visible', timeout: 60000 });
-    await door.click({ timeout: 30000 });
-    await expect(page.locator('.svg-prep-result-pane svg').first()).toBeVisible(
-      { timeout: 90000 }
-    );
+    // The map's one door, on the sample station.
+    await page.locator('#tactileMapSteps-next').click();
+    await page.locator('#tactileMapSteps-next').click();
+    await page.locator('#tactileMapEditDrawing').click();
+    await expect(
+      page.locator('#drawingEditorSurface .drawing-editor').first()
+    ).toHaveAttribute('data-purpose', 'map', { timeout: 60000 });
 
     const rows = await page.evaluate(async () => {
       const editor = document.getElementById(

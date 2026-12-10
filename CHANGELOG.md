@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A map from your drawing takes a photo (PNG or JPG) or a DXF: its file box
+  showed SVG files only. A picture converted there stays in the map's steps,
+  each of its shapes ready for a class, where some opened the charm maker's
+  editor; the preview shows all of it, where it showed one corner; and Next
+  waits until it is converted, where the sample map was made instead.
+- A drawing chosen at the moment the map saves its own file is kept, where
+  the map's file could take its place.
+
 ### Changed
 
 - A place map and a route map start with no labels: no numbers on the map

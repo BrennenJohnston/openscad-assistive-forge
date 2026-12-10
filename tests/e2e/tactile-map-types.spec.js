@@ -274,6 +274,204 @@ test.describe('the three map types end to end', () => {
     expect(readme).not.toMatch(/OpenStreetMap/);
   });
 
+  test('a drawing chosen in the moment the map writes a file of its own is the one kept', async ({
+    page,
+  }) => {
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    await expect
+      .poll(() => parameter(page, 'map_file'), { timeout: 15000 })
+      .toBeTruthy();
+    // The file box reads a file in its own time: the map writes meanwhile.
+    await page.evaluate(() => {
+      const input = document.getElementById('param-map_file');
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File(
+          [
+            '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+              '<rect x="20" y="20" width="300" height="2"/>' +
+              '<rect x="300" y="200" width="20" height="20"/></svg>',
+          ],
+          'station.svg',
+          { type: 'image/svg+xml' }
+        )
+      );
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('tactileMapPanel').__forgeMapPanel.update();
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 2 shapes.',
+      { timeout: 15000 }
+    );
+    await page.waitForTimeout(1500);
+    expect(await parameter(page, 'map_file')).toBe('station.svg');
+    expect(await parameter(page, 'map_file_kind')).toBe('drawing');
+    await expect(
+      page.locator('#tactileMapSteps-step-1 .file-info')
+    ).toContainText('station.svg');
+  });
+
+  test('a photo: the file box offers pictures and DXFs, and a colored picture, cropped too, stays in the steps and opens as a map', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    // A test hands its file past the box's filter, so the filter is read.
+    await expect(page.locator('#param-map_file')).toHaveAttribute(
+      'accept',
+      '.svg,.png,.jpg,.jpeg,.dxf'
+    );
+    // Streets drawn pale over a park, a lake and five buildings: in Colors
+    // the shapes are close in lightness, which sends a charm to its editor.
+    const picture = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1200;
+      c.height = 900;
+      const x = c.getContext('2d');
+      const box = (color, ...r) => {
+        x.fillStyle = color;
+        x.fillRect(...r);
+      };
+      box('#f2efe9', 0, 0, 1200, 900);
+      box('#aad3df', 0, 700, 1200, 200);
+      box('#c8facc', 700, 60, 400, 130);
+      for (const [color, width] of [
+        ['#bbb', 26],
+        ['#fff', 22],
+      ]) {
+        x.strokeStyle = color;
+        x.lineWidth = width;
+        for (const [x0, y0, x1, y1] of [
+          [0, 200, 1200, 220],
+          [300, 0, 320, 700],
+          [0, 480, 1200, 470],
+          [640, 0, 650, 700],
+        ]) {
+          x.beginPath();
+          x.moveTo(x0, y0);
+          x.lineTo(x1, y1);
+          x.stroke();
+        }
+      }
+      for (const r of [
+        [60, 40, 140, 100],
+        [60, 270, 180, 140],
+        [380, 280, 200, 120],
+        [700, 520, 180, 120],
+        [380, 40, 160, 90],
+      ]) {
+        box('#d9d0c9', ...r);
+      }
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.setInputFiles('#param-map_file', {
+      name: 'streets.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    const start = page.locator('.trace-progress-start');
+    await expect(start).toHaveText('Start conversion', { timeout: 30000 });
+    // A picture still to be converted is no drawing yet: Next waits and says
+    // so, and nothing the panel writes takes the picture away.
+    const next = page.locator('#tactileMapSteps-next');
+    await expect(next).toBeDisabled();
+    await expect(page.locator('#tactileMapSteps-reason')).toHaveText(
+      'Convert the picture first.'
+    );
+    await page.evaluate(() =>
+      document.getElementById('tactileMapPanel').__forgeMapPanel.schedule(0)
+    );
+    await page.waitForTimeout(1000);
+    await expect(start).toHaveText('Start conversion');
+    await page
+      .locator('.ink-controls input[type="radio"][value="colours"]')
+      .check();
+    await start.click();
+
+    const surface = page.locator('#drawingEditorSurface');
+    const held = page.locator('#tactileMapDrawingHeld');
+    await expect(held).toHaveText(
+      /^Your drawing: streets\.svg, \d+ shapes\.$/,
+      { timeout: 60000 }
+    );
+    await expect(page.locator('#tactileMapSteps-step-1 .file-info')).toHaveText(
+      'streets.svg (converted from streets.png)'
+    );
+    await expect(start).toHaveText('Convert again');
+    await expect(next).toBeEnabled();
+    // Not classed yet, the model raises the whole of it: a picture's pixels
+    // are no millimeters, so it has a size that its plate holds.
+    const sizes = () =>
+      page.evaluate(() => {
+        const p = window.stateManager.getState().parameters;
+        const svg = atob(p.map_file.data.split(',')[1]);
+        const mm = (name) =>
+          Number(new RegExp(` ${name}="([\\d.]+)mm"`).exec(svg)?.[1]);
+        return {
+          drawing: [mm('width'), mm('height')],
+          plate: [p.map_width_mm, p.map_height_mm],
+        };
+      });
+    await expect
+      .poll(async () => (await sizes()).plate[0], { timeout: 10000 })
+      .toBeGreaterThanOrEqual(480);
+    const { drawing, plate } = await sizes();
+    expect(drawing).toEqual([480, 360]);
+    expect(plate[1]).toBeGreaterThanOrEqual(360);
+    // Past the moment the editor opened by itself, before.
+    await page.waitForTimeout(1500);
+    await expect(surface).toBeHidden();
+    await expect(
+      page.locator('#tactileMapSteps-step-1 .svg-prep-status')
+    ).toBeHidden();
+    await axeClean(page, 'photo step 1');
+
+    // Cropped in step 1 after it converted: converted again, in the steps.
+    const whole = await parameter(page, 'map_file');
+    expect(whole).toBe('streets.svg');
+    const dataOf = () =>
+      page.evaluate(
+        () => window.stateManager.getState().parameters.map_file.data
+      );
+    const uncropped = await dataOf();
+    await page.locator('.trace-progress-crop').click();
+    const crop = page.locator('#drawingEditorSurface .drawing-editor-crop');
+    await expect(crop).toBeVisible();
+    const top = crop.locator('input[type="range"]').first();
+    await top.focus();
+    for (let i = 0; i < 25; i += 1) await page.keyboard.press('ArrowRight');
+    await crop.getByRole('button', { name: 'Save crop' }).click();
+    await expect.poll(dataOf, { timeout: 60000 }).not.toBe(uncropped);
+    await expect(surface).toBeHidden();
+    await page.waitForTimeout(1500);
+    await expect(surface).toBeHidden();
+
+    await nextStep(page, 2, "The drawing's real width");
+    await nextStep(page, 3, 'Class the shapes');
+    const said = await held.textContent();
+    await page.locator('#tactileMapEditDrawing').click();
+    await expect(
+      page.locator('#drawingEditorSurface .drawing-editor').first()
+    ).toHaveAttribute('data-purpose', 'map', { timeout: 60000 });
+    const selects = page.locator(
+      '#drawingEditorSurface .drawing-editor-class-select'
+    );
+    const shapes = Number(said.match(/(\d+) shapes/)[1]);
+    expect(shapes).toBeGreaterThan(5);
+    await expect(selects).toHaveCount(shapes);
+    await selects.nth(1).selectOption('area');
+    await page.locator('#drawingEditorSurface .drawing-editor-apply').click();
+    await expect(surface).toBeHidden();
+    await expect
+      .poll(() => parameter(page, 'map_file_kind'), { timeout: 30000 })
+      .toBe('levels');
+    // The line still names the drawing, where the box has the map's file.
+    await expect(held).toHaveText(said);
+  });
+
   test('a station drawing: every station class, turnstiles and an escalator turned as drawn, my SeaTac set in step 3, and the key in its words', async ({
     page,
   }) => {

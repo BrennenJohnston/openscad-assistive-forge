@@ -37,7 +37,11 @@
  */
 
 import { stateManager } from '../state.js';
-import { setDesignFitBoxMm, setParameterValue } from '../ui-generator.js';
+import {
+  setDesignFitBoxMm,
+  setMapDrawingSizer,
+  setParameterValue,
+} from '../ui-generator.js';
 import {
   cutZones,
   keepClear,
@@ -75,6 +79,7 @@ import {
   planFromRegions,
   scaleFromWidth,
   scaleSentence,
+  withRealWidth,
 } from './plan-from-drawing.js';
 import {
   CHANNEL_CUTS,
@@ -315,6 +320,7 @@ export function setFileThroughControl(paramName, fileName, svgText) {
   const transfer = new DataTransfer();
   transfer.items.add(new File([svgText], fileName, { type: 'image/svg+xml' }));
   input.files = transfer.files;
+  input.dataset.forgeFromHost = '1';
   input.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }
@@ -577,6 +583,9 @@ class MapPanel {
     // drawing's classes instead of writing over it.
     this.holdsDrawing = false;
     this.drawingWidthMm = null;
+    /** The width a drawing starts at, and the one typed in its place. */
+    this.startWidthMm = this.plan.size.w;
+    this.typedWidthMm = null;
     this.planWarnings = [];
     this.running = false;
     this.cancelRequested = false;
@@ -754,9 +763,11 @@ class MapPanel {
         this.schedule();
       }
       this.adoptPicture();
+      this.syncHeldDrawing();
       if (this.mapType === 'drawing') this.steps?.refresh();
     });
     this.syncFitBox();
+    setMapDrawingSizer((svg) => this.sizeDrawing(svg));
     this.cueForType();
     stateManager.setDerivedParameters(() => this.ownValues());
     this.schedule(0);
@@ -833,12 +844,19 @@ class MapPanel {
         this.fileHome = document.createComment('map file control');
         fresh.before(this.fileHome);
         this.heldFile = fresh;
+        this.pictureWatch ??= new MutationObserver(() => {
+          this.steps?.refresh();
+          // A file of this panel's own may have waited for that one.
+          if (!this.heldFile?.dataset.picture) this.schedule();
+        });
+        this.pictureWatch.observe(fresh, { attributeFilter: ['data-picture'] });
       }
       if (this.heldFile.parentNode !== this.fileSlot)
         this.fileSlot.appendChild(this.heldFile);
       return;
     }
     if (!this.heldFile) return;
+    this.pictureWatch?.disconnect();
     if (this.fileHome?.isConnected) this.fileHome.replaceWith(this.heldFile);
     else this.heldFile.remove();
     this.heldFile = null;
@@ -854,6 +872,13 @@ class MapPanel {
     const key = this.config.mapFileKindParam;
     if (!key || stateManager.getState()?.parameters?.[key] === kind) return;
     setParameterValue(key, kind);
+  }
+
+  /** Whether the Map file control in step 1 has a picture to convert. */
+  pictureWaits() {
+    return (
+      this.mapType === 'drawing' && this.heldFile?.dataset.picture === 'waiting'
+    );
   }
 
   /** Whether the tile's Map file control holds a file. */
@@ -1779,13 +1804,72 @@ class MapPanel {
     this.syncFitBox();
     // The plan made from the last drawing is not this one's: the plate waits,
     // NO MAP YET, until this drawing's classes are applied, so neither the
-    // preview nor an export carries the other drawing.
-    if (!this.plan.meta?.waiting) {
-      this.plan = waitingPlan(this.plan.size.w, this.plan.size.h);
+    // preview nor an export carries the other drawing. It waits at the
+    // drawing's own size, so the preview shows the whole of it.
+    const { w, h } = this.drawingPlate();
+    const { size, meta } = this.plan;
+    if (!meta?.waiting || size.w !== w || size.h !== h) {
+      this.plan = waitingPlan(w, h);
       this.planWarnings = [];
       this.plate = 'whole';
       this.setTitle(WAITING_TITLE);
       this.schedule(0);
+    }
+  }
+
+  /**
+   * A drawing that declares no real size, at the width typed for it or the
+   * one a drawing starts at, as far as the model's plate goes.
+   */
+  sizeDrawing(svg) {
+    const box = drawingBox(svg);
+    if (!box) return svg;
+    const { max } = SIZE_RANGE_MM;
+    return withRealWidth(
+      svg,
+      Math.min(
+        this.typedWidthMm || this.startWidthMm,
+        max.w,
+        Math.floor((max.h * box.width) / box.height)
+      )
+    );
+  }
+
+  /** The plate a drawing waits on: its own size, as far as the model goes. */
+  drawingPlate() {
+    const box = this.drawing?.box;
+    if (!box) return this.plan.size;
+    const { min, max } = SIZE_RANGE_MM;
+    const hold = (value, side) =>
+      Math.min(max[side], Math.max(min[side], Math.ceil(value)));
+    return {
+      w: hold(this.drawingWidthMm, 'w'),
+      h: hold((this.drawingWidthMm * box.height) / box.width, 'h'),
+    };
+  }
+
+  /**
+   * The line under the Map file control that names the drawing held and how
+   * many shapes it has to class: once classes are applied the control's own
+   * line names the levels file this panel gave it.
+   */
+  async syncHeldDrawing() {
+    const line = this.refs.drawingHeld;
+    if (!line) return;
+    const drawing = this.holdsMapFile() ? this.drawing : null;
+    if (drawing && drawing.shapes === undefined) {
+      drawing.shapes = null;
+      const { analyzeSvg } = await import('../svg-preparer.js');
+      drawing.shapes = analyzeSvg(drawing.svg).elements.length;
+      this.syncHeldDrawing();
+      return;
+    }
+    line.hidden = !(drawing?.shapes > 0);
+    if (!line.hidden) {
+      line.textContent = WORKFLOW_STRINGS.drawingHeld(
+        drawing.name,
+        drawing.shapes
+      );
     }
   }
 
@@ -1916,6 +2000,7 @@ class MapPanel {
       return;
     }
     this.drawingWidthMm = value;
+    this.typedWidthMm = value;
     this.syncFitBox();
     const scale = scaleFromWidth(this.drawing?.box, value);
     if (scale) announce(scaleSentence(scale), { source: SOURCE });
@@ -2663,7 +2748,11 @@ class MapPanel {
       fill(s6, [p.intro, p.bed, p.warnings, p.door, p.render]);
     } else {
       this.fileSlot = el('div', 'tactile-map-file-slot');
-      fill(s1, [note(WORKFLOW_STRINGS.drawingChoose), [this.fileSlot]]);
+      const held = el('p', 'braille-panel-help');
+      held.id = 'tactileMapDrawingHeld';
+      held.hidden = true;
+      this.refs.drawingHeld = held;
+      fill(s1, [note(WORKFLOW_STRINGS.drawingChoose), [this.fileSlot, held]]);
       fill(s2, [p.width]);
       fill(s3, [p.door, a.symbolSet]);
       fill(s4, [note(WORKFLOW_STRINGS.drawingApply)]);
@@ -2679,6 +2768,7 @@ class MapPanel {
     }
     box.replaceChildren(this.steps.el);
     this.syncFileControl();
+    this.syncHeldDrawing();
     this.steps.refresh();
     if (focus) this.steps.show(0);
   }
@@ -2795,6 +2885,7 @@ class MapPanel {
     if (key === 'drawing' && index === 0 && !this.holdsMapFile()) {
       return WORKFLOW_STRINGS.needDrawing;
     }
+    if (index === 0 && this.pictureWaits()) return WORKFLOW_STRINGS.needConvert;
     if (key === 'route' && index === 1) {
       const travel = this.address?.getTravel();
       if (travel?.mode === 'transit' && !travel.journey) {
@@ -4714,8 +4805,11 @@ class MapPanel {
       );
     }
     // A drawing chosen in the control stays there until its shapes are
-    // classed: the model raises it whole, and this file would replace it.
-    if (!this.holdsDrawing || this.drawing?.regions) {
+    // classed: the model raises it whole, and this file would replace it. So
+    // does a file still on its way, or a picture still to be converted.
+    const arriving =
+      this.mapType === 'drawing' && Boolean(this.heldFile?.dataset.picture);
+    if (!arriving && (!this.holdsDrawing || this.drawing?.regions)) {
       this.setFileKind('levels');
       if (!this.setFile(this.config.mapFileParam, fileName, svg)) {
         console.warn(
@@ -4927,6 +5021,8 @@ class MapPanel {
     clearTimeout(this.routesTimer);
     this.routesRun += 1;
     setDesignFitBoxMm(null);
+    setMapDrawingSizer(null);
+    this.pictureWatch?.disconnect();
     releasePrimaryAction();
     if (this.onDisplayOption) {
       document.removeEventListener(

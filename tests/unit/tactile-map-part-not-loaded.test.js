@@ -18,6 +18,7 @@ vi.mock('../../src/js/ui-generator.js', async () => {
       return true;
     }),
     setDesignFitBoxMm: vi.fn(),
+    setMapDrawingSizer: vi.fn(),
   };
 });
 

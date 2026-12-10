@@ -164,6 +164,34 @@ export function drawingBox(svgText) {
 }
 
 /**
+ * The drawing with a width in millimeters, its height following its shape,
+ * for a file that declares none: a traced picture, a drawing in pixels. The
+ * model reads a pixel as a fixed part of a millimeter, so without one most
+ * of such a drawing lies off its plate. A file that declares its size comes
+ * back as it is.
+ *
+ * @param {string} svgText
+ * @param {number} widthMm
+ * @returns {string}
+ */
+export function withRealWidth(svgText, widthMm) {
+  const box = drawingBox(svgText);
+  if (!box || box.widthMm || !(widthMm > 0)) return svgText;
+  const heightMm = Math.round((widthMm * box.height * 1000) / box.width) / 1000;
+  return svgText.replace(/<svg\b[^>]*>/i, (tag) => {
+    const bare = tag.replace(
+      /\s(?:width|height|viewBox)\s*=\s*(?:"[^"]*"|'[^']*')/gi,
+      ''
+    );
+    const end = bare.endsWith('/>') ? '/>' : '>';
+    return (
+      `${bare.slice(0, -end.length)} width="${widthMm}mm" height="${heightMm}mm"` +
+      ` viewBox="${box.x} ${box.y} ${box.width} ${box.height}"${end}`
+    );
+  });
+}
+
+/**
  * The scale from the drawing's width in millimeters.
  *
  * @param {{width: number}} box - The drawing's box in its own units

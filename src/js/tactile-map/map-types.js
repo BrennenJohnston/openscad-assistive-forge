@@ -90,9 +90,14 @@ export const WORKFLOW_STRINGS = Object.freeze({
   needJourney: 'Find and pick a journey first.',
   /** A11Y: beside Next on a map from a drawing's first step, with no file. */
   needDrawing: 'Choose a drawing first.',
+  /** A11Y: beside Next on that step while a picture is still to be converted. */
+  needConvert: 'Convert the picture first.',
   /** The drawing workflow's first step, above the tile's Map file control. */
   drawingChoose:
     'Choose an SVG or a DXF drawing, or a photo to trace. Until you choose one, the map uses the sample station.',
+  /** Under the Map file control: the drawing the map is made from. */
+  drawingHeld: (name, shapes) =>
+    `Your drawing: ${name}, ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}.`,
   /** The drawing workflow's last step, under its first line. */
   drawingNorth:
     'A map from a drawing starts with no north cue, since a drawing carries its own; Title and north adds one.',
