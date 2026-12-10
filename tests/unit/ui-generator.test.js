@@ -2941,6 +2941,53 @@ describe('the drawing editor door', () => {
       }
     );
 
+    it("says a chosen file is on its way, and keeps it when a host's own file is read after it", async () => {
+      vi.mocked(analyzeSvg).mockReturnValue(verdict('ready', 'pass_through'));
+      const readers = [];
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL(file) {
+            readers.push({ file, done: this });
+          }
+        }
+      );
+      try {
+        setEditorDoorExclusions(['design_file']);
+        const onChange = vi.fn();
+        renderParameterUI(designSchema(), container, onChange, {});
+        const fileInput = container.querySelector('input[type="file"]');
+        const control = fileInput.closest('.param-control--file');
+        const hand = (name) => {
+          Object.defineProperty(fileInput, 'files', {
+            value: [new File([DRAWING], name, { type: 'image/svg+xml' })],
+            configurable: true,
+          });
+          fileInput.dispatchEvent(new Event('change'));
+        };
+        fileInput.dataset.forgeFromHost = '1';
+        hand('levels_whole.svg');
+        expect(control.dataset.picture).toBeUndefined();
+        hand('plan.svg');
+        expect(control.dataset.picture).toBe('arriving');
+        await vi.waitFor(() => expect(readers).toHaveLength(2));
+        const read = (name) => {
+          const { done } = readers.find((r) => r.file.name === name);
+          return done.onload({
+            target: { result: `data:image/svg+xml;base64,${btoa(DRAWING)}` },
+          });
+        };
+        await read('plan.svg');
+        expect(control.dataset.picture).toBeUndefined();
+        await read('levels_whole.svg');
+        expect(
+          onChange.mock.calls.map(([values]) => values.design_file?.name)
+        ).toEqual(['plan.svg']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('still shows what stops a drawing from being used', async () => {
       vi.mocked(analyzeSvg).mockReturnValue({
         ...verdict('too_complex', 'reject', ['Too many shapes.']),

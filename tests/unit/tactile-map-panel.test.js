@@ -424,6 +424,23 @@ describe("a map from a drawing's first step", () => {
     control.parentNode === group() &&
     control.nextElementSibling?.querySelector('#param-map_width_mm');
 
+  it('leaves a file on its way in the Map file control: no file of its own over it until it lands', async () => {
+    holdFile('sample_station.svg');
+    const control = buildCustomizer();
+    mount({ type: 'drawing' });
+    await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+    const written = files.length;
+    control.dataset.picture = 'arriving';
+    document.getElementById('tactileMapPanel').__forgeMapPanel.schedule(0);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(files).toHaveLength(written);
+    // Only a picture has anything for the person to do first.
+    expect(next().disabled).toBe(false);
+    // It came to nothing: the file that waited is written.
+    delete control.dataset.picture;
+    await vi.waitFor(() => expect(files).toHaveLength(written + 1), SETTLE);
+  });
+
   it('leaves a picture in the Map file control until it is converted: no file of its own over it, and Next waits', async () => {
     holdFile('sample_station.svg');
     const control = buildCustomizer();
@@ -441,7 +458,6 @@ describe("a map from a drawing's first step", () => {
     delete control.dataset.picture;
     await vi.waitFor(() => expect(next().disabled).toBe(false));
     expect(reason().textContent).toBe('');
-    p.schedule(0);
     await vi.waitFor(() => expect(files).toHaveLength(written + 1), SETTLE);
   });
 

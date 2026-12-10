@@ -319,6 +319,7 @@ export function setFileThroughControl(paramName, fileName, svgText) {
   const transfer = new DataTransfer();
   transfer.items.add(new File([svgText], fileName, { type: 'image/svg+xml' }));
   input.files = transfer.files;
+  input.dataset.forgeFromHost = '1';
   input.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }
@@ -841,7 +842,11 @@ class MapPanel {
         this.fileHome = document.createComment('map file control');
         fresh.before(this.fileHome);
         this.heldFile = fresh;
-        this.pictureWatch ??= new MutationObserver(() => this.steps?.refresh());
+        this.pictureWatch ??= new MutationObserver(() => {
+          this.steps?.refresh();
+          // A file of this panel's own may have waited for that one.
+          if (!this.heldFile?.dataset.picture) this.schedule();
+        });
         this.pictureWatch.observe(fresh, { attributeFilter: ['data-picture'] });
       }
       if (this.heldFile.parentNode !== this.fileSlot)
@@ -4761,8 +4766,10 @@ class MapPanel {
     }
     // A drawing chosen in the control stays there until its shapes are
     // classed: the model raises it whole, and this file would replace it. So
-    // does a picture still to be converted.
-    if (!this.pictureWaits() && (!this.holdsDrawing || this.drawing?.regions)) {
+    // does a file still on its way, or a picture still to be converted.
+    const arriving =
+      this.mapType === 'drawing' && Boolean(this.heldFile?.dataset.picture);
+    if (!arriving && (!this.holdsDrawing || this.drawing?.regions)) {
       this.setFileKind('levels');
       if (!this.setFile(this.config.mapFileParam, fileName, svg)) {
         console.warn(

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each of its shapes ready for a class, where some opened the charm maker's
   editor; the preview shows all of it, where it showed one corner; and Next
   waits until it is converted, where the sample map was made instead.
+- A drawing chosen at the moment the map saves its own file is kept, where
+  the map's file could take its place.
 
 ## [5.11.0] - 2026-12-04
 

@@ -2530,8 +2530,9 @@ function createFileControl(
   // to choose a drawing, and by then the chunk is here.
   if (plateParams.length > 0) loadStencilEngine().catch(() => {});
 
-  // `data-picture="waiting"` while a picture chosen here is still to be
-  // converted: a host that writes to this control leaves it alone until then.
+  // `data-picture` while a file chosen here is on its way to the model:
+  // "waiting" for a picture still to be converted, "arriving" for any other.
+  // A host that writes to this control leaves it alone until then.
   const container = document.createElement('div');
   container.className = 'param-control param-control--file';
 
@@ -3043,6 +3044,8 @@ function createFileControl(
   // the card offers a button of its own, or refuses a drawing nothing can
   // edit, so the control shows one door at a time and never none.
   let openAfterChoose = false;
+  /** The files chosen here so far, so the latest is known. */
+  let fileRuns = 0;
   let cardRefuses = false;
   let lastOpener = null;
   let gallerySelectByFile = null;
@@ -4705,9 +4708,15 @@ function createFileControl(
     // never leaks into the next file a person picks by hand.
     linkAsksEditor = fileInput.dataset.forgeOpenEditor === '1';
     delete fileInput.dataset.forgeOpenEditor;
+    // A host's own file, which a file chosen after it replaces even when the
+    // host's is the last to be read.
+    const fromHost = fileInput.dataset.forgeFromHost === '1';
+    delete fileInput.dataset.forgeFromHost;
+    const run = ++fileRuns;
     let file = chosen;
-    if (isRasterImageFile(file.name) && acceptsSvg) {
-      container.dataset.picture = 'waiting';
+    if (!fromHost) {
+      container.dataset.picture =
+        isRasterImageFile(file.name) && acceptsSvg ? 'waiting' : 'arriving';
     }
     if (fileExtensionOf(file.name) === 'dxf' && acceptsSvg) {
       try {
@@ -4718,6 +4727,7 @@ function createFileControl(
         announceChange(`DXF conversion failed: ${err.message}`);
         console.error('[DXF] Conversion error:', err);
         linkAsksEditor = false;
+        delete container.dataset.picture;
         return;
       }
     }
@@ -4735,6 +4745,7 @@ function createFileControl(
         announceChange(sentence);
         console.error('[Design] the drawing geometry did not load:', err);
         linkAsksEditor = false;
+        delete container.dataset.picture;
         return;
       }
     }
@@ -4746,6 +4757,7 @@ function createFileControl(
 
     const reader = new FileReader();
     reader.onload = async (evt) => {
+      if (fromHost && run !== fileRuns) return;
       const dataUrl = evt.target.result;
 
       // Show image preview for raster uploads
@@ -4904,6 +4916,7 @@ function createFileControl(
         currentFileName = null;
         currentSvgAnalysis = null;
         statusCard.style.display = 'none';
+        delete container.dataset.picture;
       }
       // As in applyTracedImage, the companions flatten with the ring
       // engine, so wait for it rather than fall back to the pairwise chain.
@@ -4916,6 +4929,7 @@ function createFileControl(
     reader.onerror = () => {
       fileInfo.textContent = 'Error reading file';
       fileInfo.className = 'file-info file-info--error';
+      delete container.dataset.picture;
     };
     reader.readAsDataURL(file);
   }

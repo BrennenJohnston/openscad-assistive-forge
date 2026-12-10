@@ -274,6 +274,45 @@ test.describe('the three map types end to end', () => {
     expect(readme).not.toMatch(/OpenStreetMap/);
   });
 
+  test('a drawing chosen in the moment the map writes a file of its own is the one kept', async ({
+    page,
+  }) => {
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    await expect
+      .poll(() => parameter(page, 'map_file'), { timeout: 15000 })
+      .toBeTruthy();
+    // The file box reads a file in its own time: the map writes meanwhile.
+    await page.evaluate(() => {
+      const input = document.getElementById('param-map_file');
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File(
+          [
+            '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+              '<rect x="20" y="20" width="300" height="2"/>' +
+              '<rect x="300" y="200" width="20" height="20"/></svg>',
+          ],
+          'station.svg',
+          { type: 'image/svg+xml' }
+        )
+      );
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('tactileMapPanel').__forgeMapPanel.update();
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 2 shapes.',
+      { timeout: 15000 }
+    );
+    await page.waitForTimeout(1500);
+    expect(await parameter(page, 'map_file')).toBe('station.svg');
+    expect(await parameter(page, 'map_file_kind')).toBe('drawing');
+    await expect(
+      page.locator('#tactileMapSteps-step-1 .file-info')
+    ).toContainText('station.svg');
+  });
+
   test('a photo: the file box offers pictures and DXFs, and a colored picture, cropped too, stays in the steps and opens as a map', async ({
     page,
   }) => {
