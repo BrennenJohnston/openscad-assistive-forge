@@ -281,6 +281,80 @@ describe('the region canvas', () => {
     ).toBe(true);
   });
 
+  describe('a click beside a thin line of a map', () => {
+    let found;
+    const LOOKS = { a: 'level-1-area', b: 'opening' };
+    const region = (key) =>
+      canvas.svg.querySelector(`[data-layer="regions"] [data-region="${key}"]`);
+    const click = (target, x, y, extra = {}) => {
+      pointer(target, 'pointerdown', x, y, extra);
+      pointer(target, 'pointerup', x, y, extra);
+    };
+
+    beforeEach(() => {
+      // The line: region a, everywhere left of x = 100. jsdom has no layout.
+      found = (x) => (x < 100 ? region('a') : canvas.svg);
+      document.elementFromPoint = (x, y) => found(x, y);
+    });
+
+    afterEach(() => {
+      delete document.elementFromPoint;
+    });
+
+    it('picks the line from the open ground a few pixels away, and no farther', () => {
+      canvas.setState({ looks: LOOKS });
+      click(region('b'), 104, 50);
+      expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+      click(canvas.svg, 104, 50, { shiftKey: true });
+      expect(on.onClick).toHaveBeenLastCalledWith('a', true);
+      on.onClick.mockClear();
+      click(canvas.svg, 110, 50);
+      expect(on.onClick).not.toHaveBeenCalled();
+      expect(on.onEmptyClick).toHaveBeenCalledTimes(1);
+      click(region('b'), 110, 50);
+      expect(on.onClick).toHaveBeenLastCalledWith('b', false);
+    });
+
+    it('reaches farther for a finger', () => {
+      canvas.setState({ looks: LOOKS });
+      const target = region('b');
+      for (const type of ['pointerdown', 'pointerup']) {
+        const event = new MouseEvent(type, {
+          clientX: 110,
+          clientY: 50,
+          bubbles: true,
+          button: 0,
+        });
+        Object.defineProperty(event, 'pointerType', { value: 'touch' });
+        target.dispatchEvent(event);
+      }
+      expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+    });
+
+    it('never takes a click from a shape that is there, nor for a canvas without looks', () => {
+      canvas.setState({ looks: { a: 'level-1-area', b: 'off-area' } });
+      click(region('b'), 104, 50);
+      expect(on.onClick).toHaveBeenLastCalledWith('b', false);
+      canvas.setState({});
+      click(canvas.svg, 104, 50);
+      expect(on.onEmptyClick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('cuts holes in a shape and its edge, and closes them again', () => {
+    const [a, edge] = [
+      canvas.svg.querySelector('[data-layer="regions"] [data-region="a"]'),
+      canvas.svg.querySelector('[data-layer="edges"] [data-edge="a"]'),
+    ];
+    const HOLE = 'M 2 2 V 8 H 8 V 2 Z';
+    canvas.setState({ looks: { a: 'level-1-area' }, cuts: { a: HOLE } });
+    expect(a.getAttribute('d')).toBe(`${REGIONS[0].d} ${HOLE}`);
+    expect(edge.getAttribute('d')).toBe(`${REGIONS[0].d} ${HOLE}`);
+    canvas.setState({ looks: { a: 'level-1-area' } });
+    expect(a.getAttribute('d')).toBe(REGIONS[0].d);
+    expect(edge.getAttribute('d')).toBe(REGIONS[0].d);
+  });
+
   it('marquee: a drag reports the regions wholly inside it, and Escape cancels one', () => {
     canvas.setTool('marquee');
     // The viewBox is 0..40 padded by 4% each side, on 400 px: about 9.3 px

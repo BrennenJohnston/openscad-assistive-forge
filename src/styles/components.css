@@ -19199,6 +19199,11 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   fill: none;
 }
 
+/* A hole in a shape that is on the map: bare ground, as it prints. */
+.drawing-editor-region[data-look='opening'] {
+  stroke: none;
+}
+
 .drawing-editor-off-line {
   stroke: var(--color-text-secondary);
   stroke-width: 1px;

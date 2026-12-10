@@ -1300,7 +1300,7 @@ describe('the map panel', () => {
 });
 
 describe('what the map file holds, told to the model', () => {
-  it('says drawing while the file control holds a drawing not classed yet, and levels for a levels file', async () => {
+  it('says drawing while the file control holds a drawing with no shape to put on the map, and levels for a levels file', async () => {
     destroyMapPanel();
     initMapPanel(
       { ...CONFIG, mapFileKindParam: 'map_file_kind', type: 'drawing' },
@@ -1317,12 +1317,13 @@ describe('what the map file holds, told to the model', () => {
     // The panel's own levels file goes to the model as levels.
     await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
     expect(params().map_file_kind).toBe('levels');
-    // A drawing chosen in the control: the model raises it whole until its
-    // shapes are classed.
+    // A drawing chosen in the control with nothing this panel can read in it:
+    // the model raises it whole.
+    const WORDS = DRAWING.replace(/<rect[^>]*\/>/g, '<text>Hall</text>');
     stateManager.setState({
       parameters: {
         ...params(),
-        map_file: { name: 'station.svg', data: svgToDataUrl(DRAWING) },
+        map_file: { name: 'station.svg', data: svgToDataUrl(WORDS) },
       },
     });
     await vi.waitFor(
@@ -1340,10 +1341,13 @@ describe('what the map file holds, told to the model', () => {
     document
       .getElementById('tactileMapBedWidth')
       .dispatchEvent(new Event('change', { bubbles: true }));
-    // No plates are counted for a drawing whose classes wait.
+    // No plates are counted for a drawing that is not on the map.
     await vi.waitFor(
       () => expect(summary()).toBe(WORKFLOW_STRINGS.drawingWaiting),
       SETTLE
+    );
+    expect(summary()).toBe(
+      'No map yet. Open the editor, give shapes a class and press Apply classes.'
     );
     expect(params().map_file.name).toBe('station.svg');
     expect(params().map_file_kind).toBe('drawing');
@@ -1978,7 +1982,8 @@ describe('the drawing door', () => {
     expect(analysis.elements).toHaveLength(2);
     expect(options.purpose).toBe('map');
     expect(options.sourceName).toBe('station.svg');
-    expect(options.initialClasses).toBeNull();
+    // As the drawing starts: every shape on the map.
+    expect(options.initialClasses).toEqual({ 0: 'area', 1: 'area' });
     expect(document.getElementById('tactileMapDrawingWidth').value).toBe('340');
 
     const before = files.length;
@@ -2101,13 +2106,16 @@ describe('the drawing door', () => {
       ).toBeTruthy();
     });
 
-    it("is the step's own action until this drawing's classes are applied: primary, then secondary", async () => {
+    it("is the step's own action while nothing of the drawing is on the map: primary, else secondary", async () => {
       mountWithDoor();
       // The sample station's plan is a map already.
       expect(door().classList.contains('btn-secondary')).toBe(true);
       expect(door().classList.contains('btn-primary')).toBe(false);
       await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
       holdDrawing();
+      await vi.waitFor(() => expect(getMapPlan().features).toHaveLength(2), SETTLE);
+      expect(door().classList.contains('btn-secondary')).toBe(true);
+      await apply({});
       await vi.waitFor(
         () => expect(door().classList.contains('btn-primary')).toBe(true),
         SETTLE
@@ -2121,17 +2129,40 @@ describe('the drawing door', () => {
       expect(door().classList.contains('btn-primary')).toBe(false);
     });
 
-    it('Next waits on Apply classes until the classes of the drawing held are applied, and says why', async () => {
+    it('the drawing is on the map as it is drawn, and Next goes on without the editor', async () => {
+      await hold();
+      await vi.waitFor(() => expect(getMapPlan().features).toHaveLength(2), SETTLE);
+      expect(getMapPlan().features.map((f) => f.class)).toEqual(['area', 'area']);
+      next().click();
+      next().click();
+      next().click();
+      expect(step(4).hidden).toBe(false);
+      expect(next().disabled).toBe(false);
+      expect(reason()).toBe('');
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingAsDrawn);
+      expect(applyNote()).toBe(
+        'The drawing is on the map as it is drawn. To raise a line higher or take a shape off, press Edit drawing as a map. If it is right as it is, go on to the next step.'
+      );
+      next().click();
+      expect(step(5).hidden).toBe(false);
+      await vi.waitFor(
+        () => expect(summary()).toBe('2 plates of 160 x 220 mm, A1 to A2.'),
+        SETTLE
+      );
+      expect(opens).toHaveLength(0);
+    });
+
+    it('with every shape taken off in the editor Next waits, and says why, until some are put back', async () => {
       await hold();
       next().click();
       next().click();
       expect(next().disabled).toBe(false);
       next().click();
-      expect(step(4).hidden).toBe(false);
+      await apply({});
       expect(next().disabled).toBe(true);
       expect(reason()).toBe(WORKFLOW_STRINGS.needApply);
       expect(reason()).toBe('Apply classes in the editor first.');
-      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingNotApplied);
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingNoneApplied);
       await apply({ 0: 'wall' });
       // At once, as the classes land: not when the map's file is written.
       expect(next().disabled).toBe(false);
@@ -2170,7 +2201,7 @@ describe('the drawing door', () => {
       expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingApply);
     });
 
-    it('a new drawing chosen after Check and print was reached: the summary says there is no map yet, never plates of an empty one', async () => {
+    it('a new drawing chosen after Check and print was reached: the plates are its own, as it is drawn', async () => {
       await hold();
       next().click();
       next().click();
@@ -2182,7 +2213,7 @@ describe('the drawing door', () => {
         () => expect(summary()).toBe('2 plates of 161 x 222 mm, A1 to A2.'),
         SETTLE
       );
-      const OTHER = DRAWING.replace('width="300" height="2"', 'width="280" height="2"');
+      const OTHER = DRAWING.replace('y="200"', 'y="100"');
       stateManager.setState({
         parameters: {
           ...params(),
@@ -2190,12 +2221,40 @@ describe('the drawing door', () => {
         },
       });
       await vi.waitFor(
-        () => expect(summary()).toBe(WORKFLOW_STRINGS.drawingWaiting),
+        () => expect(summary()).toBe('2 plates of 160 x 120 mm, A1 to A2.'),
         SETTLE
       );
-      expect(summary()).toBe(
-        'No map yet. Open the editor, give shapes a class and press Apply classes.'
+      expect(getMapPlan().features.map((f) => f.class)).toEqual(['area', 'area']);
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingAsDrawn);
+    });
+
+    it('a new width is the map\'s at once, before the editor was ever open', async () => {
+      await hold();
+      await vi.waitFor(() => expect(getMapPlan().size).toEqual({ w: 300, h: 200 }), SETTLE);
+      const width = document.getElementById('tactileMapDrawingWidth');
+      width.value = '170';
+      width.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(getMapPlan().size).toEqual({ w: 150, h: 100 });
+      await vi.waitFor(
+        () => expect(String(params().map_width_mm)).toBe('170'),
+        SETTLE
       );
+      expect(files[files.length - 1].svg).toMatch(/viewBox="0 0 170 120"/);
+    });
+
+    it('a drawing narrower than the least map stands in the middle of one that size', async () => {
+      await hold();
+      await vi.waitFor(() => expect(getMapPlan().size).toEqual({ w: 300, h: 200 }), SETTLE);
+      const width = document.getElementById('tactileMapDrawingWidth');
+      width.value = '34';
+      width.dispatchEvent(new Event('change', { bubbles: true }));
+      // 30 x 20 mm of drawing on the model's least sheet, 100 x 75 with its margins.
+      expect(getMapPlan().size).toEqual({ w: 80, h: 55 });
+      await vi.waitFor(() => expect(String(params().map_width_mm)).toBe('100'), SETTLE);
+      expect(String(params().map_height_mm)).toBe('75');
+      const xs = getMapPlan().features.flatMap((f) => f.ring.map(([x]) => x));
+      expect(Math.min(...xs)).toBeCloseTo(25, 1);
+      expect(Math.max(...xs)).toBeCloseTo(55, 1);
     });
   });
 
@@ -2432,20 +2491,17 @@ describe('the drawing door', () => {
     expect(sized(1200, 900)).toContain(
       `width="${start}mm" height="${start * 0.75}mm" viewBox="0 0 1200 900"`
     );
-    // 450 mm is as tall as the model's plate goes.
-    expect(sized(900, 1800)).toContain('width="225mm" height="450mm"');
+    // 450 mm is as tall as the model's plate goes, its margins included.
+    expect(sized(900, 1800)).toContain('width="215mm" height="430mm"');
     stateManager.setState({
       parameters: {
         ...params(),
         map_file: { name: 'tall.svg', data: svgToDataUrl(sized(900, 1800)) },
       },
     });
-    await vi.waitFor(() =>
-      expect(getMapPlan().size).toEqual({ w: 225, h: 450 })
-    );
-    expect(getMapPlan().meta.waiting).toBe(true);
     const width = document.getElementById('tactileMapDrawingWidth');
-    expect(width.value).toBe('225');
+    await vi.waitFor(() => expect(width.value).toBe('215'));
+    await vi.waitFor(() => expect(getMapPlan().features).toHaveLength(1));
     // The next picture starts over, and follows a width once one is typed.
     expect(sized(1200, 900)).toContain(`width="${start}mm"`);
     width.value = '300';

@@ -79,6 +79,16 @@ const THREE =
   '<circle cx="130" cy="50" r="10" fill="black"/>' +
   '</svg>';
 
+/**
+ * A box drawn as an outline with a dot inside it, the way a drawing program
+ * writes one: the box's two rings and the dot in one path. The list has the
+ * box, the opening in it and the dot.
+ */
+const BOX =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+  '<path fill="black" fill-rule="evenodd" d="M10 10H90V90H10Z M20 20V80H80V20Z M45 45H55V55H45Z"/>' +
+  '</svg>';
+
 let surface;
 let announce;
 let editor;
@@ -383,6 +393,72 @@ describe('the map purpose', () => {
     ]);
     // The stencil's legend stays away.
     expect(surface.querySelector('.drawing-editor-legend').hidden).toBe(true);
+  });
+
+  describe('a hole in a shape', () => {
+    const d = (i) => regionAt(i).getAttribute('d');
+    const edgeOf = (i) =>
+      surface
+        .querySelector(
+          `.drawing-editor-canvas-svg [data-layer="edges"] [data-edge="${i}"]`
+        )
+        .getAttribute('d');
+    const open = async (classes) => {
+      editor.open(BOX, analyzeSvg(BOX), {
+        purpose: 'map',
+        onApply: vi.fn(),
+        onKeepOriginal: vi.fn(),
+        initialClasses: classes,
+      });
+      await vi.waitFor(() => expect(regionPaths()).toHaveLength(3));
+    };
+
+    it('is left open in the picture, as on the map, and what is inside it is painted', async () => {
+      await open({ 0: 'area', 1: 'ignore', 2: 'area' });
+      const [box, opening, dot] = [0, 1, 2].map((i) => analyzeSvg(BOX).elements[i].pathData);
+      expect(regionAt(1).dataset.look).toBe('opening');
+      expect(regionAt(1).style.getPropertyValue('--region-fill')).toBe('');
+      expect(regionAt(0).dataset.look).toBe('level-1-area');
+      expect(d(0)).toBe(`${box} ${opening}`);
+      expect(edgeOf(0)).toBe(`${box} ${opening}`);
+      expect(regionAt(2).dataset.look).toBe('level-1-area');
+      expect(d(2)).toBe(dot);
+    });
+
+    it('is one while it has the class of the shape around it, and a shape again at another class', async () => {
+      await open({ 0: 'area', 1: 'area' });
+      const [box, opening] = [0, 1].map((i) => analyzeSvg(BOX).elements[i].pathData);
+      expect(regionAt(1).dataset.look).toBe('opening');
+      choose(1, 'wall');
+      expect(regionAt(1).dataset.look).toBe('level-3-line');
+      expect(d(0)).toBe(box);
+      choose(1, 'ignore');
+      expect(regionAt(1).dataset.look).toBe('opening');
+      expect(d(0)).toBe(`${box} ${opening}`);
+      // The box off the map leaves nothing for it to be a hole in.
+      choose(0, 'ignore');
+      expect(regionAt(0).dataset.look).toBe('off-area');
+      expect(regionAt(1).dataset.look).toBe('off-area');
+      expect(d(0)).toBe(box);
+    });
+
+    it('is one no more when the shape around it is deleted, and one of the next shape out when there is one', async () => {
+      await open({ 0: 'area', 1: 'ignore', 2: 'area' });
+      const paths = analyzeSvg(BOX).elements.map((el) => el.pathData);
+      rows()[0].querySelector('[data-delete-index="0"]').click();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      expect(regionAt(1).dataset.look).toBe('off-area');
+      expect(d(0)).toBe(paths[0]);
+
+      editor.close();
+      await open({ 0: 'area', 1: 'ignore', 2: 'area' });
+      await vi.waitFor(() => expect(regionAt(1).dataset.look).toBe('opening'));
+      rows()[1].querySelector('[data-delete-index="1"]').click();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      // With the opening gone the dot is inside the box, of its class.
+      expect(regionAt(2).dataset.look).toBe('opening');
+      expect(d(0)).toBe(`${paths[0]} ${paths[2]}`);
+    });
   });
 
   it('offers the Select, Hand and Walk this tools and no paint tools; Hand pans the canvas, V comes back to Select', async () => {

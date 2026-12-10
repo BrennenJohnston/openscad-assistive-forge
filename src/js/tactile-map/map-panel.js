@@ -77,6 +77,7 @@ import {
   drawingBox,
   filledOutlines,
   planFromRegions,
+  regionsAsDrawn,
   scaleFromWidth,
   scaleSentence,
   withRealWidth,
@@ -271,6 +272,10 @@ const FRAME_MIDDLE = Object.freeze({ fx: 0.5, fy: 0.5 });
 
 let panel = null;
 
+/** The classes of a drawing's shapes, by the shape's place in the drawing. */
+const classesOf = (regions) =>
+  Object.fromEntries(regions.map((r) => [r.index, r.class]));
+
 /**
  * A render through the app's export path: the render controller the
  * preview controller holds, the project's files and libraries, the format
@@ -311,7 +316,12 @@ function renderThroughEngine(getController) {
  * @param {string} svgText
  * @returns {boolean} Whether the control took it
  */
-export function setFileThroughControl(paramName, fileName, svgText) {
+export function setFileThroughControl(
+  paramName,
+  fileName,
+  svgText,
+  keepName = false
+) {
   const input = document.getElementById(`param-${paramName}`);
   if (
     !input ||
@@ -324,6 +334,7 @@ export function setFileThroughControl(paramName, fileName, svgText) {
   transfer.items.add(new File([svgText], fileName, { type: 'image/svg+xml' }));
   input.files = transfer.files;
   input.dataset.forgeFromHost = '1';
+  if (keepName) input.dataset.forgeKeepName = '1';
   input.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }
@@ -1787,7 +1798,11 @@ class MapPanel {
     }
     if (!this.holdsDrawing) return;
     const svg = filledOutlines(picture.svg);
-    if (this.drawing && this.drawing.svg === svg) return;
+    if (this.drawing && this.drawing.svg === svg) {
+      // The same drawing again, over the levels file made from it.
+      if (this.drawing.regions) this.schedule(0);
+      return;
+    }
     this.drawing = {
       svg,
       name: picture.name,
@@ -1806,7 +1821,7 @@ class MapPanel {
       this.refs.drawingWidth.value = String(this.drawingWidthMm);
     this.syncFitBox();
     // The plan made from the last drawing is not this one's: the plate waits,
-    // NO MAP YET, until this drawing's classes are applied, so neither the
+    // NO MAP YET, until this drawing's shapes are read, so neither the
     // preview nor an export carries the other drawing. It waits at the
     // drawing's own size, so the preview shows the whole of it.
     const { w, h } = this.drawingPlate();
@@ -1819,6 +1834,28 @@ class MapPanel {
       this.schedule(0);
     }
     this.syncClasses();
+    this.starting = this.startOnMap(this.drawing).catch((err) => {
+      this.sayDrawing(failedSentence(err, ADDRESS_STRINGS.notDone.start), true);
+    });
+  }
+
+  /**
+   * A drawing just chosen goes on the map as it is drawn, so what the
+   * preview shows is what prints and the editor is there for what should be
+   * different. Nothing happens when another drawing came in meanwhile.
+   */
+  async startOnMap(drawing) {
+    const { analyzeSvg } = await import('../svg-preparer.js');
+    const { elements } = analyzeSvg(drawing.svg);
+    drawing.shapes = elements.length;
+    if (drawing !== this.drawing || drawing.regions || this.destroyed) return;
+    this.syncHeldDrawing();
+    if (!elements.length) return;
+    drawing.regions = regionsAsDrawn(elements);
+    drawing.classes = classesOf(drawing.regions);
+    drawing.asDrawn = true;
+    this.rebuildFromDrawing();
+    this.syncClasses();
   }
 
   /**
@@ -1828,13 +1865,15 @@ class MapPanel {
   sizeDrawing(svg) {
     const box = drawingBox(svg);
     if (!box) return svg;
-    const { max } = SIZE_RANGE_MM;
+    // The map's margins go around it, inside the model's largest sheet.
+    const w = SIZE_RANGE_MM.max.w - 2 * this.marginMm;
+    const h = SIZE_RANGE_MM.max.h - 2 * this.marginMm;
     return withRealWidth(
       svg,
       Math.min(
         this.typedWidthMm || this.startWidthMm,
-        max.w,
-        Math.floor((max.h * box.width) / box.height)
+        w,
+        Math.floor((h * box.width) / box.height)
       )
     );
   }
@@ -1857,17 +1896,10 @@ class MapPanel {
    * many shapes it has to class: once classes are applied the control's own
    * line names the levels file this panel gave it.
    */
-  async syncHeldDrawing() {
+  syncHeldDrawing() {
     const line = this.refs.drawingHeld;
     if (!line) return;
     const drawing = this.holdsMapFile() ? this.drawing : null;
-    if (drawing && drawing.shapes === undefined) {
-      drawing.shapes = null;
-      const { analyzeSvg } = await import('../svg-preparer.js');
-      drawing.shapes = analyzeSvg(drawing.svg).elements.length;
-      this.syncHeldDrawing();
-      return;
-    }
     line.hidden = !(drawing?.shapes > 0);
     if (!line.hidden) {
       line.textContent = WORKFLOW_STRINGS.drawingHeld(
@@ -1927,7 +1959,9 @@ class MapPanel {
       const classed = this.classedShapes();
       const regions = this.drawing?.regions;
       let text = WORKFLOW_STRINGS.drawingApply;
-      if (classed > 0) {
+      if (classed > 0 && this.drawing.asDrawn) {
+        text = WORKFLOW_STRINGS.drawingAsDrawn;
+      } else if (classed > 0) {
         text = WORKFLOW_STRINGS.drawingApplied(classed, regions.length);
       } else if (classed === 0) {
         text = regions
@@ -2000,6 +2034,8 @@ class MapPanel {
         this.refs.drawingWidth.value = String(this.drawingWidthMm);
     }
     const drawing = this.drawing;
+    // The editor opens at the classes the drawing starts with.
+    await this.starting;
     const editor = await this.getEditor();
     if (!editor || typeof editor.open !== 'function') {
       this.sayDrawing('The drawing editor is not on this page.', true);
@@ -2050,6 +2086,7 @@ class MapPanel {
     // when classes are applied, as they do.
     const show = (shown, sentence = null) => {
       const analysis = analyzeSvg(shown.svg);
+      shown.shapes = analysis.elements.length;
       editor.open(shown.svg, analysis, {
         purpose: 'map',
         sourceName: shown.name,
@@ -2105,9 +2142,8 @@ class MapPanel {
     const regions = Array.isArray(result?.regions) ? result.regions : [];
     if (!this.drawing) return;
     this.drawing.regions = regions;
-    this.drawing.classes = Object.fromEntries(
-      regions.map((r) => [r.index, r.class])
-    );
+    this.drawing.classes = classesOf(regions);
+    this.drawing.asDrawn = false;
     this.source = 'drawing';
     this.rebuildFromDrawing();
     this.syncClasses();
@@ -2124,6 +2160,11 @@ class MapPanel {
       box: drawing.box,
       scale: scaleFromWidth(drawing.box, widthMm),
       mapWidthMm: widthMm,
+      // The sheet, this map inside its margins, is at least the model's.
+      leastMm: {
+        w: SIZE_RANGE_MM.min.w - 2 * MARGIN_MM.min,
+        h: SIZE_RANGE_MM.min.h - 2 * MARGIN_MM.min,
+      },
     });
     this.plan = plan;
     this.planWarnings = warnings;
@@ -4978,7 +5019,8 @@ class MapPanel {
       this.mapType === 'drawing' && Boolean(this.heldFile?.dataset.picture);
     if (!arriving && (!this.holdsDrawing || this.drawing?.regions)) {
       this.setFileKind('levels');
-      if (!this.setFile(this.config.mapFileParam, fileName, svg)) {
+      const named = this.source === 'drawing' && Boolean(this.drawing);
+      if (!this.setFile(this.config.mapFileParam, fileName, svg, named)) {
         console.warn(
           `[MapPanel] No file control for parameter: ${this.config.mapFileParam}`
         );
