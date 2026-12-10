@@ -48,6 +48,7 @@
 import { Clipper, FillRule, Paths64 } from 'clipper2-js';
 import {
   boundsOf,
+  interiorPoint,
   pointInPolygon,
   polygonFromPathData,
 } from './svg-nesting.js';
@@ -363,8 +364,10 @@ export function buildRingTree(rings) {
  *
  * The parent is the smallest larger ring that holds the ring's leftmost
  * vertex (a vertex is outside every ring nested in this one and inside every
- * ring around it, as long as rings do not touch); the depth counts the
- * parents above. Rings that cross are read as siblings.
+ * ring around it, as long as rings do not touch); where that vertex is at
+ * the very edge of the larger ring's box, as after a crop cut both, a point
+ * inside the ring is asked for instead. The depth counts the parents above.
+ * Rings that cross are read as siblings.
  *
  * @param {Array<Array<{x: number, y: number}>>} rings
  * @returns {Array<{parent: number, depth: number}>} parent -1 at the top
@@ -401,7 +404,13 @@ export function nestingOf(rings) {
       ) {
         continue;
       }
-      if (pointInPolygon(probe, rings[candidate.index])) {
+      const atEdge =
+        probe.x === cb.minX ||
+        probe.x === cb.maxX ||
+        probe.y === cb.minY ||
+        probe.y === cb.maxY;
+      const pt = atEdge ? interiorPoint(rings[node.index]) : probe;
+      if (pt && pointInPolygon(pt, rings[candidate.index])) {
         node.parent = candidate.index;
         break;
       }

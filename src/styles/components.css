@@ -19638,8 +19638,12 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   background: var(--color-bg-secondary);
 }
 
+.drawing-editor-crop-paper {
+  fill: var(--drawing-editor-paper);
+}
+
 .drawing-editor-crop-shade {
-  fill: var(--color-text-primary);
+  fill: var(--drawing-editor-crop-shade);
   fill-opacity: 0.55;
 }
 

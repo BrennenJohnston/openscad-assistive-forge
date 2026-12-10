@@ -2662,7 +2662,7 @@ test.describe('the map purpose on its canvas', () => {
 // Choose several: a plan of many shapes, classed a set at a time. Pressed for
 // real in both windows: on the short phone the list's sheet is hardly taller
 // than the bar, which stuck to its top and took every press meant for a row.
-test.describe('the map purpose, several shapes at once', () => {
+test.describe('the map purpose on a drawing of twelve rooms', () => {
   const SHAPES = 12;
   const ROOMS =
     '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
@@ -2672,6 +2672,62 @@ test.describe('the map purpose, several shapes at once', () => {
         `<rect x="${10 + (i % 4) * 48}" y="${8 + Math.floor(i / 4) * 32}" width="30" height="20"/>`
     ).join('') +
     '</svg>';
+  /** The editor on a drawing of twelve rooms, as a map from a drawing. */
+  async function openRooms(page, { width, height }) {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    });
+    await page.goto('/?example=tactile-map&type=drawing');
+    await expect(page.locator('#tactileMapPanel')).toBeAttached({
+      timeout: 60000,
+    });
+    const notNow = page.locator('#saveProjectNotNow');
+    try {
+      await notNow.waitFor({ state: 'visible', timeout: 5000 });
+      await notNow.click();
+    } catch {
+      // no prompt
+    }
+    const drawer = page.locator('#mobileDrawerToggle');
+    if (
+      (await drawer.isVisible()) &&
+      (await drawer.getAttribute('aria-expanded')) === 'false'
+    ) {
+      await drawer.click();
+    }
+    await page.setInputFiles('#param-map_file', {
+      name: 'rooms.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(ROOMS),
+    });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file?.name
+          ),
+        { timeout: 30000 }
+      )
+      .toBe('rooms.svg');
+    await goToStep(page, 3);
+    await page.locator('#tactileMapEditDrawing').click();
+    const editor = page.locator('#drawingEditorSurface');
+    await expect(editor.locator('.drawing-editor').first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const toggle = editor.locator('.drawing-editor-panel-toggle');
+    const setPanel = async (open) => {
+      if ((await toggle.getAttribute('aria-expanded')) !== String(open))
+        await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+    };
+    return { editor, setPanel };
+  }
+
   for (const [width, height] of [
     [1280, 720],
     [412, 810],
@@ -2680,57 +2736,7 @@ test.describe('the map purpose, several shapes at once', () => {
       page,
     }) => {
       test.setTimeout(300_000);
-      await page.setViewportSize({ width, height });
-      await page.addInitScript(() => {
-        localStorage.setItem('openscad-forge-first-visit-seen', 'true');
-        localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
-      });
-      await page.goto('/?example=tactile-map&type=drawing');
-      await expect(page.locator('#tactileMapPanel')).toBeAttached({
-        timeout: 60000,
-      });
-      const notNow = page.locator('#saveProjectNotNow');
-      try {
-        await notNow.waitFor({ state: 'visible', timeout: 5000 });
-        await notNow.click();
-      } catch {
-        // no prompt
-      }
-      const drawer = page.locator('#mobileDrawerToggle');
-      if (
-        (await drawer.isVisible()) &&
-        (await drawer.getAttribute('aria-expanded')) === 'false'
-      ) {
-        await drawer.click();
-      }
-      await page.setInputFiles('#param-map_file', {
-        name: 'rooms.svg',
-        mimeType: 'image/svg+xml',
-        buffer: Buffer.from(ROOMS),
-      });
-      await expect
-        .poll(
-          () =>
-            page.evaluate(
-              () => window.stateManager?.getState()?.parameters?.map_file?.name
-            ),
-          { timeout: 30000 }
-        )
-        .toBe('rooms.svg');
-      await goToStep(page, 3);
-      await page.locator('#tactileMapEditDrawing').click();
-      const editor = page.locator('#drawingEditorSurface');
-      await expect(editor.locator('.drawing-editor').first()).toHaveAttribute(
-        'data-purpose',
-        'map',
-        { timeout: 60000 }
-      );
-      const toggle = editor.locator('.drawing-editor-panel-toggle');
-      const setPanel = async (open) => {
-        if ((await toggle.getAttribute('aria-expanded')) !== String(open))
-          await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-expanded', String(open));
-      };
+      const { editor, setPanel } = await openRooms(page, { width, height });
       await setPanel(true);
       const several = editor.getByRole('button', { name: 'Choose several' });
       await several.click();
@@ -2818,6 +2824,73 @@ test.describe('the map purpose, several shapes at once', () => {
       await several.click();
       await expect(bar).toBeHidden();
       await expect(checks).toHaveCount(0);
+    });
+
+    test(`at ${width} x ${height}: a crop and its undo keep every class, and a millimeter stays one`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const { editor, setPanel } = await openRooms(page, { width, height });
+      await setPanel(true);
+      const selects = editor.locator('.drawing-editor-class-select');
+      await expect(selects).toHaveCount(SHAPES);
+      const classes = () =>
+        selects.evaluateAll((all) => all.map((s) => s.value));
+      for (const [row, value] of [
+        [0, 'stairs'],
+        [2, 'wall'],
+        [6, 'area'],
+      ])
+        await selects.nth(row).selectOption(value);
+      const status = editor.locator('.drawing-editor-status');
+      const crop = editor.locator('.drawing-editor-crop-btn');
+      const undoCrop = editor.locator('.drawing-editor-undo-crop');
+      await expect(undoCrop).toBeHidden();
+      const saveHalf = async () => {
+        await crop.click();
+        const view = editor.locator('.drawing-editor-crop');
+        await expect(
+          view.getByText('The shapes that stay keep their class.')
+        ).toBeVisible();
+        await view.locator('.slider-spinbox[data-inset="left"]').fill('50');
+        await view.locator('[data-action="save-crop"]').click();
+        await expect(status).toHaveText('Cropped. 6 shapes.');
+      };
+
+      await saveHalf();
+      await expect(crop).toBeFocused();
+      await setPanel(true);
+      expect(await classes()).toEqual([
+        'wall',
+        'ignore',
+        'area',
+        'ignore',
+        'ignore',
+        'ignore',
+      ]);
+      await undoCrop.focus();
+      await page.keyboard.press('Enter');
+      await expect(status).toHaveText('Crop undone. 12 shapes.');
+      await expect(undoCrop).toBeHidden();
+      await expect(crop).toBeFocused();
+      const whole = Array(SHAPES).fill('ignore');
+      expect(await classes()).toEqual(
+        Object.assign([...whole], { 0: 'stairs', 2: 'wall', 6: 'area' })
+      );
+
+      await saveHalf();
+      await editor.getByRole('button', { name: 'Apply classes' }).click();
+      await expect(editor).toBeHidden();
+      // The right half of a drawing 200 mm wide.
+      await expect(page.locator('#tactileMapDrawingWidth')).toHaveValue('100');
+      await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+        'Your drawing: rooms.svg, 6 shapes.',
+        { timeout: 60000 }
+      );
+      await page.locator('#tactileMapEditDrawing').click();
+      await expect(editor).toBeVisible();
+      await expect(selects).toHaveCount(6);
+      await expect(undoCrop).toBeVisible();
     });
   }
 });
@@ -2943,6 +3016,42 @@ test.describe('the map purpose in color', () => {
     );
     await expect(legend).toBeVisible();
     await expect(legend.locator('li:not([hidden])')).toHaveCount(4);
+
+    // The crop view: dark ink reads on the part that stays and on the part
+    // that goes, and the two parts read apart.
+    const surface = page.locator('#drawingEditorSurface');
+    await surface.locator('.drawing-editor-crop-btn').click();
+    const view = surface.locator('.drawing-editor-crop');
+    await view.locator('.slider-spinbox[data-inset="right"]').fill('45');
+    await page.mouse.move(0, 0);
+    const picture = view.locator('.drawing-editor-crop-picture svg');
+    await picture.scrollIntoViewIfNeeded();
+    const shown = PNG.sync.read(await picture.screenshot());
+    const spots = await picture.evaluate(
+      (svgEl, points) => {
+        const m = svgEl.getScreenCTM();
+        const r = svgEl.getBoundingClientRect();
+        return points.map(([x, y]) => [
+          (m.a * x + m.e - r.x) / r.width,
+          (m.d * y + m.f - r.y) / r.height,
+        ]);
+      },
+      [
+        [40, 25],
+        [40, 70],
+        [170, 80],
+        [170, 40],
+      ]
+    );
+    const [inkKept, kept, inkGone, gone] = spots.map(([fx, fy]) => {
+      const x = Math.round(fx * shown.width);
+      const y = Math.round(fy * shown.height);
+      const i = (shown.width * y + x) * 4;
+      return [shown.data[i], shown.data[i + 1], shown.data[i + 2]];
+    });
+    expect(contrast(inkKept, kept), 'the part kept').toBeGreaterThan(3);
+    expect(contrast(inkGone, gone), 'the part cut off').toBeGreaterThan(3);
+    expect(contrast(kept, gone), 'the two parts').toBeGreaterThan(3);
   });
 });
 

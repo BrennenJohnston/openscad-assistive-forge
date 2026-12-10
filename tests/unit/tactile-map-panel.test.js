@@ -85,6 +85,7 @@ import {
   activeSetKey,
   setActiveSet,
 } from '../../src/js/tactile-map/symbol-library.js';
+import { EDITOR_STRINGS } from '../../src/js/drawing-editor/strings.js';
 import { analyzeSvg } from '../../src/js/svg-preparer.js';
 import { ringsFromPathData } from '../../src/js/ring-geometry.js';
 import { svgToDataUrl, dataUrlToText } from '../../src/js/svg-text-encoding.js';
@@ -2026,6 +2027,159 @@ describe('the drawing door', () => {
     expect(opens[1].svg).toBe(DRAWING);
     expect(opens[1].options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
     expect(dataUrlToText(svgToDataUrl(levels.svg))).toBe(levels.svg);
+  });
+
+  describe('a crop in the editor', () => {
+    /** A square at the left, a bar across and a square at the right. */
+    const WIDE =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+      '<rect x="20" y="100" width="20" height="20"/>' +
+      '<rect x="20" y="20" width="300" height="2"/>' +
+      '<rect x="300" y="200" width="20" height="20"/>' +
+      '</svg>';
+    const RIGHT_HALF = { x: 170, y: 0, width: 170, height: 240 };
+    const widthShown = () =>
+      document.getElementById('tactileMapDrawingWidth').value;
+    /** The classes the editor holds, as a person has set them by now. */
+    const editorHas = (classes, removed = []) => {
+      editor.getMapClasses = () => ({ ...classes });
+      editor.getDeletedIndices = () => removed;
+    };
+
+    beforeEach(async () => {
+      mountWithDoor();
+      await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+      stateManager.setState({
+        parameters: {
+          ...params(),
+          map_file: { name: 'wide.svg', data: svgToDataUrl(WIDE) },
+        },
+      });
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBe(1), SETTLE);
+      expect(opens[0].options.cropUndoable).toBe(false);
+      editorHas({ 0: 'stairs', 1: 'wall', 2: 'area' });
+    });
+
+    it('keeps the class of every shape that stays, and a millimeter a millimeter', async () => {
+      await opens[0].options.onCrop(RIGHT_HALF);
+      const { analysis, options } = opens[1];
+      expect(analysis.elements).toHaveLength(2);
+      expect(options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
+      expect(options.designWidthMm).toBe(170);
+      expect(options.cropUndoable).toBe(true);
+      expect(options.openedSentence).toBe(EDITOR_STRINGS.cropped(2));
+
+      options.onApply({
+        regions: regionsOf(opens[1].svg, { 0: 'wall', 1: 'area' }),
+        svg: opens[1].svg,
+      });
+      expect(widthShown()).toBe('170');
+      const wall = getMapPlan().features.find((f) => f.class === 'wall');
+      const [[from], [to]] = wall.points;
+      expect(to - from).toBeCloseTo(150, 0);
+      await vi.waitFor(
+        () =>
+          expect(
+            document.getElementById('tactileMapDrawingHeld').textContent
+          ).toBe('Your drawing: wide.svg, 2 shapes.'),
+        SETTLE
+      );
+    });
+
+    it('Undo crop brings back the whole drawing with what was chosen since', async () => {
+      await opens[0].options.onCrop(RIGHT_HALF);
+      // The bar became a curb; the right square was set to Off.
+      editorHas({ 0: 'curb' });
+      opens[1].options.onUndoCrop();
+      expect(opens[2].svg).toBe(WIDE);
+      expect(opens[2].options.initialClasses).toEqual({
+        0: 'stairs',
+        1: 'curb',
+      });
+      expect(opens[2].options.designWidthMm).toBe(340);
+      expect(opens[2].options.cropUndoable).toBe(false);
+      expect(opens[2].options.openedSentence).toBe(
+        EDITOR_STRINGS.cropUndone(3)
+      );
+    });
+
+    it('is kept when classes are applied, undone or not, and forgotten when the editor is left', async () => {
+      await opens[0].options.onCrop(RIGHT_HALF);
+      opens[1].options.onKeepOriginal();
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBe(3), SETTLE);
+      expect(opens[2].svg).toBe(WIDE);
+      expect(widthShown()).toBe('340');
+
+      editorHas({ 1: 'wall' });
+      await opens[2].options.onCrop(RIGHT_HALF);
+      opens[3].options.onApply({
+        regions: regionsOf(opens[3].svg, { 0: 'wall' }),
+        svg: opens[3].svg,
+      });
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBe(5), SETTLE);
+      expect(opens[4].svg).toBe(opens[3].svg);
+      expect(opens[4].options.designWidthMm).toBe(170);
+
+      editorHas({ 0: 'wall' });
+      opens[4].options.onUndoCrop();
+      opens[5].options.onApply({
+        regions: regionsOf(WIDE, { 1: 'wall' }),
+        svg: WIDE,
+      });
+      expect(widthShown()).toBe('340');
+    });
+
+    it('a shape taken off the list stays off through a crop and its undo', async () => {
+      editorHas({ 0: 'stairs', 1: 'wall', 2: 'area' }, [2]);
+      await opens[0].options.onCrop(RIGHT_HALF);
+      expect(opens[1].analysis.elements).toHaveLength(1);
+      editorHas({ 0: 'wall' });
+      opens[1].options.onUndoCrop();
+      expect(opens[2].options.initialClasses).toEqual({
+        0: 'stairs',
+        1: 'wall',
+      });
+    });
+
+    it('a room with a class of its own keeps it where the crop opens the walls around it', async () => {
+      const ROOM =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+        '<path fill-rule="evenodd" d="M20 20 H320 V220 H20 Z M26 26 V214 H314 V26 Z"/>' +
+        '</svg>';
+      stateManager.setState({
+        parameters: {
+          ...params(),
+          map_file: { name: 'room.svg', data: svgToDataUrl(ROOM) },
+        },
+      });
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBe(2), SETTLE);
+      expect(opens[1].svg).toBe(ROOM);
+
+      editorHas({ 0: 'wall' });
+      await opens[1].options.onCrop(RIGHT_HALF);
+      expect(opens[2].options.initialClasses).toEqual({ 0: 'wall' });
+      expect(opens[2].analysis.elements).toHaveLength(1);
+
+      editorHas({ 0: 'wall', 1: 'area' });
+      await opens[1].options.onCrop(RIGHT_HALF);
+      expect(opens[3].options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
+      expect(opens[3].analysis.elements).toHaveLength(2);
+    });
+
+    it('an empty part of the drawing is not cropped to', async () => {
+      const said = await opens[0].options.onCrop({
+        x: 60,
+        y: 120,
+        width: 60,
+        height: 60,
+      });
+      expect(said).toBe(EDITOR_STRINGS.cropNothing);
+      expect(opens).toHaveLength(1);
+    });
   });
 
   it('waits, NO MAP YET, when another drawing comes in after one was applied, so nothing prints the first; applying the new one makes its plan', async () => {

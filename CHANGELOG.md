@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Choose several**, in the map's editor, gives many shapes one class: tick
   them in the list, or press or box them on the picture, then **Set class**.
   One Undo takes it back.
+- **Crop**, in the editor of a map from your drawing, cuts the drawing down
+  to a part of it; the shapes that stay keep their class and their size.
 
 ### Fixed
 
@@ -24,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   said so and changed nothing.
 - A drawing chosen at the moment the map saves its own file is kept, where
   the map's file could take its place.
+- The crop view shows a drawing's dark lines in a dark theme, where they
+  could hardly be seen, and the keyboard keeps its place after Undo crop.
 
 ### Changed
 

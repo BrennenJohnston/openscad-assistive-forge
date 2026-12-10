@@ -210,6 +210,12 @@
   --drawing-editor-level-2: #e07a1f;
   --drawing-editor-level-3: #a6c72b;
 
+  /* The crop view shows a picture as it is, so it lies on paper in every
+     theme: dark ink on a dark theme's own ground cannot be seen. What a crop
+     takes off is darkened. */
+  --drawing-editor-paper: #ffffff;
+  --drawing-editor-crop-shade: #000000;
+
   /* The review map (a tactile map's area before it is made): a street map
      drawn from the theme's own scales, so a theme change reaches it. Its
      chosen route is the editor's route color, so the two read alike. */

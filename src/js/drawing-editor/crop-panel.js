@@ -56,13 +56,15 @@ export function createCropPanel({ say, onSave, onCancel } = {}) {
   element.className = 'drawing-editor-crop';
   element.hidden = true;
 
-  // The picture: the source as an image, one even-odd path shading what
-  // goes, a frame on what stays. Decorative: the rows carry the numbers.
+  // The picture: the source as an image on paper, one even-odd path shading
+  // what goes, a frame on what stays. Decorative: the rows carry the numbers.
   const picture = document.createElement('div');
   picture.className = 'drawing-editor-crop-picture';
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
+  const paper = document.createElementNS(SVG_NS, 'rect');
+  paper.setAttribute('class', 'drawing-editor-crop-paper');
   const image = document.createElementNS(SVG_NS, 'image');
   image.setAttribute('preserveAspectRatio', 'none');
   const shade = document.createElementNS(SVG_NS, 'path');
@@ -70,7 +72,7 @@ export function createCropPanel({ say, onSave, onCancel } = {}) {
   shade.setAttribute('fill-rule', 'evenodd');
   const frame = document.createElementNS(SVG_NS, 'rect');
   frame.setAttribute('class', 'drawing-editor-crop-frame');
-  svg.append(image, shade, frame);
+  svg.append(paper, image, shade, frame);
   picture.appendChild(svg);
 
   const keeping = document.createElement('p');
@@ -211,11 +213,12 @@ export function createCropPanel({ say, onSave, onCancel } = {}) {
   }
 
   /**
-   * @param {{box: {x: number, y: number, width: number, height: number}, previewHref: string, insets?: object, returnTo?: HTMLElement, sentences?: {opened?: string, canceled?: string}}} options
+   * @param {{box: {x: number, y: number, width: number, height: number}, previewHref: string, insets?: object, returnTo?: HTMLElement, sentences?: {opened?: string, canceled?: string}, note?: string}} options
    */
   function openPanel(options) {
     box = { ...options.box };
     returnTo = options.returnTo || null;
+    startsOver.textContent = options.note || S.cropStartsOver;
     sentences = {
       opened: options.sentences?.opened || S.cropViewOpen,
       canceled: options.sentences?.canceled || S.cropCanceled,
@@ -224,10 +227,12 @@ export function createCropPanel({ say, onSave, onCancel } = {}) {
       'viewBox',
       `${fmt(box.x)} ${fmt(box.y)} ${fmt(box.width)} ${fmt(box.height)}`
     );
-    image.setAttribute('x', fmt(box.x));
-    image.setAttribute('y', fmt(box.y));
-    image.setAttribute('width', fmt(box.width));
-    image.setAttribute('height', fmt(box.height));
+    for (const part of [paper, image]) {
+      part.setAttribute('x', fmt(box.x));
+      part.setAttribute('y', fmt(box.y));
+      part.setAttribute('width', fmt(box.width));
+      part.setAttribute('height', fmt(box.height));
+    }
     image.setAttribute('href', options.previewHref || '');
     setInsets(options.insets || {});
     element.hidden = false;

@@ -1404,3 +1404,68 @@ describe('choose several', () => {
     expect(classes()).toEqual(['ignore', 'wall', 'wall']);
   });
 });
+
+describe('Crop', () => {
+  const crop = () => surface.querySelector('[data-action="crop"]');
+  const undoCrop = () => surface.querySelector('[data-action="undo-crop"]');
+  const press = (action) =>
+    surface.querySelector(`[data-action="${action}"]`).click();
+
+  it('shows for a drawing its host can crop, and Undo crop once it has', () => {
+    openMap({ onCrop: vi.fn(), onUndoCrop: vi.fn(), cropUndoable: false });
+    expect(crop().hidden).toBe(false);
+    expect(undoCrop().hidden).toBe(true);
+    openMap({ onCrop: vi.fn(), onUndoCrop: vi.fn(), cropUndoable: true });
+    expect(undoCrop().hidden).toBe(false);
+  });
+
+  it('takes the keyboard when Undo crop, pressed, goes away', () => {
+    openMap({ onCrop: vi.fn(), onUndoCrop: vi.fn(), cropUndoable: true });
+    undoCrop().focus();
+    openMap({ onCrop: vi.fn(), onUndoCrop: vi.fn(), cropUndoable: false });
+    expect(document.activeElement).toBe(crop());
+  });
+
+  it('stays away from a draft map, whose frame is its ground', () => {
+    openMap({ draft: true });
+    expect(crop().hidden).toBe(true);
+    expect(undoCrop().hidden).toBe(true);
+  });
+
+  it('says the shapes that stay keep their class, where a charm says the list starts over', () => {
+    const note = () =>
+      surface.querySelector('.drawing-editor-crop-starts-over').textContent;
+    openMap({ onCrop: vi.fn() });
+    crop().click();
+    expect(note()).toBe(S.cropKeepsClasses);
+    press('cancel-crop');
+    editor.open(THREE, analyzeSvg(THREE), { onCrop: vi.fn() });
+    crop().click();
+    expect(note()).toBe(S.cropStartsOver);
+  });
+
+  it('hands the rectangle over with the classes still set, and says what a host could not do', async () => {
+    let classes = null;
+    const onCrop = vi.fn(async () => {
+      classes = editor.getMapClasses();
+      return S.cropNothing;
+    });
+    openMap({ onCrop });
+    choose(1, 'stairs');
+    crop().click();
+    const top = surface.querySelector(
+      '.drawing-editor-crop-controls input[type="range"]'
+    );
+    top.value = '50';
+    top.dispatchEvent(new Event('input', { bubbles: true }));
+    press('save-crop');
+    expect(onCrop.mock.calls[0][0]).toEqual({
+      x: 0,
+      y: 50,
+      width: 200,
+      height: 50,
+    });
+    expect(classes).toEqual({ 1: 'stairs' });
+    await vi.waitFor(() => expect(status()).toBe(S.cropNothing));
+  });
+});
