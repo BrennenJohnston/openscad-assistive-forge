@@ -146,7 +146,9 @@ export async function convertImageDataToSvg(imageData, options = {}) {
   const worked = workingPicture(pixels, capped);
   pixels = worked.pixels;
   const working = worked.working;
-  const inkAt = ink ? { ...ink, mmPerPixel: worked.mmPerPixel } : ink;
+  const inkAt = ink
+    ? { ...ink, mmPerPixel: worked.mmPerPixel, grownBy: worked.grownBy }
+    : ink;
   const printedWidthMm =
     inkAt && inkAt.mmPerPixel > 0
       ? +(inkAt.mmPerPixel * pixels.width).toFixed(2)

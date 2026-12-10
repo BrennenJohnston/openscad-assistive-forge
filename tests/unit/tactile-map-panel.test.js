@@ -77,6 +77,7 @@ import {
   ISSUES_URL,
   PROTOTYPE_NOTE,
   PROTOTYPE_README,
+  WORKFLOW_STRINGS,
 } from '../../src/js/tactile-map/map-types.js';
 import {
   BUILT_IN_SYMBOLS,
@@ -1339,7 +1340,11 @@ describe('what the map file holds, told to the model', () => {
     document
       .getElementById('tactileMapBedWidth')
       .dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(summary()).toMatch(/^\d+ plates of/), SETTLE);
+    // No plates are counted for a drawing whose classes wait.
+    await vi.waitFor(
+      () => expect(summary()).toBe(WORKFLOW_STRINGS.drawingWaiting),
+      SETTLE
+    );
     expect(params().map_file.name).toBe('station.svg');
     expect(params().map_file_kind).toBe('drawing');
     expect(files.length).toBe(written);
@@ -2027,6 +2032,171 @@ describe('the drawing door', () => {
     expect(opens[1].svg).toBe(DRAWING);
     expect(opens[1].options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
     expect(dataUrlToText(svgToDataUrl(levels.svg))).toBe(levels.svg);
+  });
+
+  describe('the door through the steps of a map from a drawing', () => {
+    const step = (n) => document.getElementById(`tactileMapSteps-step-${n}`);
+    const next = () => document.getElementById('tactileMapSteps-next');
+    const reason = () =>
+      document.getElementById('tactileMapSteps-reason').textContent;
+    const door = () => document.getElementById('tactileMapEditDrawing');
+    const applyNote = () =>
+      document.getElementById('tactileMapApplyNote').textContent;
+    const held = () => document.getElementById('tactileMapDrawingHeld');
+    const hold = async () => {
+      mountWithDoor();
+      await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+      holdDrawing();
+      await vi.waitFor(() => expect(held().hidden).toBe(false), SETTLE);
+    };
+    const apply = async (classes) => {
+      click('tactileMapEditDrawing');
+      await vi.waitFor(() => expect(opens.length).toBeGreaterThan(0), SETTLE);
+      opens[opens.length - 1].options.onApply({
+        regions: regionsOf(DRAWING, classes),
+        svg: DRAWING,
+      });
+    };
+
+    it('stands in the first step once a drawing is held, under the line that names it', async () => {
+      mountWithDoor();
+      expect(step(3).contains(door())).toBe(true);
+      await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+      holdDrawing();
+      await vi.waitFor(() => expect(held().hidden).toBe(false), SETTLE);
+      expect(step(1).contains(door())).toBe(true);
+      expect(
+        held().compareDocumentPosition(door()) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      // Its status line travels with it.
+      expect(
+        step(1).contains(document.getElementById('tactileMapDrawingStatus'))
+      ).toBe(true);
+    });
+
+    it('follows the person: Class the shapes, Apply classes under its sentence, Check and print before the render button; the width step has none', async () => {
+      await hold();
+      next().click();
+      expect(step(2).hidden).toBe(false);
+      expect(step(2).contains(door())).toBe(false);
+      next().click();
+      expect(step(3).contains(door())).toBe(true);
+      expect(step(3).firstElementChild.contains(door())).toBe(true);
+      next().click();
+      expect(step(4).contains(door())).toBe(true);
+      expect(
+        document
+          .getElementById('tactileMapApplyNote')
+          .compareDocumentPosition(door()) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      await apply({ 0: 'wall', 1: 'area' });
+      await vi.waitFor(() => expect(next().disabled).toBe(false), SETTLE);
+      next().click();
+      expect(step(5).contains(door())).toBe(true);
+      expect(
+        door().compareDocumentPosition(
+          document.getElementById('tactileMapRenderAll')
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it("is the step's own action until this drawing's classes are applied: primary, then secondary", async () => {
+      mountWithDoor();
+      // The sample station's plan is a map already.
+      expect(door().classList.contains('btn-secondary')).toBe(true);
+      expect(door().classList.contains('btn-primary')).toBe(false);
+      await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+      holdDrawing();
+      await vi.waitFor(
+        () => expect(door().classList.contains('btn-primary')).toBe(true),
+        SETTLE
+      );
+      expect(door().classList.contains('btn-secondary')).toBe(false);
+      await apply({ 0: 'wall' });
+      await vi.waitFor(
+        () => expect(door().classList.contains('btn-secondary')).toBe(true),
+        SETTLE
+      );
+      expect(door().classList.contains('btn-primary')).toBe(false);
+    });
+
+    it('Next waits on Apply classes until the classes of the drawing held are applied, and says why', async () => {
+      await hold();
+      next().click();
+      next().click();
+      expect(next().disabled).toBe(false);
+      next().click();
+      expect(step(4).hidden).toBe(false);
+      expect(next().disabled).toBe(true);
+      expect(reason()).toBe(WORKFLOW_STRINGS.needApply);
+      expect(reason()).toBe('Apply classes in the editor first.');
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingNotApplied);
+      await apply({ 0: 'wall' });
+      // At once, as the classes land: not when the map's file is written.
+      expect(next().disabled).toBe(false);
+      expect(reason()).toBe('');
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingApplied(1, 2));
+      expect(applyNote()).toBe(
+        'Applied: 1 of 2 shapes is on the map. The plates in the next step follow what you applied.'
+      );
+    });
+
+    it('with every shape left at Ignore, nothing is on the map and Next still waits', async () => {
+      await hold();
+      next().click();
+      next().click();
+      next().click();
+      await apply({});
+      await vi.waitFor(
+        () => expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingNoneApplied),
+        SETTLE
+      );
+      expect(next().disabled).toBe(true);
+      expect(reason()).toBe(WORKFLOW_STRINGS.needApply);
+    });
+
+    it('the sample station passes Apply classes as before, with its own sentence', () => {
+      stateManager.setState({
+        parameters: { ...params(), map_file: 'sample_station.svg' },
+      });
+      mountWithDoor();
+      expect(door().classList.contains('btn-secondary')).toBe(true);
+      next().click();
+      next().click();
+      next().click();
+      expect(step(4).hidden).toBe(false);
+      expect(next().disabled).toBe(false);
+      expect(applyNote()).toBe(WORKFLOW_STRINGS.drawingApply);
+    });
+
+    it('a new drawing chosen after Check and print was reached: the summary says there is no map yet, never plates of an empty one', async () => {
+      await hold();
+      next().click();
+      next().click();
+      next().click();
+      await apply({ 0: 'wall', 1: 'area' });
+      await vi.waitFor(() => expect(next().disabled).toBe(false), SETTLE);
+      next().click();
+      await vi.waitFor(
+        () => expect(summary()).toBe('2 plates of 161 x 222 mm, A1 to A2.'),
+        SETTLE
+      );
+      const OTHER = DRAWING.replace('width="300" height="2"', 'width="280" height="2"');
+      stateManager.setState({
+        parameters: {
+          ...params(),
+          map_file: { name: 'other.svg', data: svgToDataUrl(OTHER) },
+        },
+      });
+      await vi.waitFor(
+        () => expect(summary()).toBe(WORKFLOW_STRINGS.drawingWaiting),
+        SETTLE
+      );
+      expect(summary()).toBe(
+        'No map yet. Open the editor, give shapes a class and press Apply classes.'
+      );
+    });
   });
 
   describe('a crop in the editor', () => {

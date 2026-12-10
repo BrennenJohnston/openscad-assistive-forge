@@ -130,6 +130,14 @@ describe('what the panel says about a camera picture (rows 7 to 9)', () => {
     expect(workedSentence(undefined)).toBe('');
   });
 
+  it('the enlarged size, for a small picture that prints big', () => {
+    expect(
+      workedSentence({ width: 1336, printedWidthMm: 431, enlarged: true })
+    ).toBe(
+      'Enlarged to 1336 px wide first, so its lines stay smooth at 431 mm.'
+    );
+  });
+
   it('the specks left out, plural and singular, and nothing when none', () => {
     expect(specksSentence({ specksDropped: 207, printedWidthMm: 11.97 })).toBe(
       '207 specks smaller than 0.1 mm² at 12 mm wide were left out.'

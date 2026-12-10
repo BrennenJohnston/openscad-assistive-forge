@@ -43,7 +43,8 @@
  * its median, speck floor and Solid-shape close ride in `ink-prepare.js`, the
  * same functions the main-thread converter calls, so the two roads cannot
  * drift. `mmPerPixel` arrives for the SOURCE pixels and is re-scaled here for
- * the pixels in hand.
+ * the pixels in hand. A picture too coarse for its print is enlarged at the
+ * same place, and `grownBy` says by how much.
  *
  * @license GPL-3.0-or-later
  */
@@ -139,7 +140,9 @@ self.onmessage = async (event) => {
     const worked = workingPicture(pixels, capped);
     pixels = worked.pixels;
     const working = worked.working;
-    const inkAt = ink ? { ...ink, mmPerPixel: worked.mmPerPixel } : ink;
+    const inkAt = ink
+      ? { ...ink, mmPerPixel: worked.mmPerPixel, grownBy: worked.grownBy }
+      : ink;
     const printedWidthMm =
       inkAt && inkAt.mmPerPixel > 0
         ? +(inkAt.mmPerPixel * pixels.width).toFixed(2)

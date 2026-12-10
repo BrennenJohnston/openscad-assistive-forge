@@ -142,10 +142,10 @@ export function colourSentence(colours, notes = {}, purpose = 'relief') {
 }
 
 /**
- * The size a camera picture was worked at (A11Y: it rides in the summary the
- * panel announces).
+ * The size a camera picture was worked at, or a small picture was enlarged
+ * to (A11Y: it rides in the summary the panel announces).
  *
- * @param {{width: number, printedWidthMm: number}|null|undefined} working
+ * @param {{width: number, printedWidthMm: number, enlarged?: boolean}|null|undefined} working
  * @returns {string} Empty when the picture was left at its own pixels
  */
 export function workedSentence(working) {
@@ -153,7 +153,9 @@ export function workedSentence(working) {
     return '';
   }
   const mm = Number(working.printedWidthMm.toFixed(1));
-  return `Worked at ${working.width} px wide, the size a ${mm} mm design can use.`;
+  return working.enlarged
+    ? `Enlarged to ${working.width} px wide first, so its lines stay smooth at ${mm} mm.`
+    : `Worked at ${working.width} px wide, the size a ${mm} mm design can use.`;
 }
 
 /**

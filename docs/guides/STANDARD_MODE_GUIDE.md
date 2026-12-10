@@ -559,6 +559,15 @@ start on for a camera picture and off for a file, so a logo's small letters
 are never taken for grain. Turn one off and press Convert again if a mark
 that mattered was lost.
 
+**A small picture printed large.** A diagram 300 pixels across on a map
+450 mm wide prints each pixel a millimeter and a half across: found at that
+size, a thin line comes out in steps and small lettering runs together.
+When Line art or Solid shape is chosen and a pixel would print wider than
+about half a millimeter, Forge enlarges the picture smoothly first, up to
+four times, and finds the lines in that. It says so: "Enlarged to 1200 px
+wide first, so its lines stay smooth at 450 mm." The sliders work as
+before, on the enlarged picture.
+
 **Crop first.** A photograph of a page is mostly page. **Crop first**,
 beside Start conversion, opens the editor's crop view on the photograph
 before anything is converted: four sliders take an edge off, the sentence

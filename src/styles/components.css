@@ -16652,13 +16652,15 @@ body.tutorial-body-locked {
 .tactile-map-workflow,
 .tactile-map-steps,
 .tactile-map-step,
+.tactile-map-door-slot,
 .tactile-map-chooser {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
 }
 
-.tactile-map-step[hidden] {
+.tactile-map-step[hidden],
+.tactile-map-door-slot:empty {
   display: none;
 }
 
