@@ -8,6 +8,11 @@ import {
   BoxGeometry,
   Mesh,
   Vector3,
+  CustomBlending,
+  NormalBlending,
+  SrcAlphaFactor,
+  OneMinusSrcAlphaFactor,
+  Scene,
 } from 'three'
 import {
   PreviewManager,
@@ -2260,12 +2265,16 @@ describe('PreviewManager', () => {
         expect(() => manager._applyGridOpacity()).not.toThrow()
       })
 
+      // A faded grid blends by its own blending and is never `transparent`:
+      // the renderer draws transparent things after the model, and the bed
+      // grid is drawn before it.
       it('sets material opacity for single material', () => {
         const mockMaterial = { transparent: false, opacity: 1 }
         manager.gridHelper = { material: mockMaterial }
         manager.gridOpacity = 50
         manager._applyGridOpacity()
-        expect(mockMaterial.transparent).toBe(true)
+        expect(mockMaterial.transparent).toBe(false)
+        expect(mockMaterial.blending).toBe(CustomBlending)
         expect(mockMaterial.opacity).toBe(0.5)
       })
 
@@ -2275,19 +2284,79 @@ describe('PreviewManager', () => {
         manager.gridHelper = { material: [mat1, mat2] }
         manager.gridOpacity = 40
         manager._applyGridOpacity()
-        expect(mat1.transparent).toBe(true)
+        expect(mat1.transparent).toBe(false)
+        expect(mat1.blending).toBe(CustomBlending)
         expect(mat1.opacity).toBeCloseTo(0.4)
-        expect(mat2.transparent).toBe(true)
+        expect(mat2.transparent).toBe(false)
+        expect(mat2.blending).toBe(CustomBlending)
         expect(mat2.opacity).toBeCloseTo(0.4)
       })
 
       it('sets transparent to false when opacity is 100', () => {
-        const mockMaterial = { transparent: true, opacity: 0.5 }
+        const mockMaterial = { transparent: true, opacity: 0.5, blending: CustomBlending }
         manager.gridHelper = { material: mockMaterial }
         manager.gridOpacity = 100
         manager._applyGridOpacity()
         expect(mockMaterial.transparent).toBe(false)
+        expect(mockMaterial.blending).toBe(NormalBlending)
         expect(mockMaterial.opacity).toBe(1)
+      })
+
+      it('asks for the shader again, which is built for blending or for none', () => {
+        manager.gridHelper = manager._createGridHelper({ gridPrimary: 0x444444, gridSecondary: 0x222222 })
+        const material = manager.gridHelper.material
+        const built = material.version
+        manager.gridOpacity = 50
+        manager._applyGridOpacity()
+        expect(material.version).toBeGreaterThan(built)
+        // The blend the fade relies on is the material's own default.
+        expect(material.blendSrc).toBe(SrcAlphaFactor)
+        expect(material.blendDst).toBe(OneMinusSrcAlphaFactor)
+      })
+    })
+
+    describe('the bed grid is the ground under the model', () => {
+      const colors = { gridPrimary: 0x444444, gridSecondary: 0x222222 }
+
+      it('is drawn before everything else and leaves no depth behind', () => {
+        const grid = manager._createGridHelper(colors)
+        expect(grid.renderOrder).toBeLessThan(0)
+        expect(grid.material.depthWrite).toBe(false)
+        // A model's mesh keeps the renderer's own order.
+        expect(new Mesh().renderOrder).toBe(0)
+      })
+
+      it('stays so, and keeps its opacity, when the bed size changes', () => {
+        manager.scene = new Scene()
+        manager.gridHelper = manager._createGridHelper(colors)
+        manager.scene.add(manager.gridHelper)
+        manager.gridOpacity = 30
+        manager._applyGridOpacity()
+
+        manager.setGridSize(300, 200)
+
+        const grid = manager.gridHelper
+        expect(manager.scene.children).toContain(grid)
+        expect(grid.renderOrder).toBeLessThan(0)
+        expect(grid.material.depthWrite).toBe(false)
+        expect(grid.material.opacity).toBeCloseTo(0.3)
+        expect(grid.material.transparent).toBe(false)
+        expect(grid.material.blending).toBe(CustomBlending)
+      })
+
+      it('stays so, and keeps its opacity, when the theme rebuilds it', () => {
+        manager.scene = new Scene()
+        manager.gridHelper = manager._createGridHelper(colors)
+        manager.scene.add(manager.gridHelper)
+        manager.gridOpacity = 30
+
+        manager._rebuildGrid()
+
+        const grid = manager.gridHelper
+        expect(grid.renderOrder).toBeLessThan(0)
+        expect(grid.material.depthWrite).toBe(false)
+        expect(grid.material.opacity).toBeCloseTo(0.3)
+        expect(grid.material.transparent).toBe(false)
       })
     })
 
@@ -3931,6 +4000,90 @@ describe('the animation loop draws only a canvas people can see', () => {
     canvas.style.display = 'none'
     manager.animate()
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("the perspective camera's near distance follows the camera", () => {
+  let container
+
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+  })
+  afterEach(() => {
+    container.remove()
+    vi.unstubAllGlobals()
+  })
+
+  // Fixed at 0.1 mm, one depth step a meter away is over half a millimeter:
+  // the underside of a 0.4 mm plate showed through its top.
+  const managerAt = (distance) => {
+    const manager = new PreviewManager(container)
+    manager.camera = new PerspectiveCamera(45, 1, 0.1, 10000)
+    manager.camera.position.set(0, 0, distance)
+    manager.controls = { target: new Vector3(0, 0, 0), update: vi.fn() }
+    return manager
+  }
+
+  it('is a hundredth of the distance to the point the camera orbits', () => {
+    const manager = managerAt(928)
+    manager._fitDepthRange()
+    expect(manager.camera.near).toBeCloseTo(9.28)
+    const carried = manager.camera.projectionMatrix.clone()
+    manager.camera.updateProjectionMatrix()
+    expect(manager.camera.projectionMatrix.equals(carried)).toBe(true)
+  })
+
+  it('is measured from the orbit point, not from the origin', () => {
+    const manager = managerAt(928)
+    manager.controls.target.set(0, 0, 900)
+    manager._fitDepthRange()
+    expect(manager.camera.near).toBeCloseTo(0.28)
+  })
+
+  it('never comes nearer than 0.1 mm, so a close look is as it was', () => {
+    const manager = managerAt(5)
+    manager._fitDepthRange()
+    expect(manager.camera.near).toBe(0.1)
+  })
+
+  it('leaves the projection alone for a change under a hundredth', () => {
+    const manager = managerAt(928)
+    manager._fitDepthRange()
+    const update = vi.spyOn(manager.camera, 'updateProjectionMatrix')
+    manager.camera.position.set(0, 0, 930)
+    manager._fitDepthRange()
+    expect(update).not.toHaveBeenCalled()
+    manager.camera.position.set(0, 0, 1200)
+    manager._fitDepthRange()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(manager.camera.near).toBeCloseTo(12)
+  })
+
+  it('is set before each frame is drawn, an alternative view pass too', () => {
+    const manager = managerAt(928)
+    const nearWhenDrawn = []
+    manager.renderer = {
+      render: vi.fn(() => nearWhenDrawn.push(manager.camera.near)),
+      domElement: document.createElement('canvas'),
+    }
+    manager.scene = {}
+    manager._renderAxisTriadPass = vi.fn()
+    manager.animate()
+    manager._renderOverride = vi.fn(() => nearWhenDrawn.push(manager.camera.near))
+    manager.camera.position.set(0, 0, 400)
+    manager.animate()
+    expect(nearWhenDrawn).toHaveLength(2)
+    expect(nearWhenDrawn[0]).toBeCloseTo(9.28)
+    expect(nearWhenDrawn[1]).toBeCloseTo(4)
+  })
+
+  it('waits while there are no controls to orbit with', () => {
+    const manager = managerAt(928)
+    manager.controls = null
+    expect(() => manager._fitDepthRange()).not.toThrow()
+    expect(manager.camera.near).toBe(0.1)
   })
 })
 
