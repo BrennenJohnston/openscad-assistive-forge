@@ -12,6 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { cropSvgDrawing, cropSvgShapes } from '../../src/js/svg-crop.js';
+import { piecesOf } from '../../src/js/tactile-map/shape-holes.js';
 import { analyzeSvg, parseSvgElements } from '../../src/js/svg-preparer.js';
 import { ringsFromPathData, regionArea } from '../../src/js/ring-geometry.js';
 import { planFromRegions } from '../../src/js/tactile-map/plan-from-drawing.js';
@@ -161,6 +162,16 @@ describe('cropSvgShapes', () => {
     expect(out.from).toEqual([1, 2]);
     expect(areas(out.svg)).toEqual([400, 200]);
     expect(root(out.svg).getAttribute('viewBox')).toBe('0 0 100 100');
+  });
+
+  it('a line set apart from the ones it crosses is still one', () => {
+    const svg = drawing(
+      '<path data-piece="line" d="M0 40H150V50H0Z"/>' +
+        '<path data-piece="line" d="M60 0H70V90H60Z"/>'
+    );
+    const out = cropSvgShapes(svg, { x: 0, y: 0, width: 100, height: 100 });
+    expect(piecesOf(listed(out.svg))).toEqual([0, 1]);
+    expect(areas(out.svg)).toEqual([1000, 900]);
   });
 
   it('a shape the edge cuts in two is two shapes, both the one it was', () => {

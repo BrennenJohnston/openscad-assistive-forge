@@ -562,6 +562,9 @@ test.describe('the three map types end to end', () => {
       x.strokeStyle = '#000';
       x.lineWidth = 2;
       x.strokeRect(60, 50, 160, 120);
+      x.beginPath();
+      x.arc(180, 110, 20, 0, 2 * Math.PI);
+      x.stroke();
       for (const [x0, y0, x1, y1] of [
         [20, 50, 60, 50],
         [220, 110, 280, 110],
@@ -665,21 +668,23 @@ test.describe('the three map types end to end', () => {
     ).not.toHaveCount(0);
     // A press four pixels off a line, on the open ground beside it, is for
     // the line: its Class menu takes the focus.
-    const beside = await lines.first().evaluate((path) => {
-      const m = path.getScreenCTM();
+    const beside = await lines.evaluateAll((paths) => {
       const lookAt = (x, y) => document.elementFromPoint(x, y)?.dataset.look;
-      const all = path.getTotalLength();
-      for (let i = 0; i < 400; i += 1) {
-        const p = path.getPointAtLength((all * i) / 400);
-        const [x, y] = [m.a * p.x + m.e, m.d * p.y + m.f];
-        for (const [dx, dy] of [
-          [4, 0],
-          [-4, 0],
-          [0, 4],
-          [0, -4],
-        ]) {
-          if (lookAt(x + dx, y + dy) === 'opening')
-            return { x: x + dx, y: y + dy, key: path.dataset.region };
+      for (const path of paths) {
+        const m = path.getScreenCTM();
+        const all = path.getTotalLength();
+        for (let i = 0; i < 400; i += 1) {
+          const p = path.getPointAtLength((all * i) / 400);
+          const [x, y] = [m.a * p.x + m.e, m.d * p.y + m.f];
+          for (const [dx, dy] of [
+            [4, 0],
+            [-4, 0],
+            [0, 4],
+            [0, -4],
+          ]) {
+            if (lookAt(x + dx, y + dy) === 'opening')
+              return { x: x + dx, y: y + dy, key: path.dataset.region };
+          }
         }
       }
       return null;
