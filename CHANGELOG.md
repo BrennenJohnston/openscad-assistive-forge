@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a model.
 - The settings for converting a picture keep to their column on a phone held
   sideways, where their words ran off its edge.
+- **Undo** and **Redo** in the Customizer take a map's steps back and on, one
+  at a time: a drawing chosen, its width, its classes, a draft, a print
+  setting. They did nothing there, though Undo could be pressed from the
+  start.
 - The grid opacity setting takes at once and outlives a bed size change,
   where it waited for a theme change or a reload.
 

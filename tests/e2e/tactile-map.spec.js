@@ -1880,10 +1880,6 @@ test.describe('the Alt View', () => {
       }
     );
     await page.locator('#clearFileBtn').click();
-    await page
-      .getByRole('alertdialog', { name: 'Go back to the Main Page?' })
-      .getByRole('button', { name: 'Confirm' })
-      .click();
     await expect(page.locator('#welcomeScreen')).toBeVisible({
       timeout: 15000,
     });

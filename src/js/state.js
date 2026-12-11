@@ -118,6 +118,16 @@ export class StateManager {
     // Asked at each draft save: the parameters the open project's panel
     // writes by itself.
     this.derivedParameters = null;
+    // A project's panel with work of its own for Undo to bring back, what
+    // each step of the history kept of it, and whether that panel is writing.
+    this.historyPartner = null;
+    this.partnerWork = new WeakMap();
+    this.quietWrites = 0;
+    // The parameters the step last shown can set in the controls as they
+    // stand; null when it needs the controls drawn again.
+    this.setInPlace = null;
+    // Called as hasUnsavedWork() may have changed.
+    this.onUnsavedWork = null;
   }
 
   subscribe(callback) {
@@ -370,19 +380,107 @@ export class StateManager {
   }
 
   /**
+   * A project's panel (the Tactile Map Designer) keeps work the parameters do
+   * not carry: each step of the history keeps it too, and Undo and Redo give
+   * it back to the panel.
+   *
+   * `work()` is what a step keeps, which the panel never changes afterwards;
+   * `settle()` records a change of its own not recorded yet; `holds()` says
+   * whether a step's work and parameters are those in use, for what the panel
+   * keeps; `own()` names the parameters the panel writes by itself;
+   * `unsaved()` says whether it holds work that is no step of the history;
+   * `restore()` takes a kept work back (none for a step from before the
+   * panel) with the parameters of its step, and answers with the parameters
+   * as they should be, the change in words, and whether the controls have to
+   * be drawn again to show it.
+   *
+   * @param {{work: () => object, settle: () => void, holds: (work: object|undefined, parameters: Object) => boolean, own: () => string[], unsaved: () => boolean, restore: (work: object|undefined, parameters: Object) => {parameters: Object, said: string|null, redraw: boolean}}|null} partner - null when the panel has gone
+   */
+  setHistoryPartner(partner) {
+    this.historyPartner = partner;
+  }
+
+  /**
+   * Make a panel's own writes: no step of the person's, so none is recorded.
+   * @param {Function} write
+   */
+  quietly(write) {
+    this.quietWrites += 1;
+    try {
+      return write();
+    } finally {
+      this.quietWrites -= 1;
+    }
+  }
+
+  /**
    * Record current parameter state to history
    * Call this before making parameter changes
+   * @param {Object} [parameters] - The parameters before the change
+   * @param {object} [work] - The panel's work before the change
    */
-  recordParameterState() {
-    if (this.isUndoRedo || !this.historyEnabled) return;
+  recordParameterState(
+    parameters = this.state.parameters,
+    work = this.historyPartner?.work()
+  ) {
+    if (this.isUndoRedo || this.quietWrites || !this.historyEnabled) return;
 
-    if (
-      this.state.parameters &&
-      Object.keys(this.state.parameters).length > 0
-    ) {
-      this.history.push(this.state.parameters);
+    if (parameters && Object.keys(parameters).length > 0) {
+      this.history.push(parameters);
+      this.keepWork(this.history.undoStack, work);
       this.updateUndoRedoButtons();
     }
+  }
+
+  /** The step just put on a stack keeps the panel's work with it. */
+  keepWork(stack, work) {
+    if (work) this.partnerWork.set(stack[stack.length - 1], work);
+  }
+
+  /**
+   * Have the panel record its last change, and leave out the steps that
+   * changed nothing after all, such as a picture converted again as it was.
+   */
+  settleHistory() {
+    const partner = this.historyPartner;
+    if (!partner) return;
+    partner.settle();
+    const { undoStack } = this.history;
+    for (let step = undoStack.at(-1); step; step = undoStack.at(-1)) {
+      if (!partner.holds(this.partnerWork.get(step), step)) return;
+      if (this.changedParameters(this.state.parameters, step).length) return;
+      undoStack.pop();
+      this.updateUndoRedoButtons();
+    }
+  }
+
+  /**
+   * Show a step of the history: its parameters, and the panel's work with it.
+   * @param {Object} step - The parameters as the history kept them
+   * @param {string} verb - What is announced: Undid or Redid
+   * @returns {Object} The parameters now in use
+   */
+  showStep(step, verb) {
+    const live = this.state.parameters;
+    this.isUndoRedo = true;
+    const back = this.historyPartner?.restore(this.partnerWork.get(step), step);
+    const parameters = back?.parameters || step;
+    this.setState({ parameters });
+
+    const changed = this.changedParameters(live, parameters);
+    this.setInPlace =
+      back && !back.redraw && changed.length <= 1 ? changed : null;
+    const [name] = changed;
+    const value = parameters[name];
+    const said =
+      back?.said ||
+      (name && `${name.replace(/_/g, ' ')} → ${value?.name ?? value}`);
+    if (said) this.announceChange(`${verb}: ${said}`);
+
+    this.updateUndoRedoButtons();
+    this.isUndoRedo = false;
+
+    return parameters;
   }
 
   /**
@@ -406,24 +504,12 @@ export class StateManager {
    * @returns {Object|null} Previous parameters or null
    */
   undo() {
-    const liveParams = this.state.parameters;
-    const previousState = this.history.undo(liveParams);
+    this.settleHistory();
+    const work = this.historyPartner?.work();
+    const previousState = this.history.undo(this.state.parameters);
     if (!previousState) return null;
-
-    this.isUndoRedo = true;
-    this.setState({ parameters: previousState });
-
-    const changedParam = this.findChangedParameter(liveParams, previousState);
-    if (changedParam) {
-      this.announceChange(
-        `Undid: ${changedParam.name.replace(/_/g, ' ')} → ${changedParam.value}`
-      );
-    }
-
-    this.updateUndoRedoButtons();
-    this.isUndoRedo = false;
-
-    return previousState;
+    this.keepWork(this.history.redoStack, work);
+    return this.showStep(previousState, 'Undid');
   }
 
   /**
@@ -431,24 +517,12 @@ export class StateManager {
    * @returns {Object|null} Next parameters or null
    */
   redo() {
-    const liveParams = this.state.parameters;
-    const nextState = this.history.redo(liveParams);
+    this.settleHistory();
+    const work = this.historyPartner?.work();
+    const nextState = this.history.redo(this.state.parameters);
     if (!nextState) return null;
-
-    this.isUndoRedo = true;
-    this.setState({ parameters: nextState });
-
-    const changedParam = this.findChangedParameter(liveParams, nextState);
-    if (changedParam) {
-      this.announceChange(
-        `Redid: ${changedParam.name.replace(/_/g, ' ')} → ${changedParam.value}`
-      );
-    }
-
-    this.updateUndoRedoButtons();
-    this.isUndoRedo = false;
-
-    return nextState;
+    this.keepWork(this.history.undoStack, work);
+    return this.showStep(nextState, 'Redid');
   }
 
   /**
@@ -465,6 +539,15 @@ export class StateManager {
    */
   canRedo() {
     return this.history.canRedo();
+  }
+
+  /**
+   * Whether closing the project would lose work: a change Undo can take
+   * back, or work in the panel that is no step of it.
+   * @returns {boolean}
+   */
+  hasUnsavedWork() {
+    return this.canUndo() || Boolean(this.historyPartner?.unsaved());
   }
 
   /**
@@ -493,18 +576,19 @@ export class StateManager {
   }
 
   /**
-   * Find which parameter changed between two states
+   * The names of the parameters that differ between two states, but those a
+   * panel writes by itself.
    * @param {Object} prevState - Previous parameters
    * @param {Object} newState - New parameters
-   * @returns {Object|null} Changed parameter { name, value }
+   * @returns {string[]}
    */
-  findChangedParameter(prevState, newState) {
-    for (const [key, value] of Object.entries(newState)) {
-      if (prevState[key] !== value) {
-        return { name: key, value };
-      }
-    }
-    return null;
+  changedParameters(prevState, newState) {
+    const own = this.historyPartner?.own() || [];
+    return Object.keys(newState).filter(
+      (name) =>
+        !own.includes(name) &&
+        JSON.stringify(prevState[name]) !== JSON.stringify(newState[name])
+    );
   }
 
   /**
@@ -520,15 +604,19 @@ export class StateManager {
     // Enable before disabling: the step that turns one button off (the last
     // change undone, say) turns its partner on, and a focused button that
     // disables itself hands focus to that partner rather than the page body.
+    // The two stand side by side: a phone's drawer, whose head stays put as
+    // its controls scroll, would scroll to its top for the hand-over.
+    const still = { preventScroll: true };
     if (undoBtn && canUndo) undoBtn.disabled = false;
     if (redoBtn && canRedo) redoBtn.disabled = false;
     if (undoBtn && !canUndo)
-      disableKeepingFocus(undoBtn, canRedo ? redoBtn : null);
+      disableKeepingFocus(undoBtn, canRedo ? redoBtn : null, still);
     if (redoBtn && !canRedo)
-      disableKeepingFocus(redoBtn, canUndo ? undoBtn : null);
+      disableKeepingFocus(redoBtn, canUndo ? undoBtn : null, still);
 
     undoBtn?.setAttribute('aria-disabled', String(!canUndo));
     redoBtn?.setAttribute('aria-disabled', String(!canRedo));
+    this.onUnsavedWork?.();
   }
 
   /**

@@ -26,6 +26,7 @@ import { loadSvgGeometry } from '../../src/js/svg-geometry.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isEnabled } from '../../src/js/feature-flags.js';
+import { stateManager } from '../../src/js/state.js';
 import * as uiGenerator from '../../src/js/ui-generator.js';
 import { createSvgPrepWorkspace } from '../../src/js/svg-preparer-workspace.js';
 import {
@@ -3012,6 +3013,35 @@ describe('the drawing editor door', () => {
       // The word is for that one file.
       await hand('levels_again.svg', false);
       expect(label()).toMatch(/^levels_again\.svg/);
+    });
+
+    it("a chosen file is a step for Undo, a host's own file none", async () => {
+      vi.mocked(analyzeSvg).mockReturnValue(verdict('ready', 'pass_through'));
+      stateManager.clearHistory();
+      stateManager.setState({ parameters: { design_file: null } });
+      const onChange = vi.fn((values) => {
+        stateManager.recordParameterState();
+        stateManager.setState({ parameters: values });
+      });
+      await choose(onChange);
+      const steps = () => stateManager.getHistoryStats().undoDepth;
+      expect(steps()).toBe(1);
+      const fileInput = container.querySelector('input[type="file"]');
+      Object.defineProperty(fileInput, 'files', {
+        value: [
+          new File([DRAWING], 'levels_whole.svg', { type: 'image/svg+xml' }),
+        ],
+        configurable: true,
+      });
+      fileInput.dataset.forgeFromHost = '1';
+      fileInput.dispatchEvent(new Event('change'));
+      await vi.waitFor(() =>
+        expect(onChange.mock.calls.at(-1)[0].design_file.name).toBe(
+          'levels_whole.svg'
+        )
+      );
+      expect(steps()).toBe(1);
+      stateManager.clearHistory();
     });
 
     it('still shows what stops a drawing from being used', async () => {

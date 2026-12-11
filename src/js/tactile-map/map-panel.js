@@ -155,6 +155,7 @@ import {
 import {
   BUILT_IN_SETS,
   DESTINATION_CONE_MM,
+  activeLibrary,
   activeSet,
   activeSetKey,
   loadSymbolLibraryFile,
@@ -193,6 +194,7 @@ import {
   handedOver,
   projectStem,
 } from '../download.js';
+import { changeWords, putWork, takeWork } from './map-history.js';
 
 const DEBOUNCE_MS = 350;
 const CUSTOM_MIN_MM = 100;
@@ -286,6 +288,11 @@ const classesOf = (regions) =>
  */
 /** A key plate's id: 'key', or 'key-1' and on when the key takes several. */
 const isKeyId = (id) => /^key(-\d+)?$/.test(String(id));
+
+/** A control of the model's set by this panel, which is no step for Undo. */
+function setOwnParameter(name, value) {
+  return stateManager.quietly(() => setParameterValue(name, value));
+}
 
 function renderThroughEngine(getController) {
   return (parameters, { format, timeoutMs }) => {
@@ -619,6 +626,12 @@ class MapPanel {
     this.fileHome = null;
     this.fileSlot = null;
     this.customizerObserver = null;
+    // For Undo: the map as the history last knew it, how many changes are
+    // still under way, and whether a file chosen in the control, recorded
+    // there, made this one.
+    this.noted = null;
+    this.underWay = 0;
+    this.fileChosen = false;
   }
 
   mount() {
@@ -657,7 +670,7 @@ class MapPanel {
         this.detailChanged(detail).catch((err) => this.countFailed(err)),
       onSymbolSet: (key) => this.symbolSetChanged(key),
       onDraft: () =>
-        this.makeDraft().catch((err) => {
+        this.asOneStep(() => this.makeDraft()).catch((err) => {
           this.sayAddress(
             failedSentence(err, ADDRESS_STRINGS.notDone.map),
             true
@@ -670,6 +683,7 @@ class MapPanel {
         this.refitShown();
         this.syncCover();
         this.steps?.refresh();
+        stateManager.updateUndoRedoButtons();
       },
       plateSize: () => this.draftSize(),
       frameMiddle: () => this.frameMiddle(),
@@ -680,7 +694,7 @@ class MapPanel {
       mapTool: (dot) =>
         this.reviewWanted() && this.review ? this.review.toolName(dot) : null,
       onSteep: (on, gradePct) => {
-        this.markSteep(on, gradePct).catch((err) => {
+        this.asOneStep(() => this.markSteep(on, gradePct)).catch((err) => {
           this.sayAddress(
             failedSentence(err, ADDRESS_STRINGS.notDone.steep),
             true
@@ -785,7 +799,188 @@ class MapPanel {
     setMapDrawingSizer((svg) => this.sizeDrawing(svg));
     this.cueForType();
     stateManager.setDerivedParameters(() => this.ownValues());
+    stateManager.setHistoryPartner({
+      work: () => this.noted || this.workNow(),
+      settle: () => this.noteStep(),
+      restore: (work, parameters) => this.restoreStep(work, parameters),
+      holds: (work, parameters) =>
+        work?.panel === this &&
+        !changeWords(work, this.noted) &&
+        !this.fileDiffers(parameters),
+      own: () => this.writtenNames(),
+      unsaved: () => this.placeStarted(),
+    });
     this.schedule(0);
+  }
+
+  /** Whether a place is typed or chosen, or its data read: no step of Undo. */
+  placeStarted() {
+    const { address } = this;
+    if (!address) return false;
+    const { input, toInput } = address.refs;
+    return Boolean(
+      input.value.trim() ||
+      toInput.value.trim() ||
+      address.getPlace() ||
+      address.getData()
+    );
+  }
+
+  /** The map as it stands, for a step of the history to keep. */
+  workNow() {
+    return {
+      ...takeWork(this),
+      panel: this,
+      cueSetForDrawing,
+      steep: this.address?.refs?.steep?.checked ?? false,
+      symbols: {
+        ...activeSet(),
+        builtIn: activeSetKey(),
+        choice: this.address?.getSymbolSet?.() ?? null,
+        own: activeSet().key === 'file' ? activeLibrary() : null,
+      },
+    };
+  }
+
+  /**
+   * A change of the map is a step for Undo: recorded once it has settled,
+   * with the map as it was before it.
+   * @param {Object} [parameters] - As they were before it, when it set one
+   */
+  noteStep(parameters) {
+    // The type chooser stands over the map last made, which is still it.
+    if (this.underWay || !this.mapType || !stateManager.historyEnabled) return;
+    const was = this.noted;
+    this.noted = this.workNow();
+    const recorded = this.fileChosen;
+    this.fileChosen = false;
+    if (was && !recorded && changeWords(was, this.noted))
+      stateManager.recordParameterState(parameters, was);
+  }
+
+  /** Work that changes the map in several goes is one step for Undo. */
+  async asOneStep(work) {
+    this.underWay += 1;
+    try {
+      return await work();
+    } finally {
+      this.underWay -= 1;
+      this.noteStep();
+    }
+  }
+
+  /** Whether a step had a map file where there is none now, or the reverse. */
+  fileDiffers(parameters) {
+    const { mapFileParam } = this.config;
+    const live = stateManager.getState().parameters;
+    return !live[mapFileParam] !== !parameters[mapFileParam];
+  }
+
+  /**
+   * Undo or Redo: the map a step kept goes back, with the controls that made
+   * it, and the panel writes the model's parameters from it again. A step
+   * from before this map's type was chosen changes none.
+   */
+  restoreStep(work, parameters) {
+    this.schedule(0);
+    if (work?.panel !== this || !work.mapType)
+      return { parameters, said: null, redraw: true };
+    const now = this.workNow();
+    putWork(this, work);
+    ({ cueSetForDrawing } = work);
+    const { builtIn, own: library, choice } = work.symbols;
+    setActiveSet(builtIn);
+    setLibrary(library);
+    if (choice !== now.symbols.choice) {
+      this.address.setSymbolSet(choice);
+      this.countDetail().catch((err) => this.countFailed(err));
+    }
+    if (this.address?.refs?.steep) this.address.refs.steep.checked = work.steep;
+    if (work.plan !== now.plan) this.plate = 'whole';
+    this.noted = work;
+    this.fileChosen = false;
+    this.syncControls(work.mapType !== now.mapType);
+    const file = this.fileDiffers(parameters);
+    const next = this.parametersOfStep(parameters);
+    const words =
+      changeWords(now, work) ||
+      (file
+        ? `map file → ${next[this.config.mapFileParam]?.name || 'none'}`
+        : null);
+    const step = this.backToMake();
+    return {
+      parameters: next,
+      said: step ? `${words}. ${step}` : words,
+      // The file control shows the drawing it holds, so another drawing, or
+      // none, is a control drawn again.
+      redraw: file || work.drawing !== now.drawing,
+    };
+  }
+
+  /**
+   * Past Make the map with no map any more: that step is shown again. The
+   * keyboard stays where it is, unless what it was on goes with the step.
+   * @returns {string|null} The step's heading, when it is
+   */
+  backToMake() {
+    const { steps: names } = mapType(this.mapType);
+    const at = names.indexOf('Make the map');
+    if (at < 0 || this.source === 'draft' || !(this.steps?.index() > at))
+      return null;
+    this.steps.show(at, { focus: this.el.contains(document.activeElement) });
+    return STEP_STRINGS.heading(at + 1, names.length, names[at]);
+  }
+
+  /**
+   * The parameters of a step as its map needs them: the file control names
+   * the person's drawing, whose picture it then offers again, and NO MAP YET
+   * stands on the empty plate alone.
+   */
+  parametersOfStep(parameters) {
+    const { mapFileParam, titleParam } = this.config;
+    const next = { ...parameters };
+    const file = next[mapFileParam];
+    if (file?.data && this.source === 'drawing' && this.drawing)
+      next[mapFileParam] = { ...file, name: this.drawing.name };
+    if (titleParam && this.plan.meta?.waiting) next[titleParam] = WAITING_TITLE;
+    else if (titleParam && next[titleParam] === WAITING_TITLE)
+      next[titleParam] = '';
+    return next;
+  }
+
+  /** This panel's own controls, set to the map a step brought back. */
+  syncControls(typeChanged) {
+    const { refs } = this;
+    const show = (control, value) => {
+      if (control) control.value = String(value);
+    };
+    show(
+      refs.drawingWidth,
+      this.drawingWidthMm > 0 ? this.drawingWidthMm : this.plan.size.w
+    );
+    show(refs.select, this.bedKey);
+    if (refs.custom) {
+      refs.custom.hidden = this.bedKey !== 'custom';
+      show(refs.custom.querySelector('#tactileMapBedWidth'), this.custom.w);
+      show(refs.custom.querySelector('#tactileMapBedDepth'), this.custom.d);
+    }
+    show(refs.margin, this.marginMm);
+    show(refs.titlePlacement, this.titlePlacement);
+    show(refs.idStyle, this.idStyle);
+    show(refs.labels, this.labelStyle);
+    show(refs.wedgePlace, this.wedgePlace);
+    show(refs.tapeGrade, this.tapeGrade);
+    show(refs.channelCut, this.channelCut);
+    if (refs.trim) refs.trim.checked = this.trim;
+    this.syncTapeParts();
+    this.syncWedgeParts();
+    this.syncFitBox();
+    if (typeChanged) {
+      this.lastType = this.mapType;
+      this.arrange();
+    }
+    this.syncClasses();
+    this.showSize();
   }
 
   /**
@@ -798,6 +993,20 @@ class MapPanel {
    */
   ownValues() {
     if (this.source) return [];
+    const c = this.config;
+    return [
+      ...this.writtenNames(),
+      this.plan.meta?.waiting ? c.titleParam : null,
+      // The cue a map from a drawing set to None; one the person chose counts.
+      cueSetForDrawing &&
+      stateManager.getState()?.parameters?.north_cue === 'None'
+        ? 'north_cue'
+        : null,
+    ].filter(Boolean);
+  }
+
+  /** The parameters every pass of this panel writes (see update()). */
+  writtenNames() {
     const c = this.config;
     return [
       c.mapFileParam,
@@ -815,12 +1024,6 @@ class MapPanel {
       c.marginParam,
       c.titleBandParam,
       c.coneMarksParam,
-      this.plan.meta?.waiting ? c.titleParam : null,
-      // The cue a map from a drawing set to None; one the person chose counts.
-      cueSetForDrawing &&
-      stateManager.getState()?.parameters?.north_cue === 'None'
-        ? 'north_cue'
-        : null,
     ].filter(Boolean);
   }
 
@@ -886,7 +1089,7 @@ class MapPanel {
   setFileKind(kind) {
     const key = this.config.mapFileKindParam;
     if (!key || stateManager.getState()?.parameters?.[key] === kind) return;
-    setParameterValue(key, kind);
+    setOwnParameter(key, kind);
   }
 
   /** Whether the Map file control in step 1 has a picture to convert. */
@@ -929,7 +1132,7 @@ class MapPanel {
 
   /** The tile's raised title, when the manifest names its parameter. */
   setTitle(text) {
-    if (this.config.titleParam) setParameterValue(this.config.titleParam, text);
+    if (this.config.titleParam) setOwnParameter(this.config.titleParam, text);
   }
 
   /** The title as typed in the model's control; the waiting words are none. */
@@ -1314,6 +1517,7 @@ class MapPanel {
     this.typedSize = { ...current, [key]: held };
     this.showSize(n < min);
     this.steps?.refresh();
+    this.noteStep();
   }
 
   /** The seams between the plates a sheet cuts into, in the plan's frame. */
@@ -1798,6 +2002,8 @@ class MapPanel {
       queueMicrotask(() => this.setFileKind(kind));
     }
     if (!this.holdsDrawing) return;
+    // The control recorded its own change as it made it.
+    this.fileChosen = true;
     const svg = filledOutlines(picture.svg);
     if (this.drawing && this.drawing.svg === svg) {
       // The same drawing again, over the levels file made from it.
@@ -1835,9 +2041,14 @@ class MapPanel {
       this.schedule(0);
     }
     this.syncClasses();
-    this.starting = this.startOnMap(this.drawing).catch((err) => {
-      this.sayDrawing(failedSentence(err, ADDRESS_STRINGS.notDone.start), true);
-    });
+    this.starting = this.asOneStep(() => this.startOnMap(this.drawing)).catch(
+      (err) => {
+        this.sayDrawing(
+          failedSentence(err, ADDRESS_STRINGS.notDone.start),
+          true
+        );
+      }
+    );
   }
 
   /**
@@ -2192,6 +2403,7 @@ class MapPanel {
     const scale = scaleFromWidth(this.drawing?.box, value);
     if (scale) announce(scaleSentence(scale), { source: SOURCE });
     this.rebuildFromDrawing();
+    this.noteStep();
   }
 
   /** A sentence under the door, said once. */
@@ -2220,11 +2432,11 @@ class MapPanel {
     if (this.mapType === 'drawing') {
       if (!cueSetForDrawing && cue === 'Arrow with N') {
         cueSetForDrawing = true;
-        setParameterValue('north_cue', 'None');
+        setOwnParameter('north_cue', 'None');
       }
     } else if (this.mapType && cueSetForDrawing) {
       cueSetForDrawing = false;
-      if (cue === 'None') setParameterValue('north_cue', 'Arrow with N');
+      if (cue === 'None') setOwnParameter('north_cue', 'Arrow with N');
     }
   }
 
@@ -3042,6 +3254,7 @@ class MapPanel {
   setType(key) {
     const type = mapType(key);
     if (!type) return;
+    const before = stateManager.getState()?.parameters;
     this.mapType = type.key;
     this.lastType = type.key;
     this.startLabels();
@@ -3062,6 +3275,7 @@ class MapPanel {
       this.wait();
     }
     this.arrange({ focus: true });
+    this.noteStep(before);
   }
 
   /** Back from the first step: the chooser again, the type still ticked. */
@@ -3868,6 +4082,7 @@ class MapPanel {
     const { analyzeSvg } = await import('../svg-preparer.js');
     // The rows in the editor's order; Apply lays them back on this plan.
     const opened = this.plan;
+    const { source } = this;
     const order = rowOrder(opened.features);
     const rows = order.map((i) => opened.features[i]);
     const svg = drawingFromPlan(this.numbered(opened), this.levelSettings(), {
@@ -3909,6 +4124,9 @@ class MapPanel {
         this.editsGround = groundKeyOf(applied);
         // The route's segments that meet become one Route line.
         this.plan = { ...applied, features: joinRoute(applied.features) };
+        // Undo may have taken this map off while the editor was open on it.
+        this.source = source;
+        this.leaveWaiting();
         this.plate = 'whole';
         this.schedule(0);
         backTo(opener);
@@ -4971,29 +5189,29 @@ class MapPanel {
       wedges = wedgeRows(parts.marks, plate);
       leads = leadRows(parts.marks, plate);
     }
-    setParameterValue(this.config.widthParam, size.w);
-    setParameterValue(this.config.heightParam, size.h);
+    setOwnParameter(this.config.widthParam, size.w);
+    setOwnParameter(this.config.heightParam, size.h);
     if (this.config.plateIdParam)
-      setParameterValue(this.config.plateIdParam, plateId);
+      setOwnParameter(this.config.plateIdParam, plateId);
     if (this.config.plateShowsTitleParam)
-      setParameterValue(this.config.plateShowsTitleParam, showTitle);
+      setOwnParameter(this.config.plateShowsTitleParam, showTitle);
     if (this.config.plateShowsNorthParam)
-      setParameterValue(this.config.plateShowsNorthParam, showNorth);
+      setOwnParameter(this.config.plateShowsNorthParam, showNorth);
     if (this.config.plateKindParam) {
-      setParameterValue(this.config.plateKindParam, keyPage ? 'Key' : 'Map');
+      setOwnParameter(this.config.plateKindParam, keyPage ? 'Key' : 'Map');
     }
     if (this.config.raisedWordsParam)
-      setParameterValue(this.config.raisedWordsParam, words);
+      setOwnParameter(this.config.raisedWordsParam, words);
     if (this.config.numberWedgesParam)
-      setParameterValue(this.config.numberWedgesParam, wedges);
+      setOwnParameter(this.config.numberWedgesParam, wedges);
     if (this.config.leadLinesParam)
-      setParameterValue(this.config.leadLinesParam, leads);
+      setOwnParameter(this.config.leadLinesParam, leads);
     if (this.config.brailleWedgesParam)
-      setParameterValue(this.config.brailleWedgesParam, brailleWedges);
+      setOwnParameter(this.config.brailleWedgesParam, brailleWedges);
     if (this.config.marginParam)
-      setParameterValue(this.config.marginParam, sheet.marginMm);
+      setOwnParameter(this.config.marginParam, sheet.marginMm);
     if (this.config.titleBandParam)
-      setParameterValue(this.config.titleBandParam, sheet.titleBand?.h || 0);
+      setOwnParameter(this.config.titleBandParam, sheet.titleBand?.h || 0);
     if (this.config.coneMarksParam) {
       // The cones the plate holds, in the model's frame; a key page's are
       // its samples, the whole map's every one, a title plate's none.
@@ -5008,10 +5226,7 @@ class MapPanel {
               lastRow: plate.row === this.layout.rows - 1,
             }
           : {};
-      setParameterValue(
-        this.config.coneMarksParam,
-        coneRows(cones, frame, edge)
-      );
+      setOwnParameter(this.config.coneMarksParam, coneRows(cones, frame, edge));
     }
     // A drawing chosen in the control stays there until its shapes are on
     // the map, which this file would take the place of. So does a file still
@@ -5042,6 +5257,7 @@ class MapPanel {
       });
       this.syncPaper();
     }
+    this.noteStep();
   }
 
   /** The preview the paper lies on; none in a test without one. */
@@ -5271,6 +5487,7 @@ class MapPanel {
       this.unsubscribe = null;
     }
     stateManager.setDerivedParameters(null);
+    stateManager.setHistoryPartner(null);
     if (this.el?.parentNode) this.el.parentNode.removeChild(this.el);
     this.el = null;
     this.address?.destroy();

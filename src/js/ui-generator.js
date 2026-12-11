@@ -14,6 +14,7 @@ import {
   RELIEF_COLOUR_SHARE_FLOOR,
 } from './image-import.js';
 import { isEnabled } from './feature-flags.js';
+import { stateManager } from './state.js';
 // The drawing geometry loads when a picture first needs it; the numbers the
 // customizer needs while it renders come from svg-limits.js.
 import {
@@ -4909,7 +4910,7 @@ function createFileControl(
         currentFileName = file.name;
         // A host's own file made from the picture converted here leaves the
         // picture, so it can still be converted again at other settings.
-        if (!(fromHost && convertedOnce && inkSourceImageData)) forgetPicture();
+        if (!(fromHost && convertedOnce && inkSourceDataUrl)) forgetPicture();
         const processed = processSvgForOpenScad(rawSvgText);
         // Chosen from the empty editor: it opens on the drawing, whatever
         // the analysis alone would have done.
@@ -4931,7 +4932,8 @@ function createFileControl(
       // As in applyTracedImage, the companions flatten with the ring
       // engine, so wait for it rather than fall back to the pairwise chain.
       if (isSvgFile && layerParams.length > 0) await ensureRingEngine();
-      emitFileValue(uploadedFileObj);
+      if (fromHost) stateManager.quietly(() => emitFileValue(uploadedFileObj));
+      else emitFileValue(uploadedFileObj);
       if (fileUploadListener && isSvgFile) {
         fileUploadListener(param.name, uploadedFileObj);
       }
@@ -5063,10 +5065,11 @@ function createFileControl(
       inkSourceFileName = name;
       sourceFileLabel = picture.label || name;
       inkSourceDataUrl = picture.dataUrl;
+      // Before the wait: a host's file that lands in it leaves the picture.
+      convertedOnce = true;
       inkSourceImageData = await loadImageData(picture.dataUrl);
       currentQuickLook = quickLook(inkSourceImageData);
       lastTrace = picture.trace || null;
-      convertedOnce = true;
       preview.src = picture.dataUrl;
       preview.style.display = 'inline-block';
       clearButton.style.display = 'inline-block';

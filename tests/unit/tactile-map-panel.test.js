@@ -43,6 +43,7 @@ vi.mock('../../src/js/ui-generator.js', async () => {
 
 vi.mock('../../src/js/announcer.js', () => ({
   announce: vi.fn(),
+  announceImmediate: vi.fn(),
   announceChange: vi.fn(),
   announceError: vi.fn(),
   withdrawAnnouncement: vi.fn(),
@@ -3270,6 +3271,57 @@ describe('the map Make the map drafts', () => {
     return document.getElementById('tactileMapPanel').__forgeMapPanel;
   }
 
+  it('is one step for Undo, which brings the empty plate back, and Redo the draft', async () => {
+    stateManager.clearHistory();
+    await pullData(trimmed(), { config: { titleParam: 'title_text' } });
+    await vi.waitFor(() => expect(opened).not.toBeNull(), SETTLE);
+    await new Promise((done) => setTimeout(done, 450));
+    const draft = getMapPlan();
+    expect(draft.features.length).toBeGreaterThan(0);
+    expect(params().title_text).toBe('');
+    const { steps } = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    steps.show(4);
+    const said = vi.spyOn(stateManager, 'announceChange');
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    stateManager.undo();
+    // No map to check and print: the step that makes it again, and it says so.
+    expect(steps.index()).toBe(3);
+    expect(document.activeElement).toBe(button);
+    expect(said.mock.lastCall[0]).toBe(
+      "Undid: the map's shapes. Step 4 of 5: Make the map"
+    );
+    button.remove();
+    said.mockRestore();
+    expect(getMapPlan().meta.waiting).toBe(true);
+    expect(params().title_text).toBe('NO MAP YET');
+    expect(stateManager.canUndo()).toBe(false);
+    stateManager.redo();
+    expect(getMapPlan()).toBe(draft);
+    expect(params().title_text).toBe('');
+    expect(steps.index()).toBe(3);
+    // A control of the step that goes had the keyboard: the heading has it.
+    steps.show(4);
+    document.querySelector('#tactileMapPlates input').focus();
+    stateManager.undo();
+    expect(document.activeElement.textContent).toBe(
+      'Step 4 of 5: Make the map'
+    );
+    stateManager.redo();
+    // The draft's editor still open as it is taken back: Apply brings the
+    // draft, not a waiting plate that says NO MAP YET.
+    stateManager.undo();
+    const { source } = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    expect(source).not.toBe('draft');
+    opened.options.onApply({ regions: [] });
+    expect(
+      document.getElementById('tactileMapPanel').__forgeMapPanel.source
+    ).toBe('draft');
+    expect(params().title_text).toBe('');
+    stateManager.clearHistory();
+  });
+
   const LABELED = {
     plateKindParam: 'plate_kind',
     raisedWordsParam: 'raised_words',
@@ -3897,6 +3949,23 @@ describe('the steep switch', () => {
     await vi.waitFor(() => expect(getMapPlan().meta.geo).toBeTruthy());
   }
 
+  it('is taken back by Undo, its tick and its marks, and brought again by Redo', async () => {
+    await drafted();
+    await new Promise((done) => setTimeout(done, 450));
+    stateManager.clearHistory();
+    const steep = () =>
+      getMapPlan().features.filter((f) => f.class === 'steep').length;
+    steepBox().click();
+    await vi.waitFor(() => expect(steep()).toBeGreaterThan(0), SETTLE);
+    await new Promise((done) => setTimeout(done, 450));
+    const marked = steep();
+    stateManager.undo();
+    expect([steep(), steepBox().checked]).toEqual([0, false]);
+    stateManager.redo();
+    expect([steep(), steepBox().checked]).toEqual([marked, true]);
+    stateManager.clearHistory();
+  });
+
   it('is a choice in What to show, unticked, with the grade at 5 from 3 to 12 by 0.5', async () => {
     mount({ type: 'place' });
     expect(steepBox().disabled).toBe(false);
@@ -4361,6 +4430,494 @@ describe('the north cue of a map from a drawing', () => {
     });
     panel().setType('route');
     expect(params().north_cue).toBe('Arrow with N');
+  });
+});
+
+describe('Undo and Redo of a map', () => {
+  const panel = () =>
+    document.getElementById('tactileMapPanel').__forgeMapPanel;
+  const opens = [];
+  const said = [];
+  const plainWrite = setParameterValue.getMockImplementation();
+
+  /** A control a person uses, which records the state before its change. */
+  const person = (change) => {
+    stateManager.recordParameterState();
+    stateManager.setState({ parameters: { ...params(), ...change } });
+  };
+  const type = (id, value) => {
+    const input = document.getElementById(id);
+    input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  /** The panel's own pass over a change has run. */
+  const settled = () => new Promise((done) => setTimeout(done, 420));
+  const choose = async (svg = DRAWING, name = 'station.svg') => {
+    person({ map_file: { name, data: svgToDataUrl(svg) } });
+    await panel().starting;
+    await settled();
+  };
+  const classes = () => getMapPlan().features.map((f) => f.class);
+  const apply = async (chosen) => {
+    click('tactileMapEditDrawing');
+    const before = opens.length;
+    await vi.waitFor(() => expect(opens.length).toBeGreaterThan(before), SETTLE);
+    opens.at(-1).onApply({ regions: regionsOf(DRAWING, chosen), svg: DRAWING });
+    await settled();
+  };
+  const undo = async () => {
+    const back = stateManager.undo();
+    await settled();
+    return back;
+  };
+  const redo = async () => {
+    const on = stateManager.redo();
+    await settled();
+    return on;
+  };
+
+  beforeEach(async () => {
+    opens.length = 0;
+    said.length = 0;
+    vi.spyOn(stateManager, 'announceChange').mockImplementation((text) =>
+      said.push(text)
+    );
+    // As in the app, where a control set by the panel records like one set
+    // by hand.
+    setParameterValue.mockImplementation((name, value) => {
+      stateManager.recordParameterState();
+      return plainWrite(name, value);
+    });
+    stateManager.clearHistory();
+    mount({
+      config: { titleParam: 'title_text' },
+      getEditor: async () => ({
+        open: (svg, analysis, options) => opens.push(options),
+        isOpen: () => false,
+      }),
+    });
+    await settled();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setParameterValue.mockImplementation(plainWrite);
+    stateManager.clearHistory();
+  });
+
+  it('has no step for what the panel writes by itself', () => {
+    expect(params().map_width_mm).toBe(500);
+    expect(stateManager.canUndo()).toBe(false);
+  });
+
+  it('takes back the margin, the width and the drawing one at a time, and brings each again', async () => {
+    const sample = getMapPlan();
+    await choose();
+    expect(classes()).toEqual(['area', 'area']);
+    type('tactileMapDrawingWidth', '170');
+    await settled();
+    type('tactileMapMargin', '20');
+    await settled();
+    expect(params().map_width_mm).toBe(190);
+
+    await undo();
+    expect(document.getElementById('tactileMapMargin').value).toBe('10');
+    expect(panel().marginMm).toBe(10);
+    expect(getMapPlan().size.w).toBeLessThan(200);
+    await undo();
+    expect(document.getElementById('tactileMapDrawingWidth').value).toBe('340');
+    expect(getMapPlan().size.w).toBeGreaterThan(290);
+    expect(panel().drawing.name).toBe('station.svg');
+    await undo();
+    expect(getMapPlan()).toBe(sample);
+    expect(panel().drawing).toBeNull();
+    expect(panel().source).toBeNull();
+    expect(params().title_text).toBe('Station');
+    expect(stateManager.canUndo()).toBe(false);
+    expect(said).toEqual([
+      'Undid: margin → 10 mm',
+      'Undid: drawing width → 340 mm',
+      'Undid: drawing → none',
+    ]);
+
+    said.length = 0;
+    await redo();
+    expect(classes()).toEqual(['area', 'area']);
+    expect(params().title_text).toBe('');
+    await redo();
+    expect(document.getElementById('tactileMapDrawingWidth').value).toBe('170');
+    await redo();
+    expect(panel().marginMm).toBe(20);
+    expect(stateManager.canRedo()).toBe(false);
+    expect(said).toEqual([
+      'Redid: drawing → station.svg',
+      'Redid: drawing width → 170 mm',
+      'Redid: margin → 20 mm',
+    ]);
+  });
+
+  it('takes back classes applied in the editor, on the map and in the editor opened again', async () => {
+    await choose();
+    await apply({ 0: 'wall' });
+    expect(classes()).toEqual(['wall']);
+    await undo();
+    expect(classes()).toEqual(['area', 'area']);
+    expect(said).toEqual(["Undid: the map's shapes"]);
+    click('tactileMapEditDrawing');
+    await vi.waitFor(() => expect(opens).toHaveLength(2), SETTLE);
+    expect(opens[1].initialClasses).toEqual({ 0: 'area', 1: 'area' });
+    await redo();
+    expect(classes()).toEqual(['wall']);
+  });
+
+  it('takes back a change pressed a moment before, not yet written', async () => {
+    await choose();
+    type('tactileMapMargin', '30');
+    await undo();
+    expect(panel().marginMm).toBe(10);
+    expect(panel().drawing.name).toBe('station.svg');
+  });
+
+  it("keeps the model's own controls in step: a value changed between two map changes is taken back between them", async () => {
+    await choose();
+    type('tactileMapMargin', '20');
+    await settled();
+    person({ base_thickness_mm: '0.8' });
+    type('tactileMapMargin', '30');
+    await settled();
+    await undo();
+    expect([panel().marginMm, params().base_thickness_mm]).toEqual([20, '0.8']);
+    await undo();
+    expect([panel().marginMm, params().base_thickness_mm]).toEqual([20, '0.4']);
+    await undo();
+    expect([panel().marginMm, params().base_thickness_mm]).toEqual([10, '0.4']);
+    expect(said).toEqual([
+      'Undid: margin → 20 mm',
+      'Undid: base thickness mm → 0.4',
+      'Undid: margin → 10 mm',
+    ]);
+  });
+
+  it('tells the Customizer when its controls fit the step as they stand, and when the drawing needs them drawn again', async () => {
+    const levels = {
+      name: 'levels_whole.svg',
+      data: svgToDataUrl(files.at(-1).svg),
+    };
+    stateManager.setState({ parameters: { ...params(), map_file: levels } });
+    await choose();
+    type('tactileMapMargin', '20');
+    await settled();
+    person({ base_thickness_mm: '0.8' });
+    await undo();
+    expect(stateManager.setInPlace).toEqual(['base_thickness_mm']);
+    await undo();
+    expect(stateManager.setInPlace).toEqual([]);
+    // Another drawing, or a file taken off and put back.
+    await undo();
+    expect(panel().drawing).toBeNull();
+    expect(stateManager.setInPlace).toBeNull();
+    person({ map_file: '' });
+    await settled();
+    await undo();
+    expect(params().map_file.name).toBe('levels_whole.svg');
+    expect(stateManager.setInPlace).toBeNull();
+    expect(said.at(-1)).toBe('Undid: map file → levels_whole.svg');
+    await redo();
+    expect(params().map_file).toBe('');
+    expect(said.at(-1)).toBe('Redid: map file → none');
+  });
+
+  it("gives the file control the drawing's own name, whose picture it keeps, and not the panel's file", async () => {
+    await choose();
+    stateManager.setState({
+      parameters: {
+        ...params(),
+        map_file: { name: 'levels_whole.svg', data: svgToDataUrl(files.at(-1).svg) },
+      },
+    });
+    type('tactileMapMargin', '20');
+    await settled();
+    const back = await undo();
+    expect(back.map_file.name).toBe('station.svg');
+  });
+
+  it('never puts NO MAP YET on a map', async () => {
+    await choose();
+    stateManager.setState({
+      parameters: { ...params(), title_text: 'NO MAP YET' },
+    });
+    type('tactileMapMargin', '20');
+    await settled();
+    await undo();
+    expect(getMapPlan().features).toHaveLength(2);
+    expect(params().title_text).toBe('');
+  });
+
+  it('has no step for a drawing chosen again as it was', async () => {
+    await choose();
+    await choose();
+    await undo();
+    expect(panel().drawing).toBeNull();
+  });
+
+  it('takes back another type of map, and has no step for the first type or for a look at the chooser', async () => {
+    mount({ type: null, config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    panel().setType('place');
+    await settled();
+    expect(params().title_text).toBe('NO MAP YET');
+    expect(stateManager.canUndo()).toBe(false);
+    panel().chooseAgain();
+    await settled();
+    expect(stateManager.canUndo()).toBe(false);
+    panel().setType('drawing');
+    await settled();
+    expect(params().title_text).toBe('');
+    await undo();
+    expect(panel().mapType).toBe('place');
+    expect(params().title_text).toBe('NO MAP YET');
+    expect(said).toEqual(['Undid: map type → A place map']);
+    expect(document.querySelector('#tactileMapPanel h2').textContent).toBe(
+      'A place map'
+    );
+  });
+
+  it.each([
+    ['tactileMapBed', 'custom', 'bedKey'],
+    ['tactileMapTitlePlacement', 'none', 'titlePlacement'],
+    ['tactileMapIdStyle', null, 'idStyle'],
+    ['tactileMapLabels', 'tape', 'labelStyle'],
+    ['tactileMapWedgePlace', 'over-lines', 'wedgePlace'],
+    ['tactileMapTapeGrade', null, 'tapeGrade'],
+    ['tactileMapChannelCut', null, 'channelCut'],
+  ])('puts %s back, the control and what it sets', async (id, value, field) => {
+    mount({
+      config: {
+        titleParam: 'title_text',
+        numberWedgesParam: 'number_wedges',
+        leadLinesParam: 'lead_lines',
+        brailleWedgesParam: 'braille_wedges',
+      },
+    });
+    await settled();
+    const select = document.getElementById(id);
+    const was = select.value;
+    const next =
+      value ?? [...select.options].map((o) => o.value).find((v) => v !== was);
+    type(id, next);
+    await settled();
+    expect(panel()[field]).toBe(next);
+    await undo();
+    expect([select.value, panel()[field]]).toEqual([was, was]);
+    await redo();
+    expect([select.value, panel()[field]]).toEqual([next, next]);
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch(/^Redid: .+ → .+/);
+    expect(stateManager.canRedo()).toBe(false);
+  });
+
+  it('puts the size of a custom bed back, its boxes hidden again with the bed', async () => {
+    type('tactileMapBed', 'custom');
+    await settled();
+    type('tactileMapBedWidth', '200');
+    await settled();
+    const boxes = document
+      .getElementById('tactileMapBedWidth')
+      .closest('[class*="custom"]');
+    await undo();
+    expect(document.getElementById('tactileMapBedWidth').value).toBe('256');
+    expect(boxes.hidden).toBe(false);
+    await undo();
+    expect(panel().bedKey).not.toBe('custom');
+    expect(boxes.hidden).toBe(true);
+    expect(stateManager.canUndo()).toBe(false);
+  });
+
+  it('puts the trim tick back', async () => {
+    await choose();
+    const trim = document.getElementById('tactileMapTrim');
+    trim.click();
+    await settled();
+    expect([trim.checked, panel().trim]).toEqual([true, true]);
+    await undo();
+    expect([trim.checked, panel().trim]).toEqual([false, false]);
+    expect(said).toEqual(['Undid: trim the empty edges → off']);
+  });
+
+  it('puts a typed map size back', async () => {
+    mount({ type: 'place', config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    panel().showSize();
+    const width = document.getElementById('tactileMapSizeW');
+    const was = width.value;
+    type('tactileMapSizeW', '220');
+    await settled();
+    expect(panel().typedSize.w).toBe(220);
+    await undo();
+    expect(panel().typedSize).toBeNull();
+    expect(width.value).toBe(was);
+    await redo();
+    expect(width.value).toBe('220');
+    expect(said[1]).toMatch(/^Redid: map size → 220 x \d+ mm$/);
+  });
+
+  it('takes a typed map size back one field at a time', async () => {
+    mount({ type: 'place', config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    panel().showSize();
+    type('tactileMapSizeW', '220');
+    type('tactileMapSizeH', '180');
+    expect(panel().typedSize).toEqual({ w: 220, h: 180 });
+    await undo();
+    expect(panel().typedSize.w).toBe(220);
+    expect(panel().typedSize.h).not.toBe(180);
+    await undo();
+    expect(panel().typedSize).toBeNull();
+  });
+
+  it('leaves a control changed while a map is made as it was set', async () => {
+    let made;
+    const work = panel().asOneStep(
+      () =>
+        new Promise((done) => {
+          made = done;
+        })
+    );
+    panel().schedule(0);
+    await settled();
+    person({ base_thickness_mm: '0.8' });
+    type('tactileMapMargin', '20');
+    made();
+    await work;
+    await settled();
+    await undo();
+    expect(panel().marginMm).toBe(10);
+    expect(params().base_thickness_mm).toBe('0.8');
+  });
+
+  it('leaves a control changed during Generate as it was set', async () => {
+    stateManager.historyEnabled = false;
+    panel().schedule(0);
+    await settled();
+    stateManager.historyEnabled = true;
+    person({ base_thickness_mm: '0.8' });
+    type('tactileMapMargin', '20');
+    await settled();
+    await undo();
+    expect(panel().marginMm).toBe(10);
+    expect(params().base_thickness_mm).toBe('0.8');
+  });
+
+  it('holds work to lose once an address is typed or a place chosen, none when only looked at', async () => {
+    mount({ type: 'place', config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    expect(stateManager.hasUnsavedWork()).toBe(false);
+    const { input, toInput } = panel().address.refs;
+    for (const box of [input, toInput]) {
+      box.value = '3600 Ferry Place';
+      expect(stateManager.hasUnsavedWork()).toBe(true);
+      box.value = ' ';
+      expect(stateManager.hasUnsavedWork()).toBe(false);
+    }
+    const told = vi.fn();
+    stateManager.onUnsavedWork = () => told(stateManager.hasUnsavedWork());
+    panel().address.placeFromMap('address', {
+      name: 'Ferry Place',
+      lat: 43.6,
+      lon: -123.1,
+      words: 'Ferry Place',
+    });
+    expect(told).toHaveBeenLastCalledWith(true);
+    stateManager.onUnsavedWork = null;
+  });
+
+  it('ends with the panel: Undo is the plain Customizer again', async () => {
+    const mine = panel();
+    destroyMapPanel();
+    stateManager.clearHistory();
+    const was = params().base_thickness_mm;
+    person({ base_thickness_mm: '0.8' });
+    const noted = vi.spyOn(mine, 'noteStep');
+    stateManager.undo();
+    expect(params().base_thickness_mm).toBe(was);
+    expect(noted).not.toHaveBeenCalled();
+  });
+
+  it('puts the symbol set back, its button and its symbols', async () => {
+    mount({ type: 'place' });
+    stateManager.clearHistory();
+    await settled();
+    const own = () => document.getElementById('tactileMapSymbolDoor').hidden;
+    const radio = (key) =>
+      document.getElementById(`tactileMapSymbolSet-${key}`);
+    radio('oregon-2012').click();
+    await settled();
+    radio('file').click();
+    await settled();
+    expect(own()).toBe(false);
+    await undo();
+    expect(radio('oregon-2012').checked).toBe(true);
+    expect(activeSetKey()).toBe('oregon-2012');
+    expect(own()).toBe(true);
+    await undo();
+    expect(radio('forge-basic').checked).toBe(true);
+    expect(activeSetKey()).toBe('forge-basic');
+    expect(stateManager.canUndo()).toBe(false);
+    setActiveSet('forge-basic');
+  });
+
+  it('puts the north cue back with the type of map that sets it', async () => {
+    stateManager.setState({
+      parameters: { ...params(), north_cue: 'Arrow with N' },
+    });
+    mount({ config: { titleParam: 'title_text' } });
+    await settled();
+    stateManager.clearHistory();
+    expect(params().north_cue).toBe('None');
+    panel().setType('place');
+    await settled();
+    expect(params().north_cue).toBe('Arrow with N');
+    await undo();
+    expect([panel().mapType, params().north_cue]).toEqual(['drawing', 'None']);
+    await redo();
+    expect([panel().mapType, params().north_cue]).toEqual([
+      'place',
+      'Arrow with N',
+    ]);
+    // The drawing that set the cue still gives it up after an Undo.
+    await undo();
+    panel().setType('place');
+    await settled();
+    expect(params().north_cue).toBe('Arrow with N');
+  });
+
+  it('with the editor left open, Apply still makes the map of the drawing that was in it', async () => {
+    await choose();
+    click('tactileMapEditDrawing');
+    await vi.waitFor(() => expect(opens).toHaveLength(1), SETTLE);
+    await undo();
+    expect(panel().drawing).toBeNull();
+    opens[0].onApply({ regions: regionsOf(DRAWING, { 0: 'wall' }), svg: DRAWING });
+    await settled();
+    expect(classes()).toEqual(['wall']);
+    expect(panel().source).toBe('drawing');
+    await undo();
+    expect(panel().source).toBeNull();
+  });
+
+  it('a step from before this panel gives its values alone', async () => {
+    await choose();
+    person({ base_thickness_mm: '0.8' });
+    mount({ config: { titleParam: 'title_text' } });
+    await settled();
+    const { plan } = panel();
+    await undo();
+    expect(params().base_thickness_mm).toBe('0.4');
+    expect(panel().plan).toBe(plan);
   });
 });
 

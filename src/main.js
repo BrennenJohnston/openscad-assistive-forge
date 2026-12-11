@@ -3082,7 +3082,7 @@ async function initApp() {
   const syncMainPageName = () => {
     if (!mainPageBtn) return;
     const changes = Boolean(
-      stateManager.getState().uploadedFile && stateManager.canUndo()
+      stateManager.getState().uploadedFile && stateManager.hasUnsavedWork()
     );
     mainPageBtn.setAttribute(
       'aria-label',
@@ -3100,6 +3100,7 @@ async function initApp() {
       syncMainPageName();
     }
   });
+  stateManager.onUnsavedWork = syncMainPageName;
 
   // ═══════════════════════════════════════════════════════════════════════
   // First-visit gate: the critical initialization barrier
@@ -8988,10 +8989,11 @@ async function initApp() {
   // Back button - returns to welcome screen
   if (clearFileBtn) {
     clearFileBtn.addEventListener('click', async () => {
-      // Ask only when there is something to lose: a changed parameter or an
-      // edit in the code editor. A project only looked at closes at once.
+      // Ask only when there is something to lose: a changed parameter, work in
+      // a project's panel or an edit in the code editor. A project only
+      // looked at closes at once.
       const somethingToLose =
-        stateManager.canUndo() ||
+        stateManager.hasUnsavedWork() ||
         getEditorStateManager()?.getIsDirty?.() === true;
       if (!somethingToLose) {
         await closeProjectToWelcome();
@@ -10173,22 +10175,41 @@ if (rounded) {
   }
 
   /**
+   * Show a step of the history: its values in the Customizer, and the
+   * preview of them. The Customizer is drawn again for it, except where a
+   * project's own panel stands in it and the step fits the controls there:
+   * drawn again, they would move away under the person.
+   * @param {Object|null} params - The step's values; null for no step
+   */
+  function showHistoryStep(params) {
+    if (!params) return;
+    const { schema, uploadedFile } = stateManager.getState();
+    const inPlace = stateManager.setInPlace?.every((name) =>
+      ['slider', 'select', 'toggle', 'input'].includes(
+        schema?.parameters?.[name]?.uiType
+      )
+    );
+    if (inPlace) {
+      stateManager.quietly(() => {
+        for (const name of stateManager.setInPlace)
+          _setParameterValue(name, params[name]);
+      });
+    } else {
+      renderCustomizer(params);
+    }
+    if (autoPreviewController && uploadedFile) {
+      autoPreviewController.onParameterChange(params);
+    }
+    updatePrimaryActionButton();
+  }
+
+  /**
    * Perform undo: restores previous parameter state, re-renders UI, and
    * triggers auto-preview.  Called by Edit toolbar menu, Undo button,
    * and keyboard shortcut.
    */
   function performUndo() {
-    const previousParams = stateManager.undo();
-    if (previousParams) {
-      const state = stateManager.getState();
-      renderCustomizer(previousParams);
-
-      if (autoPreviewController && state.uploadedFile) {
-        autoPreviewController.onParameterChange(previousParams);
-      }
-
-      updatePrimaryActionButton();
-    }
+    showHistoryStep(stateManager.undo());
   }
 
   /**
@@ -10197,17 +10218,7 @@ if (rounded) {
    * and keyboard shortcut.
    */
   function performRedo() {
-    const nextParams = stateManager.redo();
-    if (nextParams) {
-      const state = stateManager.getState();
-      renderCustomizer(nextParams);
-
-      if (autoPreviewController && state.uploadedFile) {
-        autoPreviewController.onParameterChange(nextParams);
-      }
-
-      updatePrimaryActionButton();
-    }
+    showHistoryStep(stateManager.redo());
   }
 
   // Undo/Redo buttons in Parameters header — delegates to shared logic
