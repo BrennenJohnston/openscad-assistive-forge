@@ -104,6 +104,9 @@ export const WORKFLOW_STRINGS = Object.freeze({
   /** The drawing workflow's fourth step, on the sample station. */
   drawingApply:
     'Press Apply classes in the editor. The plates in the next step follow what you applied.',
+  /** That step while the drawing's shapes are on the map as they came. */
+  drawingAsDrawn:
+    'The drawing is on the map as it is drawn. To raise a line higher or take a shape off, press Edit drawing as a map. If it is right as it is, go on to the next step.',
   /** That step while the drawing held has no classes applied. */
   drawingNotApplied:
     'Nothing is on the map yet. Edit drawing as a map opens the editor: give the shapes you want a class there, then press Apply classes.',

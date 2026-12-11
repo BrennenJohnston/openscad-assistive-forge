@@ -57,10 +57,16 @@
  * @license GPL-3.0-or-later
  */
 
-import { areaOf, centroid, nestingOf } from '../ring-geometry.js';
+import {
+  areaOf,
+  centroid,
+  nestingOf,
+  ringsFromPathData,
+} from '../ring-geometry.js';
 import { rasterizeRings, ridgeWidthOfRings } from '../shape-thickness.js';
 import { mapClass } from './map-classes.js';
 import { emptyPlan } from './plan.js';
+import { cutsOf, markHoles } from './shape-holes.js';
 
 /** The grid the skeleton is found on, in millimeters per cell. */
 export const CELL_MM = 0.25;
@@ -828,6 +834,49 @@ function clusterWithin(centers, withinMm) {
 }
 
 // ---------------------------------------------------------------------------
+// The drawing as it is drawn
+// ---------------------------------------------------------------------------
+
+/**
+ * Every shape of a drawing at the class it starts with, as the editor's map
+ * purpose would hand them back: on the map at the floor level, as drawn. A
+ * hole in a shape, white drawn on black, and the paper under the drawing
+ * start off it. A drawing that is all one of those (white lines on nothing)
+ * has its shapes on the map all the same.
+ *
+ * @param {Array<{element: Element, pathData: string, autoRole: string, ringHole: boolean}>} elements
+ *   As analyzeSvg finds them
+ * @returns {Array<{key: string, index: number, name: string, class: string, cut: string, pathData: string, rings: Array<Array<{x: number, y: number}>>}>}
+ */
+export function regionsAsDrawn(elements) {
+  const rings = elements.map((el) =>
+    el.pathData ? ringsFromPathData(el.pathData) : []
+  );
+  const all = rings.flatMap((own, i) => own.map((ring) => ({ i, ring })));
+  const cuts = cutsOf(
+    elements,
+    nestingOf(all.map(({ ring }) => ring)).map(({ parent }, n) => ({
+      i: all[n].i,
+      parent,
+    }))
+  );
+  const paper = (el) =>
+    el.autoRole === 'ignore' ||
+    el.element?.getAttribute?.('data-background') === 'true';
+  const drawn = elements.map((el, i) => cuts[i] === 'no' && !paper(el));
+  const any = drawn.some(Boolean);
+  return elements.map((el, index) => ({
+    key: `shape-${index}`,
+    index,
+    name: el.element?.getAttribute?.('data-name') || `Shape ${index + 1}`,
+    class: drawn[index] || (!any && !el.ringHole) ? 'area' : 'ignore',
+    cut: cuts[index],
+    pathData: el.pathData,
+    rings: rings[index],
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // The plan
 // ---------------------------------------------------------------------------
 
@@ -839,9 +888,9 @@ const MADE_NAME =
  * Turn the editor's classed regions into a map plan.
  *
  * @param {object} args
- * @param {Array<{key: string, index: number, name?: string, class: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
+ * @param {Array<{key: string, index: number, name?: string, class: string, cut?: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
  *   As the map purpose hands them back: every surviving shape, its rings in
- *   the drawing's own units
+ *   the drawing's own units, and how it cuts the one under it (shape-holes.js)
  * @param {Object<string, string>} [args.classes] - A class per region key or
  *   index, over the region's own
  * @param {{unitsPerMm: number}} [args.scale] - The scale; without one the
@@ -851,6 +900,8 @@ const MADE_NAME =
  *   every shape handed in, ignored ones included: the drawing as drawn
  * @param {number} [args.mapWidthMm] - The width the drawing is, with no scale
  * @param {number} [args.mapHeightMm] - The height, when the box has none
+ * @param {{w: number, h: number}} [args.leastMm] - The smallest map made: a
+ *   drawing under it stands in the middle of one that size, at its own scale
  * @param {string} [args.title]
  * @returns {{plan: object, warnings: Array<{code: string, featureId: string, regionKey: string, text: string}>, scale: {unitsPerMm: number}}}
  */
@@ -861,6 +912,7 @@ export function planFromRegions({
   box = null,
   mapWidthMm = null,
   mapHeightMm = null,
+  leastMm = null,
   title = '',
 } = {}) {
   const classOf = (region) =>
@@ -878,7 +930,8 @@ export function planFromRegions({
     const kind = def ? def.kind : 'ignore';
     for (const ring of region.rings || []) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
-      entries.push({ ring, region, cls, kind, def });
+      const { cut } = region;
+      entries.push({ ring, region, shape: region, cut, cls, kind, def });
     }
   }
 
@@ -908,24 +961,30 @@ export function planFromRegions({
     if (e.kind === 'line' && e.def?.widthMm > 0)
       marginMm = Math.max(marginMm, e.def.widthMm / 2);
   }
+  let w = Number.isFinite(extent.minX)
+    ? round1((extent.maxX - extent.minX) / unitsPerMm + 2 * marginMm)
+    : round1(frame.width / unitsPerMm);
+  let h = Number.isFinite(extent.minY)
+    ? round1((extent.maxY - extent.minY) / unitsPerMm + 2 * marginMm)
+    : frame.height > 0
+      ? round1(frame.height / unitsPerMm)
+      : round1(mapHeightMm || 0);
+  const spare = {
+    x: Math.max(0, (leastMm?.w || 0) - w) / 2,
+    y: Math.max(0, (leastMm?.h || 0) - h) / 2,
+  };
+  w = round1(w + 2 * spare.x);
+  h = round1(h + 2 * spare.y);
   const corner = Number.isFinite(extent.minX)
     ? {
-        x: extent.minX - marginMm * unitsPerMm,
-        y: extent.minY - marginMm * unitsPerMm,
+        x: extent.minX - (marginMm + spare.x) * unitsPerMm,
+        y: extent.minY - (marginMm + spare.y) * unitsPerMm,
       }
     : { x: frame.x, y: frame.y };
   const toMm = (p) => ({
     x: (p.x - corner.x) / unitsPerMm,
     y: (p.y - corner.y) / unitsPerMm,
   });
-  const w = Number.isFinite(extent.minX)
-    ? round1((extent.maxX - extent.minX) / unitsPerMm + 2 * marginMm)
-    : round1(frame.width / unitsPerMm);
-  const h = Number.isFinite(extent.minY)
-    ? round1((extent.maxY - extent.minY) / unitsPerMm + 2 * marginMm)
-    : frame.height > 0
-      ? round1(frame.height / unitsPerMm)
-      : round1(mapHeightMm || 0);
   const plan = emptyPlan(w, h);
   plan.meta.title = title || '';
   plan.meta.scale = { unit: 'mm', unitsPerMm };
@@ -933,25 +992,11 @@ export function planFromRegions({
 
   for (const e of entries) e.mm = e.ring.map(toMm);
 
-  // Holes: a ring directly inside a shape's ring, of the shape's class or
-  // ignored, is that shape's hole. Parents are decided first (by depth).
-  const nesting = nestingOf(entries.map((e) => e.mm));
-  const order = entries
-    .map((_, i) => i)
-    .sort((a, b) => nesting[a].depth - nesting[b].depth);
-  for (const i of order) {
-    const e = entries[i];
-    const p = nesting[i].parent;
-    e.hole = false;
-    e.holes = [];
-    if (p < 0) continue;
-    const parent = entries[p];
-    if (parent.hole || parent.kind === 'ignore') continue;
-    if (e.cls === parent.cls || e.kind === 'ignore') {
-      e.hole = true;
-      parent.holes.push(e);
-    }
-  }
+  nestingOf(entries.map((e) => e.mm)).forEach(({ parent, depth }, i) => {
+    entries[i].parent = entries[parent] || null;
+    entries[i].depth = depth;
+  });
+  markHoles(entries);
 
   // Ids: a region's key, then -2, -3 for every further feature it makes.
   const used = new Map();
