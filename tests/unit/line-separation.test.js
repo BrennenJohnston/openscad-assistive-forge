@@ -369,6 +369,20 @@ describe('a line that stops just short of another', () => {
     expect(stem.maxX - stem.minX).toBeLessThanOrEqual(8)
   })
 
+  it('a slanted wall is met all across the line, with no notch at the far side', () => {
+    const mask = blank()
+    slant(mask, 60, 10, 180, 190, 5)
+    bar(mask, 20, 100, 104, 100, 9)
+    const result = apart(mask)
+    expect(result.gaps).toBe(1)
+    // Along every row of the line's height, ink all the way to the wall.
+    for (let y = 97; y <= 103; y++) {
+      for (let x = 30; x <= 60 + ((y - 10) * 120) / 180; x++) {
+        expect(drawnTogether(result, x, y), `${x}, ${y}`).toBeTruthy()
+      }
+    }
+  })
+
   it('over one and a half of its widths short, it stays as drawn', () => {
     const mask = short(8)
     const result = apart(mask)
@@ -511,6 +525,78 @@ describe('what is left as it was', () => {
     expectAllInkKept(mask, result)
   })
 
+  /** Two lines that cross, and a word's worth of strokes over one of them. */
+  const wordOnLine = () => {
+    const mask = blank()
+    bar(mask, 10, 60, 190, 60)
+    bar(mask, 160, 10, 160, 190)
+    for (let k = 0; k < 8; k++) bar(mask, 40 + 4 * k, 48, 40 + 4 * k, 72, 1)
+    return mask
+  }
+
+  it('a tangle on a line is a solid part, and the lines still come apart', () => {
+    const mask = wordOnLine()
+    const result = apart(mask)
+    expect(result.counts).toEqual({ lines: 2, dots: 0, solids: 1 })
+    expectAllInkKept(mask, result)
+    // The line the word is written over runs on under it, end to end.
+    const across = result.placed.find((p) => p.kind === 'line' && p.maxX - p.minX > 100)
+    expect([across.minX, across.maxX]).toEqual([8, 192])
+    for (let x = 12; x <= 188; x += 4) expect(across.has(x, 60)).toBe(true)
+    expect(across.has(52, 50)).toBe(false)
+    // The word is whole: every stroke of it, above the line and below.
+    const word = result.placed.find((p) => p.kind === 'solid')
+    for (let k = 0; k < 8; k++) {
+      for (const y of [49, 55, 65, 71]) expect(word.has(40 + 4 * k, y)).toBe(true)
+    }
+    expect(word.minX).toBeGreaterThan(25)
+    expect(word.maxX).toBeLessThan(85)
+  })
+
+  it('a tangle where a line ends: the line ends at it', () => {
+    const mask = wordOnLine()
+    for (let y = 0; y < H; y++) for (let x = 0; x < 38; x++) mask[y * W + x] = 0
+    const result = apart(mask)
+    expect(result.counts).toEqual({ lines: 2, dots: 0, solids: 1 })
+    expectAllInkKept(mask, result)
+  })
+
+  it.each([1, 5])('a line %i thick that comes to a tangle from the side is a line of its own', (t) => {
+    const mask = wordOnLine()
+    bar(mask, 56, 72, 56, 190, t)
+    const result = apart(mask)
+    expect(result.counts).toEqual({ lines: 3, dots: 0, solids: 1 })
+    expectAllInkKept(mask, result)
+  })
+
+  it('two lines at a tangle with paper between them are two lines', () => {
+    const mask = blank()
+    bar(mask, 10, 100, 75, 100, 3)
+    bar(mask, 115, 100, 190, 100, 3)
+    bar(mask, 160, 40, 160, 160, 3)
+    for (let k = 0; k < 10; k++) bar(mask, 77 + 4 * k, 88, 77 + 4 * k, 112, 1)
+    bar(mask, 75, 97, 115, 97, 1)
+    bar(mask, 75, 103, 115, 103, 1)
+    for (const x of [75, 115]) bar(mask, x, 97, x, 103, 1)
+    const result = apart(mask)
+    const across = result.placed.filter((p) => p.kind === 'line' && p.maxX - p.minX > p.maxY - p.minY)
+    expect(across).toHaveLength(2)
+    expectAllInkKept(mask, result)
+  })
+
+  it('two lines that meet at a corner in a tangle are two lines', () => {
+    const mask = blank()
+    bar(mask, 5, 80, 110, 80, 7)
+    bar(mask, 110, 80, 110, 195, 7)
+    bar(mask, 30, 40, 30, 120)
+    for (let k = 0; k < 13; k++) {
+      const a = (Math.PI * (k - 3.2)) / 8
+      slant(mask, 110, 80, 110 + 26 * Math.cos(a), 80 - 26 * Math.sin(a), 3)
+    }
+    const result = apart(mask)
+    expect(result.counts).toEqual({ lines: 3, dots: 0, solids: 1 })
+  })
+
   it('more pieces than the most allowed: nothing comes apart, and the answer says so', () => {
     const mask = blank()
     for (const at of [40, 80, 120, 160]) {
@@ -525,6 +611,16 @@ describe('what is left as it was', () => {
     expect(capped.tooMany).toBe(true)
     expect(Array.from(capped.rest)).toEqual(Array.from(mask))
     expect(SEPARATE_MAX_PIECES).toBeGreaterThan(8)
+  })
+
+  it('more lines than that at one place: the same, and before they are read', () => {
+    const mask = blank()
+    for (let k = 0; k < 14; k++) {
+      const a = (Math.PI * k) / 14
+      slant(mask, 60 - 50 * Math.cos(a), 60 - 50 * Math.sin(a), 60 + 50 * Math.cos(a), 60 + 50 * Math.sin(a), 1)
+    }
+    expect(apart(mask, { minSidePx: 40, maxPieces: 20 }).tooMany).toBe(true)
+    expect(apart(mask, { minSidePx: 40, maxPieces: 40 }).tooMany).toBe(false)
   })
 
   it('a picture with no ink, or one line, has nothing to take apart', () => {

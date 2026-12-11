@@ -97,7 +97,7 @@ The map is as big as the shapes you keep, plus half the width of the widest line
 The wires of a circuit diagram touch, and so do the walls of a floor plan. Converted as they are, they are one shape with one class. **Separate the lines**, with the conversion's other settings in step 1, sets them apart, so one wire can stand higher than the rest:
 
 - A line runs on through a crossing, and ends where it meets the side of another.
-- A dot where lines meet is a shape of its own. So is a part drawn solid, such as the triangle of a diode.
+- A dot where lines meet is a shape of its own. So is a part drawn solid, such as the triangle of a diode, and a word written over a line.
 - A line that stops within one and a half of its widths of another, pointing at it, is joined to it. A bigger gap stays as drawn.
 
 Lettering and other marks under 15 mm stay whole. The switch starts on and works in **Line art**; to keep the lines as they are, turn it off and press **Convert again**. A drawing that would come apart into more than 400 pieces stays joined, and the line under the settings says so.

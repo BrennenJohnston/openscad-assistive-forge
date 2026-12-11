@@ -12,7 +12,8 @@
  *   - A dot where lines meet is a shape of its own, over the lines through
  *     it: in a circuit diagram the dot is what says the lines are joined.
  *   - A part drawn solid (a diode's triangle) is a shape of its own, and the
- *     lines end at it.
+ *     lines end at it. So is a tangle (a word written over a line), but a
+ *     line that runs straight through one runs on.
  *   - A line that stops just short of another, pointing straight at it, is
  *     joined to it first: a break a scan or a careless hand left.
  *
@@ -44,6 +45,9 @@ export const SEPARATE_MAX_PIECES = 400;
 
 /** A place where more lines than this meet is a tangle, not a joint. */
 const MANY_LINES = 12;
+
+/** A stroke shorter than this many of its own widths is its tangle's. */
+const STROKE_WIDTHS = 10;
 
 /**
  * A place on a line's middle this many half widths from the paper may be
@@ -401,9 +405,9 @@ export function separateLines(mask, width, height, options = {}) {
     if (z >= 0) dotsOfZone[z].push(place);
   }
 
-  // Where each line meets a place, and which way it leaves it. Ink with a
-  // place where more lines meet than a drawing's lines do (hatching, a
-  // photo's noise) is a tangle, and is left as it was.
+  // Where each line meets a place, and which way it leaves it. A place where
+  // more lines meet than a drawing's lines do (a word written over a line,
+  // hatching) is a tangle: one solid part with the short strokes out of it.
   const touching = branches.map((cells) => {
     const contacts = new Map();
     let atSolid = false;
@@ -423,16 +427,19 @@ export function separateLines(mask, width, height, options = {}) {
   for (const { contacts } of touching) {
     for (const z of contacts.keys()) reaching[z] += 1;
   }
-  const tangled = comps.map(() => false);
-  zones.forEach((cells, z) => {
-    if (reaching[z] > MANY_LINES) tangled[comp[cells[0]]] = true;
-  });
+  // A place where hundreds meet is a photo's grain, and slow to read.
+  if (reaching.some((n) => n > maxPieces)) return nothing(true);
+  const tangle = zones.map((_, z) => reaching[z] > MANY_LINES);
+  const stroke = branches.map(
+    (cells, b) =>
+      [...touching[b].contacts.keys()].some((z) => tangle[z]) &&
+      cells.length < STROKE_WIDTHS * (2 * own[b].half - 1)
+  );
   const meets = zones.map(() => []);
   const ends = branches.map(() => 0);
   const local = branches.map(() => 1);
   const atSolidOnly = branches.map(() => false);
   branches.forEach((cells, b) => {
-    if (tangled[comp[cells[0]]]) return;
     const { contacts, atSolid } = touching[b];
     if (atSolid) ends[b] += 1;
     atSolidOnly[b] = atSolid && contacts.size === 0;
@@ -498,6 +505,18 @@ export function separateLines(mask, width, height, options = {}) {
     return cells.length < 1.5 * local[b] + 2;
   });
 
+  /** Whether the straight run between two points stays on its ink. */
+  const onInk = (c, x0, y0, x1, y1) => {
+    const whole = Math.hypot(x1 - x0, y1 - y0);
+    for (let s = 0; s <= whole; s += 0.5) {
+      const t = whole > 0 ? s / whole : 0;
+      const j =
+        Math.round(y0 + (y1 - y0) * t) * W + Math.round(x0 + (x1 - x0) * t);
+      if (!work[j] || comp[j] !== c) return false;
+    }
+    return true;
+  };
+
   // Lines run on through a place where two of them face each other.
   const parent = branches.map((_, b) => b);
   const find = (b) => {
@@ -509,8 +528,45 @@ export function separateLines(mask, width, height, options = {}) {
   };
   const through = zones.map(() => []);
   const stems = zones.map(() => []);
-  zones.forEach((_, z) => {
+  /** The lines at a tangle that go straight on into each other, best first. */
+  const straightPairs = (all, c) => {
+    const facing = [];
+    const least = Math.cos((STRAIGHT_DEGREES * Math.PI) / 180);
+    for (let a = 0; a < all.length; a++) {
+      for (let b = a + 1; b < all.length; b++) {
+        const [m, n] = [all[a], all[b]];
+        const [x0, y0, x1, y1] = [m.cell, n.cell].flatMap((k) => [
+          xOf(k),
+          yOf(k),
+        ]);
+        const far = Math.hypot(x1 - x0, y1 - y0);
+        if (m.branch === n.branch || !(far > 0)) continue;
+        const [vx, vy] = [(x1 - x0) / far, (y1 - y0) / far];
+        const straight = Math.min(
+          m.heading[0] * vx + m.heading[1] * vy,
+          -(n.heading[0] * vx + n.heading[1] * vy)
+        );
+        if (straight >= least && onInk(c, x0, y0, x1, y1)) {
+          facing.push([straight, a, b]);
+        }
+      }
+    }
+    return facing.sort((p, q) => q[0] - p[0]);
+  };
+  zones.forEach((cells, z) => {
     const all = meets[z];
+    if (tangle[z]) {
+      // Only a line that goes straight on, all the way on its ink.
+      const taken = new Set();
+      for (const [, a, b] of straightPairs(all, comp[cells[0]])) {
+        if (taken.has(a) || taken.has(b)) continue;
+        taken.add(a);
+        taken.add(b);
+        parent[find(all[a].branch)] = find(all[b].branch);
+        through[z].push([all[a], all[b]]);
+      }
+      return;
+    }
     const live = all.map((m) => !whisker[m.branch]);
     const liveAt = all.map((_m, at) => at).filter((at) => live[at]);
     const taken = new Set();
@@ -579,13 +635,27 @@ export function separateLines(mask, width, height, options = {}) {
     });
   });
 
+  // A tangle keeps its strokes but those that are a line's way through it.
+  const isLine = new Set();
+  branches.forEach((_, b) => {
+    if (!whisker[b] && !stroke[b]) isLine.add(find(b));
+  });
+  branches.forEach((_, b) => {
+    if (stroke[b] && !isLine.has(find(b))) whisker[b] = true;
+  });
+  zones.forEach((_, z) => {
+    through[z] = through[z].filter(([m]) => !whisker[m.branch]);
+    stems[z] = stems[z].filter((m) => !whisker[m.branch]);
+  });
+
   // The pieces of each connected ink: its lines, its dots, its solid parts.
-  // Ink that is one piece only is not taken apart.
+  // Ink that is one piece only is not taken apart, nor is a tangle and the
+  // lines out of it alone (a star).
   const pieces = [];
   const lineOfRoot = new Map();
   const inComp = comps.map(() => 0);
   branches.forEach((cells, b) => {
-    if (whisker[b] || tangled[comp[cells[0]]]) return;
+    if (whisker[b]) return;
     const root = find(b);
     if (lineOfRoot.has(root)) return;
     lineOfRoot.set(root, pieces.length);
@@ -593,19 +663,36 @@ export function separateLines(mask, width, height, options = {}) {
     inComp[comp[cells[0]]] += 1;
   });
   const dotPiece = zones.map(() => -1);
+  const tanglePiece = zones.map(() => -1);
+  const joints = comps.map(() => 0);
   zones.forEach((cells, z) => {
-    if (!dotsOfZone[z].length || tangled[comp[cells[0]]]) return;
+    const c = comp[cells[0]];
+    if (tangle[z]) {
+      tanglePiece[z] = pieces.length;
+      pieces.push({ kind: 'solid', comp: c, cells: [] });
+      inComp[c] += 1;
+      joints[c] += 1;
+      return;
+    }
+    if (meets[z].some((m) => !whisker[m.branch])) joints[c] += 1;
+    if (!dotsOfZone[z].length) return;
     dotPiece[z] = pieces.length;
     pieces.push({ kind: 'dot', comp: comp[cells[0]], cells: [] });
     inComp[comp[cells[0]]] += 1;
   });
   const solidPiece = solids.map((solid) => {
-    if (tangled[solid.comp]) return -1;
+    joints[solid.comp] += 1;
     pieces.push({ kind: 'solid', comp: solid.comp, cells: [] });
     inComp[solid.comp] += 1;
     return pieces.length - 1;
   });
-  const apart = inComp.map((n) => n > 1);
+  const starred = new Set(
+    zones
+      .filter((_, z) => tangle[z])
+      .map(([k]) => comp[k])
+      .filter((c) => joints[c] < 2)
+  );
+  const apart = inComp.map((n, c) => n > 1 && !starred.has(c));
   if (!apart.some(Boolean)) return nothing();
   // More pieces than a person would class one by one: not this kind of
   // drawing, and the plain trace serves it better.
@@ -665,17 +752,6 @@ export function separateLines(mask, width, height, options = {}) {
     return Math.hypot(px - zx, py - zy) <= within ? [px, py] : null;
   };
 
-  /** Whether the straight run between two points stays on its ink. */
-  const onInk = (c, x0, y0, x1, y1) => {
-    const whole = Math.hypot(x1 - x0, y1 - y0);
-    for (let s = 0; s <= whole; s += 0.5) {
-      const t = whole > 0 ? s / whole : 0;
-      const j =
-        Math.round(y0 + (y1 - y0) * t) * W + Math.round(x0 + (x1 - x0) * t);
-      if (!work[j] || comp[j] !== c) return false;
-    }
-    return true;
-  };
   /**
    * The way from a line's last cell along a place's middle lines to the
    * cell of the place that `off` scores lowest, the nearest of them first.
@@ -724,6 +800,10 @@ export function separateLines(mask, width, height, options = {}) {
         bandAt(b.cell),
         Infinity
       );
+    }
+    if (tangle[z]) {
+      for (const k of cells) stamp(tanglePiece[z], xOf(k), yOf(k), dt[k] + 1);
+      return;
     }
     const [zx, zy] = zoneCenter[z];
     const meeting =
@@ -1068,12 +1148,22 @@ function gapsOf({ comp, comps, work, dt, sk, half }, W, H) {
     if (gaps.some((g) => Math.hypot(g.x - at.x, g.y - at.y) <= h)) continue;
     const cells = new Set();
     const r = h - 0.5;
-    for (let t = 0; t <= hit; t += 0.5) {
-      for (let u = -r; u <= r; u += 0.5) {
+    for (let u = -r; u <= r; u += 0.5) {
+      // Ink that slants away is met a little further on at one side.
+      const lane = [];
+      let met = 0;
+      for (let t = 0; t <= hit + 2 * r; t += 0.5) {
         const x = Math.round(from.x + hx * t - hy * u);
         const y = Math.round(from.y + hy * t + hx * u);
-        if (x >= 1 && y >= 1 && x <= W - 2 && y <= H - 2) cells.add(y * W + x);
+        if (x < 1 || y < 1 || x > W - 2 || y > H - 2) break;
+        lane.push(y * W + x);
+        if (t <= hit) met = lane.length;
+        else if (comp[y * W + x] === into) {
+          met = lane.length;
+          break;
+        }
       }
+      for (const k of lane.slice(0, met)) cells.add(k);
     }
     gaps.push({ ...at, cells: [...cells] });
   }
