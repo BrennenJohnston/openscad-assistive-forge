@@ -14593,6 +14593,9 @@ body.tutorial-body-locked {
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md);
+  /* Its rows follow its own width: a phone held sideways has a wide window
+     and a narrow column. */
+  container-type: inline-size;
 }
 
 .ink-controls-modes {
@@ -14648,7 +14651,7 @@ body.tutorial-body-locked {
 
 /* The two photo defaults as switches. The label wraps the switch and
    its words, so the whole line is the target; the help sits under it. */
-.ink-switch-row {
+.ink-slider-row.ink-switch-row {
   grid-template-columns: 1fr;
   grid-template-areas:
     'label'
@@ -14669,6 +14672,19 @@ body.tutorial-body-locked {
 
 .ink-switch .toggle-label {
   font-weight: 600;
+}
+
+.ink-switch input[type='checkbox'] {
+  flex-shrink: 0;
+}
+
+.ink-switch:has(input:disabled),
+.ink-switch input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+
+.ink-switch:has(input:disabled) {
+  opacity: var(--opacity-disabled);
 }
 
 .ink-slider-row {
@@ -14751,7 +14767,7 @@ body.tutorial-body-locked {
   line-height: 1.5;
 }
 
-@media (max-width: 720px) {
+@container (max-width: 24rem) {
   .ink-mode-row {
     grid-template-columns: auto 1fr;
   }

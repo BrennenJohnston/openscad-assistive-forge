@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bed grid no longer shows through it, and its top no longer shows its
   underside color in bands. Seen from below, the grid no longer draws across
   a model.
+- The settings for converting a picture keep to their column on a phone held
+  sideways, where their words ran off its edge.
 - The grid opacity setting takes at once and outlives a bed size change,
   where it waited for a theme change or a reload.
 
