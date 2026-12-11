@@ -4575,7 +4575,12 @@ describe('Undo and Redo of a map', () => {
     ]);
   });
 
-  it('tells the Customizer when its controls fit the step as they stand, and when another drawing needs them drawn again', async () => {
+  it('tells the Customizer when its controls fit the step as they stand, and when the drawing needs them drawn again', async () => {
+    const levels = {
+      name: 'levels_whole.svg',
+      data: svgToDataUrl(files.at(-1).svg),
+    };
+    stateManager.setState({ parameters: { ...params(), map_file: levels } });
     await choose();
     type('tactileMapMargin', '20');
     await settled();
@@ -4584,8 +4589,19 @@ describe('Undo and Redo of a map', () => {
     expect(stateManager.setInPlace).toEqual(['base_thickness_mm']);
     await undo();
     expect(stateManager.setInPlace).toEqual([]);
+    // Another drawing, or a file taken off and put back.
     await undo();
+    expect(panel().drawing).toBeNull();
     expect(stateManager.setInPlace).toBeNull();
+    person({ map_file: '' });
+    await settled();
+    await undo();
+    expect(params().map_file.name).toBe('levels_whole.svg');
+    expect(stateManager.setInPlace).toBeNull();
+    expect(said.at(-1)).toBe('Undid: map file → levels_whole.svg');
+    await redo();
+    expect(params().map_file).toBe('');
+    expect(said.at(-1)).toBe('Redid: map file → none');
   });
 
   it("gives the file control the drawing's own name, whose picture it keeps, and not the panel's file", async () => {
@@ -4600,6 +4616,18 @@ describe('Undo and Redo of a map', () => {
     await settled();
     const back = await undo();
     expect(back.map_file.name).toBe('station.svg');
+  });
+
+  it('never puts NO MAP YET on a map', async () => {
+    await choose();
+    stateManager.setState({
+      parameters: { ...params(), title_text: 'NO MAP YET' },
+    });
+    type('tactileMapMargin', '20');
+    await settled();
+    await undo();
+    expect(getMapPlan().features).toHaveLength(2);
+    expect(params().title_text).toBe('');
   });
 
   it('has no step for a drawing chosen again as it was', async () => {
@@ -4753,6 +4781,11 @@ describe('Undo and Redo of a map', () => {
       'place',
       'Arrow with N',
     ]);
+    // The drawing that set the cue still gives it up after an Undo.
+    await undo();
+    panel().setType('place');
+    await settled();
+    expect(params().north_cue).toBe('Arrow with N');
   });
 
   it('with the editor left open, Apply still makes the map of the drawing that was in it', async () => {

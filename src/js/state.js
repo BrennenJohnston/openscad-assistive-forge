@@ -384,13 +384,14 @@ export class StateManager {
    *
    * `work()` is what a step keeps, which the panel never changes afterwards;
    * `settle()` records a change of its own not recorded yet; `holds()` says
-   * whether a kept work is the one in use; `own()` names the parameters the
+   * whether a step's work and parameters are those in use, for what the panel
+   * keeps; `own()` names the parameters the
    * panel writes by itself; `restore()` takes a kept work back (none for a
    * step from before the panel) with the parameters of its step, and answers
    * with the parameters as they should be, the change in words, and whether
    * the controls have to be drawn again to show it.
    *
-   * @param {{work: () => object, settle: () => void, holds: (work: object|undefined) => boolean, own: () => string[], restore: (work: object|undefined, parameters: Object) => {parameters: Object, said: string|null, redraw: boolean}}|null} partner - null when the panel has gone
+   * @param {{work: () => object, settle: () => void, holds: (work: object|undefined, parameters: Object) => boolean, own: () => string[], restore: (work: object|undefined, parameters: Object) => {parameters: Object, said: string|null, redraw: boolean}}|null} partner - null when the panel has gone
    */
   setHistoryPartner(partner) {
     this.historyPartner = partner;
@@ -443,7 +444,7 @@ export class StateManager {
     partner.settle();
     const { undoStack } = this.history;
     for (let step = undoStack.at(-1); step; step = undoStack.at(-1)) {
-      if (!partner.holds(this.partnerWork.get(step))) return;
+      if (!partner.holds(this.partnerWork.get(step), step)) return;
       if (this.changedParameters(this.state.parameters, step).length) return;
       undoStack.pop();
       this.updateUndoRedoButtons();

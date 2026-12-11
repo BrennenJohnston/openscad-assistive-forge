@@ -803,7 +803,10 @@ class MapPanel {
       work: () => this.noted || this.workNow(),
       settle: () => this.noteStep(),
       restore: (work, parameters) => this.restoreStep(work, parameters),
-      holds: (work) => work?.panel === this && !changeWords(work, this.noted),
+      holds: (work, parameters) =>
+        work?.panel === this &&
+        !changeWords(work, this.noted) &&
+        !this.fileDiffers(parameters),
       own: () => this.writtenNames(),
     });
     this.schedule(0);
@@ -852,6 +855,13 @@ class MapPanel {
     }
   }
 
+  /** Whether a step had a map file where there is none now, or the reverse. */
+  fileDiffers(parameters) {
+    const { mapFileParam } = this.config;
+    const live = stateManager.getState().parameters;
+    return !live[mapFileParam] !== !parameters[mapFileParam];
+  }
+
   /**
    * Undo or Redo: the map a step kept goes back, with the controls that made
    * it, and the panel writes the model's parameters from it again. A step
@@ -877,15 +887,18 @@ class MapPanel {
     this.beforeWrites = null;
     this.fileChosen = false;
     this.syncControls(work.mapType !== now.mapType);
-    // The file control shows the drawing it holds, so another drawing, or
-    // none, is a control drawn again.
-    const held = stateManager.getState().parameters[this.config.mapFileParam];
+    const file = this.fileDiffers(parameters);
+    const next = this.parametersOfStep(parameters);
     return {
-      parameters: this.parametersOfStep(parameters),
-      said: changeWords(now, work),
-      redraw:
-        work.drawing !== now.drawing ||
-        !held !== !parameters[this.config.mapFileParam],
+      parameters: next,
+      said:
+        changeWords(now, work) ||
+        (file
+          ? `map file → ${next[this.config.mapFileParam]?.name || 'none'}`
+          : null),
+      // The file control shows the drawing it holds, so another drawing, or
+      // none, is a control drawn again.
+      redraw: file || work.drawing !== now.drawing,
     };
   }
 
