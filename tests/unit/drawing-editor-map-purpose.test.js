@@ -460,6 +460,31 @@ describe('the map purpose', () => {
       expect(d(0)).toBe(paths[0]);
     });
 
+    it('is never what a line set apart is in the line it lies over', async () => {
+      const APART =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 100">' +
+        '<path data-piece="line" fill="black" fill-rule="evenodd" d="M20 20H120V80H20Z M40 40V60H100V40Z"/>' +
+        '<path data-piece="dot" fill="black" d="M24 45H36V55H24Z"/></svg>';
+      const onApplied = vi.fn();
+      editor.open(APART, analyzeSvg(APART), {
+        purpose: 'map',
+        onApply: onApplied,
+        onKeepOriginal: vi.fn(),
+        initialClasses: { 0: 'area', 1: 'ignore', 2: 'ignore' },
+      });
+      await vi.waitFor(() => expect(regionPaths()).toHaveLength(3));
+      const paths = analyzeSvg(APART).elements.map((el) => el.pathData);
+      // The box's own ring is open; the dot that is off lies on it.
+      expect(regionAt(1).dataset.look).toBe('opening');
+      expect(regionAt(2).dataset.look).toBe('off-area');
+      expect(d(0)).toBe(`${paths[0]} ${paths[1]}`);
+      applyButton().click();
+      await vi.waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
+      expect(onApplied.mock.calls[0][0].regions.map((r) => r.piece)).toEqual([
+        0, 0, 1,
+      ]);
+    });
+
     it('is not what a shape drawn on another of its class is, until that shape is taken off', async () => {
       const ON =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +

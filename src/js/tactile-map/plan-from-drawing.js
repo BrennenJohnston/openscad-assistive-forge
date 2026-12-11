@@ -60,13 +60,14 @@
 import {
   areaOf,
   centroid,
+  nestingBySet,
   nestingOf,
   ringsFromPathData,
 } from '../ring-geometry.js';
 import { rasterizeRings, ridgeWidthOfRings } from '../shape-thickness.js';
 import { mapClass } from './map-classes.js';
 import { emptyPlan } from './plan.js';
-import { cutsOf, markHoles } from './shape-holes.js';
+import { cutsOf, markHoles, piecesOf } from './shape-holes.js';
 
 /** The grid the skeleton is found on, in millimeters per cell. */
 export const CELL_MM = 0.25;
@@ -846,13 +847,14 @@ function clusterWithin(centers, withinMm) {
  *
  * @param {Array<{element: Element, pathData: string, autoRole: string, ringHole: boolean}>} elements
  *   As analyzeSvg finds them
- * @returns {Array<{key: string, index: number, name: string, class: string, cut: string, pathData: string, rings: Array<Array<{x: number, y: number}>>}>}
+ * @returns {Array<{key: string, index: number, name: string, class: string, cut: string, piece: number|null, pathData: string, rings: Array<Array<{x: number, y: number}>>}>}
  */
 export function regionsAsDrawn(elements) {
   const rings = elements.map((el) =>
     el.pathData ? ringsFromPathData(el.pathData) : []
   );
   const all = rings.flatMap((own, i) => own.map((ring) => ({ i, ring })));
+  const pieces = piecesOf(elements);
   const cuts = cutsOf(
     elements,
     nestingOf(all.map(({ ring }) => ring)).map(({ parent }, n) => ({
@@ -871,6 +873,7 @@ export function regionsAsDrawn(elements) {
     name: el.element?.getAttribute?.('data-name') || `Shape ${index + 1}`,
     class: drawn[index] || (!any && !el.ringHole) ? 'area' : 'ignore',
     cut: cuts[index],
+    piece: pieces[index],
     pathData: el.pathData,
     rings: rings[index],
   }));
@@ -888,9 +891,10 @@ const MADE_NAME =
  * Turn the editor's classed regions into a map plan.
  *
  * @param {object} args
- * @param {Array<{key: string, index: number, name?: string, class: string, cut?: string, rings: Array<Array<{x: number, y: number}>>}>} args.regions
+ * @param {Array<{key: string, index: number, name?: string, class: string, cut?: string, piece?: number|null, rings: Array<Array<{x: number, y: number}>>}>} args.regions
  *   As the map purpose hands them back: every surviving shape, its rings in
- *   the drawing's own units, and how it cuts the one under it (shape-holes.js)
+ *   the drawing's own units, how it cuts the one under it and the piece it
+ *   is a ring of (shape-holes.js)
  * @param {Object<string, string>} [args.classes] - A class per region key or
  *   index, over the region's own
  * @param {{unitsPerMm: number}} [args.scale] - The scale; without one the
@@ -992,7 +996,10 @@ export function planFromRegions({
 
   for (const e of entries) e.mm = e.ring.map(toMm);
 
-  nestingOf(entries.map((e) => e.mm)).forEach(({ parent, depth }, i) => {
+  nestingBySet(
+    entries.map((e) => e.mm),
+    entries.map((e) => e.region.piece ?? null)
+  ).forEach(({ parent, depth }, i) => {
     entries[i].parent = entries[parent] || null;
     entries[i].depth = depth;
   });

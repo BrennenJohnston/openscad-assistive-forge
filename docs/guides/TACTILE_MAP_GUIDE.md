@@ -74,7 +74,7 @@ The raised title stays empty for you to write: two full place names wrap onto se
 
 Choose **A map from your drawing** for a floor plan, a station drawing, a DXF or a traced photo. Its steps:
 
-1. **Choose the drawing.** The model's **Map file** control stands in this step. Choose an SVG, a DXF (converted on your device), or a photo saved as PNG or JPG, which the app traces into shapes. Until you choose one, the map uses the sample station. A photo can be cropped before it is traced: **Crop first** stands beside **Start conversion**, and **Next** waits until it is converted. A small picture is [enlarged before its lines are found](STANDARD_MODE_GUIDE.md#choosing-what-to-keep-from-a-photo). A line under the file then names your drawing and says how many shapes it has, with **Edit drawing as a map** under it; the button stands in every later step but the width's. The drawing is on the map as it is drawn, raised at the floor level, and the preview shows it.
+1. **Choose the drawing.** The model's **Map file** control stands in this step. Choose an SVG, a DXF (converted on your device), or a photo saved as PNG or JPG, which the app traces into shapes. Until you choose one, the map uses the sample station. A photo can be cropped before it is traced: **Crop first** stands beside **Start conversion**, and **Next** waits until it is converted. A small picture is [enlarged before its lines are found](STANDARD_MODE_GUIDE.md#choosing-what-to-keep-from-a-photo), and [lines that touch](#lines-that-touch) come apart. A line under the file then names your drawing and says how many shapes it has, with **Edit drawing as a map** under it; the button stands in every later step but the width's. The drawing is on the map as it is drawn, raised at the floor level, and the preview shows it.
 2. **The drawing's real width.** **Drawing width (mm)** fills itself from the file when the file says how wide it is (a DXF in millimeters, an SVG with a width in mm, cm or inches); otherwise it starts at 480 mm, the sample's width, or at less for a tall drawing. Type the real width of the drawing, and the map changes to that size. When you change it, the app says what one drawing unit is in millimeters.
 3. **Class the shapes.** If the map is right as it is drawn, go on to the next step. To raise a line higher, make a shape a symbol or take one off, press **Edit drawing as a map**. The [editor](#the-draft-in-the-editor) opens with every shape of the drawing as a row. Those on the map start at Area, the floor level; the paper around a drawing, the space inside an outline and white drawn on black start at Ignore. Give another class to the shapes you want to change, one at a time or many at once with **Choose several**. A thin line is easier to find by a press on the picture: a press close beside it picks the line. **Symbol set** stands in this step too, as in a place map; **SeaTac station symbols** suits a station drawing.
 4. **Apply classes.** In the editor, press **Apply classes**. The editor closes, the app says how many features the plan now holds and how many shapes were ignored, the plates rebuild their summary, and the preview shows the map. This step says what is on the map. **Next** waits only when every shape is set to Ignore.
@@ -91,6 +91,16 @@ What a class does to a drawn shape:
 The map is as big as the shapes you keep, plus half the width of the widest line class among them, so a wall along the edge stays on the plate. A drawing's margins add nothing. If you want a margin, draw a border and give it a class. Pressing **Edit drawing as a map** again reopens the editor on the same drawing with the classes you applied; choosing another file for the Map file replaces the drawing.
 
 **Crop**, in the editor's toolbar, cuts the drawing down to a part of it: four sliders take its edges off. The shapes that stay keep their class and their size, so **Drawing width** comes down with the drawing, and **Undo crop** takes the last crop back. A map is at least 100 mm wide and 75 mm tall; if the part you keep comes out smaller, a larger **Drawing width** brings it up. A photo is cut as the shapes it became. To trace a part of it afresh, crop it in step 1 instead.
+
+### Lines that touch
+
+The wires of a circuit diagram touch, and so do the walls of a floor plan. Converted as they are, they are one shape with one class. **Separate the lines**, with the conversion's other settings in step 1, sets them apart, so one wire can stand higher than the rest:
+
+- A line runs on through a crossing, and ends where it meets the side of another.
+- A dot where lines meet is a shape of its own. So is a part drawn solid, such as the triangle of a diode, and a word written over a line.
+- A line that stops within one and a half of its widths of another, pointing at it, is joined to it. A bigger gap stays as drawn.
+
+Lettering and other marks under 15 mm stay whole. The switch starts on and works in **Line art**; to keep the lines as they are, turn it off and press **Convert again**. A drawing that would come apart into more than 400 pieces stays joined, and the line under the settings says so.
 
 ## Where the map data comes from
 

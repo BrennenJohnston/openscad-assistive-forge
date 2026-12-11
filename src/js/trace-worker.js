@@ -32,7 +32,9 @@
  *
  * There are two tracing engines behind one message shape. `engine: 'potrace'`
  * takes the one-bit ink mask straight to the Forge-built Potrace wasm;
- * anything else goes to imagetracerjs. Potrace draws in one color, so it can
+ * anything else goes to imagetracerjs. A map's Line art asks for its lines set
+ * apart first (`separateLines`, line-separation.js), and Potrace then draws
+ * each piece by itself. Potrace draws in one color, so it can
  * only answer for the ink modes - Standard keeps the picture's colors and
  * Colors is a different road entirely, and both stay with imagetracerjs. When
  * Potrace is asked for and cannot answer, the reply SAYS which engine ran
@@ -303,16 +305,36 @@ self.onmessage = async (event) => {
     if (usePotrace) {
       // Loaded only when it is used, so a visitor who never asks for it never
       // fetches the wasm.
-      const { trace, pathDataToSvg, FORGE_POTRACE_SETTINGS } =
+      const { trace, traceSeparated, pathDataToSvg, FORGE_POTRACE_SETTINGS } =
         await import('./potrace-trace.js');
-      const pathData = await trace(inkMask, pixels.width, pixels.height, {
+      const settings = {
         ...FORGE_POTRACE_SETTINGS,
         // The speck floor, so Potrace drops what the mask already
         // dropped and the two engines agree on what a speck is.
         ...(turdsize !== undefined ? { turdsize } : {}),
         ...(potraceOverrides || {}),
-      });
-      svg = pathDataToSvg(pathData, pixels.width, pixels.height);
+      };
+      // A map's line drawing comes apart into its lines when the host asks.
+      if (inkAt.separateLines && inkAt.mode === 'lineart') {
+        const apart = await traceSeparated(
+          inkMask,
+          pixels.width,
+          pixels.height,
+          inkAt.mmPerPixel,
+          settings
+        );
+        if (apart) summary = { ...summary, separated: apart.separated };
+        svg = apart?.svg;
+      }
+      if (svg === undefined) {
+        const pathData = await trace(
+          inkMask,
+          pixels.width,
+          pixels.height,
+          settings
+        );
+        svg = pathDataToSvg(pathData, pixels.width, pixels.height);
+      }
       // One color: there is no lightest layer to drop, and dropping the only
       // path there is would erase the drawing.
       filterForeground = false;

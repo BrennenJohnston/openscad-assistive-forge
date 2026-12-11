@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   One Undo takes it back.
 - **Crop**, in the editor of a map from your drawing, cuts the drawing down
   to a part of it; the shapes that stay keep their class and their size.
+- **Separate the lines**, for a picture that becomes a map: lines that touch
+  come apart, so one wire of a circuit diagram can stand higher than the
+  rest, and a line that stops just short of another is joined to it.
 
 ### Fixed
 
@@ -44,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bed grid no longer shows through it, and its top no longer shows its
   underside color in bands. Seen from below, the grid no longer draws across
   a model.
+- The settings for converting a picture keep to their column on a phone held
+  sideways, where their words ran off its edge.
 - The grid opacity setting takes at once and outlives a bed size change,
   where it waited for a theme change or a reload.
 

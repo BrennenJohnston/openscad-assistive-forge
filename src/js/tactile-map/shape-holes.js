@@ -31,6 +31,23 @@ export function cutsOf(elements, rings) {
 }
 
 /**
+ * The piece each shape is a ring of, in a drawing whose touching lines were
+ * set apart (a path that says `data-piece`); null for any other shape. Pieces
+ * lie over each other where lines cross, so one is never inside another.
+ *
+ * @param {Array<{element: Element}>} elements - As analyzeSvg finds them
+ * @returns {Array<number|null>}
+ */
+export function piecesOf(elements) {
+  const pieces = new Map();
+  return elements.map(({ element }) => {
+    if (!element?.hasAttribute?.('data-piece')) return null;
+    if (!pieces.has(element)) pieces.set(element, pieces.size);
+    return pieces.get(element);
+  });
+}
+
+/**
  * Mark every entry `hole` (true or false) and list its own holes in `holes`.
  *
  * A ring directly inside a shape's ring, of the shape's class or ignored, is

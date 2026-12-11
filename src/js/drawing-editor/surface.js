@@ -63,7 +63,7 @@ import { createRegionCanvas, TOOLS } from './canvas.js';
 import { centerInScroller, NAVIGATION_TOOLS } from './navigation.js';
 import { createFootWatch } from './messages-bar-foot.js';
 import { MAP_CLASSES } from '../tactile-map/map-classes.js';
-import { cutsOf, markHoles } from '../tactile-map/shape-holes.js';
+import { cutsOf, markHoles, piecesOf } from '../tactile-map/shape-holes.js';
 import { fitRoute, routeLengthM } from '../tactile-map/route.js';
 
 /** The color engine, loaded once, on the first stencil open. */
@@ -1123,6 +1123,8 @@ export function createDrawingEditor({
   let mapRings = [];
   /** How each of its shapes cuts the one it is drawn on (shape-holes.js). */
   let mapCuts = [];
+  /** The piece each of its shapes is a ring of, with its lines set apart. */
+  let mapPieces = [];
   // A draft (a plan from OpenStreetMap): the Class menu's last entry reads
   // Off and Apply says how many features are on.
   let isDraft = false;
@@ -1512,6 +1514,7 @@ export function createDrawingEditor({
         mapElements = analysis?.elements || [];
         mapRings = [];
         mapCuts = [];
+        mapPieces = [];
         mapClasses.clear();
         markMoves.clear();
         route = [];
@@ -1798,6 +1801,7 @@ export function createDrawingEditor({
       mapElements = [];
       mapRings = [];
       mapCuts = [];
+      mapPieces = [];
       removeClassSelects();
       mapGroups.hidden = true;
     }
@@ -2856,7 +2860,13 @@ export function createDrawingEditor({
       list.push({ key: String(i), d, bbox, interior });
     });
     // A draft's shapes are the map's own, with no holes to find.
-    const nesting = isDraft ? [] : geometry.nestingOf(rings.map((r) => r.ring));
+    mapPieces = isDraft ? [] : piecesOf(mapElements);
+    const nesting = isDraft
+      ? []
+      : geometry.nestingBySet(
+          rings.map((r) => r.ring),
+          rings.map((r) => mapPieces[r.i])
+        );
     mapRings = nesting.map(({ parent }, n) => ({ i: rings[n].i, parent }));
     mapCuts = isDraft ? [] : cutsOf(mapElements, mapRings);
     canvas.setView('plan');
@@ -3212,6 +3222,7 @@ export function createDrawingEditor({
         name: nameOfOriginal(orig),
         class: mapClasses.get(orig) || 'ignore',
         ...(mapCuts[orig] ? { cut: mapCuts[orig] } : {}),
+        ...(mapPieces[orig] != null ? { piece: mapPieces[orig] } : {}),
         pathData,
         rings: pathData ? geometry.ringsFromPathData(pathData) : [],
       };

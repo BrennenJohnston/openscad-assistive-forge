@@ -562,6 +562,9 @@ test.describe('the three map types end to end', () => {
       x.strokeStyle = '#000';
       x.lineWidth = 2;
       x.strokeRect(60, 50, 160, 120);
+      x.beginPath();
+      x.arc(180, 110, 20, 0, 2 * Math.PI);
+      x.stroke();
       for (const [x0, y0, x1, y1] of [
         [20, 50, 60, 50],
         [220, 110, 280, 110],
@@ -665,21 +668,23 @@ test.describe('the three map types end to end', () => {
     ).not.toHaveCount(0);
     // A press four pixels off a line, on the open ground beside it, is for
     // the line: its Class menu takes the focus.
-    const beside = await lines.first().evaluate((path) => {
-      const m = path.getScreenCTM();
+    const beside = await lines.evaluateAll((paths) => {
       const lookAt = (x, y) => document.elementFromPoint(x, y)?.dataset.look;
-      const all = path.getTotalLength();
-      for (let i = 0; i < 400; i += 1) {
-        const p = path.getPointAtLength((all * i) / 400);
-        const [x, y] = [m.a * p.x + m.e, m.d * p.y + m.f];
-        for (const [dx, dy] of [
-          [4, 0],
-          [-4, 0],
-          [0, 4],
-          [0, -4],
-        ]) {
-          if (lookAt(x + dx, y + dy) === 'opening')
-            return { x: x + dx, y: y + dy, key: path.dataset.region };
+      for (const path of paths) {
+        const m = path.getScreenCTM();
+        const all = path.getTotalLength();
+        for (let i = 0; i < 400; i += 1) {
+          const p = path.getPointAtLength((all * i) / 400);
+          const [x, y] = [m.a * p.x + m.e, m.d * p.y + m.f];
+          for (const [dx, dy] of [
+            [4, 0],
+            [-4, 0],
+            [0, 4],
+            [0, -4],
+          ]) {
+            if (lookAt(x + dx, y + dy) === 'opening')
+              return { x: x + dx, y: y + dy, key: path.dataset.region };
+          }
         }
       }
       return null;
@@ -727,6 +732,144 @@ test.describe('the three map types end to end', () => {
       /^(One plate|\d+ plates) of /,
       { timeout: 10000 }
     );
+  });
+
+  test('a circuit diagram: its wires come apart as it is converted, one is raised by itself, and the switch keeps them together', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    // A chip, a wire that stops three pixels short of it, and a wire that
+    // crosses that one: everything but the gap touches.
+    const picture = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1000;
+      c.height = 800;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 1000, 800);
+      x.fillStyle = '#000';
+      x.strokeStyle = '#000';
+      x.lineWidth = 8;
+      x.strokeRect(604, 204, 292, 392);
+      x.fillRect(100, 396, 497, 8);
+      x.fillRect(346, 100, 8, 600);
+      x.fillRect(346, 692, 400, 8);
+      x.fillRect(742, 600, 8, 100);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.setInputFiles('#param-map_file', {
+      name: 'circuit.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    const start = page.locator('.trace-progress-start');
+    const held = page.locator('#tactileMapDrawingHeld');
+    const said = page.locator('.ink-controls-summary').first();
+    const apart = page.getByLabel('Separate the lines');
+    const convert = async () => {
+      await start.click();
+      await expect(start).toHaveText('Convert again', { timeout: 60000 });
+      await expect(held).toHaveText(/^Your drawing: circuit\.svg, /, {
+        timeout: 60000,
+      });
+    };
+    await expect(start).toHaveText('Start conversion', { timeout: 30000 });
+    await expect(apart).toBeChecked();
+    await convert();
+    await expect(said).toContainText(
+      'Lines that touch were separated: 3 lines. 1 small gap was joined.'
+    );
+    await expect(held).toHaveText('Your drawing: circuit.svg, 4 shapes.');
+    await axeClean(page, 'circuit step 1');
+
+    await nextStep(page, 2, "The drawing's real width");
+    await nextStep(page, 3, 'Class the shapes');
+    await tabTo(page, '#tactileMapEditDrawing');
+    await page.keyboard.press('Enter');
+    const surface = page.locator('#drawingEditorSurface');
+    await expect(surface.locator('.drawing-editor').first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const selects = surface.locator('.drawing-editor-class-select');
+    const regions = surface.locator('[data-layer="regions"] path');
+    await expect(regions).toHaveCount(4);
+    // The wire across, found by a press on it, left of the one it crosses.
+    const across = await regions.evaluateAll((all) => {
+      const boxes = all.map((p) => ({ p, b: p.getBoundingClientRect() }));
+      const { p, b } = boxes
+        .filter(({ b }) => b.height < 30)
+        .sort((m, n) => n.b.width - m.b.width)[0];
+      return {
+        key: p.dataset.region,
+        x: b.left + b.width * 0.2,
+        y: b.top + b.height / 2,
+      };
+    });
+    await page.mouse.click(across.x, across.y);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.dataset.original))
+      .toBe(across.key);
+    await page.evaluate(() => document.activeElement.blur());
+    await selects.nth(Number(across.key)).selectOption('wall');
+    await expect(
+      surface.locator('[data-layer="regions"] path[data-look="level-3-line"]')
+    ).toHaveCount(1);
+    await surface.locator('.drawing-editor-apply').click();
+    await expect(surface).toBeHidden();
+    // One wire at the wall's height, whole: across the one it crosses and up
+    // to the middle of the chip's side. The rest stays at the floor.
+    const lines = await page.evaluate(() => {
+      const { plan } =
+        document.getElementById('tactileMapPanel').__forgeMapPanel;
+      const wall = plan.features.filter((f) => f.class === 'wall');
+      const xs = wall.flatMap((f) => (f.points || []).map(([x]) => x));
+      return {
+        classes: plan.features.map((f) => f.class).sort(),
+        walls: wall.map((f) => f.kind),
+        long: (Math.max(...xs) - Math.min(...xs)) / plan.size.w,
+      };
+    });
+    expect(lines.classes).toEqual(['area', 'area', 'wall']);
+    expect(lines.walls).toEqual(['line']);
+    // 100 to 604 of a drawing from 100 to 900.
+    expect(lines.long).toBeGreaterThan(0.58);
+    expect(lines.long).toBeLessThan(0.66);
+
+    // With the switch off the wires are the one shape they touch to make.
+    await page.locator('#tactileMapSteps-back').click();
+    await page.locator('#tactileMapSteps-back').click();
+    await apart.focus();
+    await page.keyboard.press('Space');
+    await expect(apart).not.toBeChecked();
+    await convert();
+    await expect(said).not.toContainText('separated');
+    await expect(said).not.toContainText('gap');
+    await expect(
+      page.locator('.ink-controls input[type="radio"][value="colours"]')
+    ).toBeVisible();
+    await page
+      .locator('.ink-controls input[type="radio"][value="colours"]')
+      .check();
+    await expect(apart).toBeDisabled();
+    await expect(page.locator('label', { has: apart })).toHaveCSS(
+      'opacity',
+      '0.5'
+    );
+
+    // On a phone held sideways the settings keep to their column.
+    await page.setViewportSize({ width: 844, height: 390 });
+    const pastTheEdge = () =>
+      page.locator('.ink-controls').evaluate((panel) => {
+        const { right } = panel.getBoundingClientRect();
+        return [...panel.querySelectorAll('*')]
+          .filter((el) => el.getBoundingClientRect().right > right)
+          .map((el) => el.id || el.className);
+      });
+    await expect.poll(pastTheEdge).toEqual([]);
   });
 
   test('a station drawing: every station class, turnstiles and an escalator turned as drawn, my SeaTac set in step 3, and the key in its words', async ({

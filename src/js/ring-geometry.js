@@ -426,6 +426,29 @@ export function nestingOf(rings) {
 }
 
 /**
+ * nestingOf for rings in sets that may lie over each other: a ring is inside
+ * a ring of its own set only.
+ *
+ * @param {Array<Array<{x: number, y: number}>>} rings
+ * @param {Array<*>} sets - The set each ring is of
+ * @returns {Array<{parent: number, depth: number}>} parent -1 at the top
+ */
+export function nestingBySet(rings, sets) {
+  const bySet = new Map();
+  sets.forEach((set, n) => {
+    if (!bySet.has(set)) bySet.set(set, []);
+    bySet.get(set).push(n);
+  });
+  const found = [];
+  for (const own of bySet.values()) {
+    nestingOf(own.map((n) => rings[n])).forEach(({ parent, depth }, k) => {
+      found[own[k]] = { parent: parent < 0 ? -1 : own[parent], depth };
+    });
+  }
+  return found;
+}
+
+/**
  * Ramer-Douglas-Peucker, through the one clipper2 simplifier that works.
  *
  * @param {Array<Array<{x: number, y: number}>>} rings

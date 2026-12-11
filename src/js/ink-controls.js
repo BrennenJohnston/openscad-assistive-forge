@@ -177,6 +177,42 @@ export function specksSentence(summary) {
 }
 
 /**
+ * What came apart when a map's lines were separated (A11Y: announced with
+ * the summary).
+ *
+ * @param {{separated?: {lines?: number, dots?: number, solids?: number,
+ *   gaps?: number, tooMany?: boolean}}|null} summary
+ * @returns {string} Empty when nothing was separated and nothing stopped it
+ */
+export function separatedSentence(summary) {
+  const found = summary && summary.separated;
+  if (!found) return '';
+  if (found.tooMany) {
+    return 'The lines were left joined: there are too many to separate.';
+  }
+  const parts = [
+    [found.lines, 'line', 'lines'],
+    [found.dots, 'dot', 'dots'],
+    [found.solids, 'solid part', 'solid parts'],
+  ]
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const list =
+    parts.length > 1
+      ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+      : parts[0];
+  const said = list ? [`Lines that touch were separated: ${list}.`] : [];
+  if (found.gaps > 0) {
+    said.push(
+      found.gaps === 1
+        ? '1 small gap was joined.'
+        : `${found.gaps} small gaps were joined.`
+    );
+  }
+  return said.join(' ');
+}
+
+/**
  * What was taken off the picture, when a credit line was found.
  *
  * Always plural: the rule that finds one needs at least eight shapes, so
@@ -286,6 +322,9 @@ export function filamentSentence(
  *   waits for are one announcement
  * @param {Function} [deps.startLabel] - The name of that press: Start
  *   conversion before anything has run, Convert again after
+ * @param {boolean} [deps.separation] - Offer the switch that sets touching
+ *   lines apart. A map's drawing asks for it, where each line takes a class
+ *   of its own; a charm's drawing is one piece and never does
  * @returns {{element: HTMLElement, getSettings: Function, setSummary: Function, setBusy: Function}}
  */
 export function createInkControls({
@@ -295,6 +334,7 @@ export function createInkControls({
   purpose = 'relief',
   runsBySelf = () => true,
   startLabel = () => 'Convert again',
+  separation = false,
 }) {
   const id = (suffix) => `${idPrefix}-${suffix}`;
   const words = wordsFor(purpose);
@@ -309,6 +349,9 @@ export function createInkControls({
     // camera's (setPictureClass), then on; a person can turn either off.
     smooth: false,
     speckFloor: false,
+    // On from the start where it is offered: a map's lines are what its
+    // classes are for. A host that does not offer it never sends the key.
+    ...(separation ? { separateLines: true } : {}),
   };
 
   const root = document.createElement('div');
@@ -471,6 +514,17 @@ export function createInkControls({
     'Pieces smaller than a tenth of a square millimeter at the printed size cannot print. Turn this off if the small pieces are letters.'
   );
   sliders.append(smooth.wrap, speck.wrap);
+  const lines = separation
+    ? makeSwitch(
+        'lines',
+        'Separate the lines',
+        'Lines that touch come apart, so each can have its own class, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.'
+      )
+    : null;
+  if (lines) {
+    lines.input.checked = true;
+    sliders.appendChild(lines.wrap);
+  }
 
   const summaryEl = document.createElement('p');
   summaryEl.className = 'ink-controls-summary';
@@ -596,6 +650,8 @@ export function createInkControls({
     // Light and dark builds no ink mask, so there is nothing for the
     // speck floor to floor there; a switch that changes nothing is disabled.
     speck.input.disabled = settings.mode === 'standard';
+    // Only Line art keeps lines as lines.
+    if (lines) lines.input.disabled = settings.mode !== 'lineart';
   };
   const emit = () => {
     syncEnabled();
@@ -670,6 +726,13 @@ export function createInkControls({
     sayChange(`${speck.labelText}: ${settings.speckFloor ? 'on' : 'off'}`);
     emit();
   });
+  if (lines) {
+    lines.input.addEventListener('change', () => {
+      settings.separateLines = lines.input.checked;
+      sayChange(`${lines.labelText}: ${settings.separateLines ? 'on' : 'off'}`);
+      emit();
+    });
+  }
 
   return {
     element: root,
@@ -729,6 +792,10 @@ export function createInkControls({
       if (typeof next.speckFloor === 'boolean') {
         settings.speckFloor = next.speckFloor;
         speck.input.checked = next.speckFloor;
+      }
+      if (lines && typeof next.separateLines === 'boolean') {
+        settings.separateLines = next.separateLines;
+        lines.input.checked = next.separateLines;
       }
       syncEnabled();
     },
@@ -802,7 +869,15 @@ export function createInkControls({
       // out, in the same sentence.
       const worked = workedSentence(summary && summary.working);
       const specks = specksSentence(summary);
-      summaryEl.textContent = [sentence, filament, credit, worked, specks]
+      const separated = separatedSentence(summary);
+      summaryEl.textContent = [
+        sentence,
+        separated,
+        filament,
+        credit,
+        worked,
+        specks,
+      ]
         .filter(Boolean)
         .join(' ');
 
@@ -820,7 +895,7 @@ export function createInkControls({
       }
       if (extras.quiet) return;
       say(
-        [sentence, credit, worked, specks, ...warnings]
+        [sentence, separated, credit, worked, specks, ...warnings]
           .filter(Boolean)
           .join(' ')
       );

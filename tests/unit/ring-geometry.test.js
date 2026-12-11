@@ -14,6 +14,7 @@ import {
   regionArea,
   centroid,
   buildRingTree,
+  nestingBySet,
   nestingOf,
   simplify,
   ringsFromPathData,
@@ -372,5 +373,31 @@ describe('nestingOf: containment on the rings as given', () => {
       { parent: -1, depth: 0 },
       { parent: -1, depth: 0 },
     ])
+  })
+})
+
+describe('nestingBySet: containment within a set only', () => {
+  const box = (x0, y0, x1, y1) => [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ]
+
+  it('a ring is inside a ring of its own set, and answers by its place in the list', () => {
+    const rings = [
+      box(0, 0, 100, 100),
+      box(20, 20, 30, 30),
+      box(10, 10, 90, 90),
+      box(22, 22, 28, 28),
+    ]
+    expect(nestingBySet(rings, ['a', 'b', 'a', 'b'])).toEqual([
+      { parent: -1, depth: 0 },
+      { parent: -1, depth: 0 },
+      { parent: 0, depth: 1 },
+      { parent: 1, depth: 1 },
+    ])
+    expect(nestingBySet(rings, [null, null, null, null])).toEqual(nestingOf(rings))
+    expect(nestingBySet([], [])).toEqual([])
   })
 })

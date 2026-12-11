@@ -308,6 +308,8 @@ test.describe('What to keep from a picture', () => {
   test('the panel passes an accessibility scan', async ({ page }) => {
     test.setTimeout(180000);
     await openPicture(page, BLUE_FIELD);
+    // A map's lines take a class each; a charm is one piece.
+    await expect(page.getByLabel('Separate the lines')).toHaveCount(0);
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

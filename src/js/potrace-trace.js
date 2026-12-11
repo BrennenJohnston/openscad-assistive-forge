@@ -181,6 +181,120 @@ export function pathDataToSvg(pathData, width, height) {
 }
 
 /**
+ * Path data from trace(), moved by (dx, dy): a piece traced in a box of its
+ * own goes back to its place in the picture. The glue writes absolute M, C,
+ * L and Z only, so every number is one of an x, y pair.
+ *
+ * @param {string} pathData from trace()
+ * @param {number} dx
+ * @param {number} dy
+ * @returns {string}
+ */
+export function shiftPathData(pathData, dx, dy) {
+  if (!pathData || (!dx && !dy)) return pathData;
+  let isX = false;
+  return pathData.replace(/-?\d*\.?\d+/g, (text) => {
+    isX = !isX;
+    return String(+(Number(text) + (isX ? dx : dy)).toFixed(3));
+  });
+}
+
+/** What a piece set apart can be (line-separation.js). */
+const PIECE_KINDS = new Set(['line', 'dot', 'solid']);
+
+/**
+ * The envelope for a drawing whose lines were set apart: each piece a path
+ * of its own that says so (`data-piece`), then the ink left as it was. The
+ * pieces overlap where lines cross, and a reader told by `data-piece` knows a
+ * piece's holes are the rings of its own path only.
+ *
+ * @param {Array<{kind: 'line'|'dot'|'solid', pathData: string}>} pieces
+ * @param {string} restData path data of the ink left whole; may be empty
+ * @param {number} width pixels
+ * @param {number} height pixels
+ * @returns {string}
+ */
+export function piecesToSvg(pieces, restData, width, height) {
+  const shapes = [];
+  for (const piece of pieces) {
+    if (!piece.pathData || !PIECE_KINDS.has(piece.kind)) continue;
+    shapes.push(
+      `<path data-piece="${piece.kind}" fill="rgb(0,0,0)" fill-rule="evenodd" d="${piece.pathData}"/>`
+    );
+  }
+  if (restData) {
+    shapes.push(
+      `<path fill="rgb(0,0,0)" fill-rule="evenodd" d="${restData}"/>`
+    );
+  }
+  return (
+    `<svg width="${width}" height="${height}" version="1.1" ` +
+    `xmlns="http://www.w3.org/2000/svg">${shapes.join('')}</svg>`
+  );
+}
+
+/**
+ * A line drawing traced with its lines set apart (line-separation.js): each
+ * in its own box and put back in place, and the ink that stayed together as
+ * it always was.
+ *
+ * @param {Uint8Array|Uint8ClampedArray} mask one byte per pixel, non-zero is ink
+ * @param {number} width pixels
+ * @param {number} height pixels
+ * @param {number} mmPerPixel the printed size of a pixel, when it is known
+ * @param {object} settings as trace() takes them
+ * @param {Function} [traceMask] what traces a mask
+ * @returns {Promise<{svg?: string, separated: {lines?: number, dots?: number,
+ *   solids?: number, gaps?: number, tooMany?: boolean}}|null>} null when the
+ *   drawing had nothing to set apart; no `svg` when it had too much
+ */
+export async function traceSeparated(
+  mask,
+  width,
+  height,
+  mmPerPixel,
+  settings,
+  traceMask = trace
+) {
+  const { separateLines, pieceMask, SEPARATE_MIN_SIDE_MM } =
+    await import('./line-separation.js');
+  const split = separateLines(mask, width, height, {
+    minSidePx:
+      mmPerPixel > 0
+        ? Math.max(8, Math.round(SEPARATE_MIN_SIDE_MM / mmPerPixel))
+        : undefined,
+  });
+  if (split.tooMany) return { separated: { tooMany: true } };
+  if (!split.pieces.length && !split.gaps) return null;
+  const pieces = [];
+  for (const piece of split.pieces) {
+    const pathData = await traceMask(
+      pieceMask(piece),
+      piece.width,
+      piece.height,
+      settings
+    );
+    if (pathData) {
+      pieces.push({
+        kind: piece.kind,
+        pathData: shiftPathData(pathData, piece.x, piece.y),
+      });
+    }
+  }
+  const rest = await traceMask(split.rest, width, height, settings);
+  const count = (kind) => pieces.filter((p) => p.kind === kind).length;
+  return {
+    svg: piecesToSvg(pieces, rest, width, height),
+    separated: {
+      lines: count('line'),
+      dots: count('dot'),
+      solids: count('solid'),
+      gaps: split.gaps,
+    },
+  };
+}
+
+/**
  * How many closed shapes a piece of path data holds. Each 'M' starts one, so
  * this counts boundaries and holes alike.
  *
