@@ -626,11 +626,10 @@ class MapPanel {
     this.fileHome = null;
     this.fileSlot = null;
     this.customizerObserver = null;
-    // For Undo: the map as the history last knew it, the parameters before
-    // this panel wrote a change of it, how many changes are still under way,
-    // and whether a file chosen in the control, recorded there, made this one.
+    // For Undo: the map as the history last knew it, how many changes are
+    // still under way, and whether a file chosen in the control, recorded
+    // there, made this one.
     this.noted = null;
-    this.beforeWrites = null;
     this.underWay = 0;
     this.fileChosen = false;
   }
@@ -830,14 +829,14 @@ class MapPanel {
 
   /**
    * A change of the map is a step for Undo: recorded once it has settled,
-   * with the map and the parameters as they were before it.
+   * with the map as it was before it.
+   * @param {Object} [parameters] - As they were before it, when it set one
    */
-  noteStep(parameters = this.beforeWrites || undefined) {
+  noteStep(parameters) {
     // The type chooser stands over the map last made, which is still it.
     if (this.underWay || !this.mapType || !stateManager.historyEnabled) return;
     const was = this.noted;
     this.noted = this.workNow();
-    this.beforeWrites = null;
     const recorded = this.fileChosen;
     this.fileChosen = false;
     if (was && !recorded && changeWords(was, this.noted))
@@ -884,7 +883,6 @@ class MapPanel {
     if (this.address?.refs?.steep) this.address.refs.steep.checked = work.steep;
     if (work.plan !== now.plan) this.plate = 'whole';
     this.noted = work;
-    this.beforeWrites = null;
     this.fileChosen = false;
     this.syncControls(work.mapType !== now.mapType);
     const file = this.fileDiffers(parameters);
@@ -5016,7 +5014,6 @@ class MapPanel {
 
   update() {
     if (!this.el) return;
-    this.beforeWrites ??= stateManager.getState()?.parameters ?? null;
     const { labeled, built, sheet, moved, arrowColumn } = this.clearedPlan(
       this.labeled()
     );

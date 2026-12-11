@@ -4740,6 +4740,66 @@ describe('Undo and Redo of a map', () => {
     expect(said[1]).toMatch(/^Redid: map size → 220 x \d+ mm$/);
   });
 
+  it('takes a typed map size back one field at a time', async () => {
+    mount({ type: 'place', config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    panel().showSize();
+    type('tactileMapSizeW', '220');
+    type('tactileMapSizeH', '180');
+    expect(panel().typedSize).toEqual({ w: 220, h: 180 });
+    await undo();
+    expect(panel().typedSize.w).toBe(220);
+    expect(panel().typedSize.h).not.toBe(180);
+    await undo();
+    expect(panel().typedSize).toBeNull();
+  });
+
+  it('leaves a control changed while a map is made as it was set', async () => {
+    let made;
+    const work = panel().asOneStep(
+      () =>
+        new Promise((done) => {
+          made = done;
+        })
+    );
+    panel().schedule(0);
+    await settled();
+    person({ base_thickness_mm: '0.8' });
+    type('tactileMapMargin', '20');
+    made();
+    await work;
+    await settled();
+    await undo();
+    expect(panel().marginMm).toBe(10);
+    expect(params().base_thickness_mm).toBe('0.8');
+  });
+
+  it('leaves a control changed during Generate as it was set', async () => {
+    stateManager.historyEnabled = false;
+    panel().schedule(0);
+    await settled();
+    stateManager.historyEnabled = true;
+    person({ base_thickness_mm: '0.8' });
+    type('tactileMapMargin', '20');
+    await settled();
+    await undo();
+    expect(panel().marginMm).toBe(10);
+    expect(params().base_thickness_mm).toBe('0.8');
+  });
+
+  it('ends with the panel: Undo is the plain Customizer again', async () => {
+    const mine = panel();
+    destroyMapPanel();
+    stateManager.clearHistory();
+    const was = params().base_thickness_mm;
+    person({ base_thickness_mm: '0.8' });
+    const noted = vi.spyOn(mine, 'noteStep');
+    stateManager.undo();
+    expect(params().base_thickness_mm).toBe(was);
+    expect(noted).not.toHaveBeenCalled();
+  });
+
   it('puts the symbol set back, its button and its symbols', async () => {
     mount({ type: 'place' });
     stateManager.clearHistory();
