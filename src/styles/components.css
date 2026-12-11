@@ -14649,7 +14649,7 @@ body.tutorial-body-locked {
   gap: var(--space-sm);
 }
 
-/* The two photo defaults as switches. The label wraps the switch and
+/* The settings that are on or off, as switches. The label wraps the switch and
    its words, so the whole line is the target; the help sits under it. */
 .ink-slider-row.ink-switch-row {
   grid-template-columns: 1fr;
