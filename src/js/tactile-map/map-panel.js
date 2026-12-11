@@ -683,6 +683,7 @@ class MapPanel {
         this.refitShown();
         this.syncCover();
         this.steps?.refresh();
+        stateManager.updateUndoRedoButtons();
       },
       plateSize: () => this.draftSize(),
       frameMiddle: () => this.frameMiddle(),
@@ -807,8 +808,22 @@ class MapPanel {
         !changeWords(work, this.noted) &&
         !this.fileDiffers(parameters),
       own: () => this.writtenNames(),
+      unsaved: () => this.placeStarted(),
     });
     this.schedule(0);
+  }
+
+  /** Whether a place is typed or chosen, or its data read: no step of Undo. */
+  placeStarted() {
+    const { address } = this;
+    if (!address) return false;
+    const { input, toInput } = address.refs;
+    return Boolean(
+      input.value.trim() ||
+      toInput.value.trim() ||
+      address.getPlace() ||
+      address.getData()
+    );
   }
 
   /** The map as it stands, for a step of the history to keep. */

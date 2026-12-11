@@ -126,6 +126,8 @@ export class StateManager {
     // The parameters the step last shown can set in the controls as they
     // stand; null when it needs the controls drawn again.
     this.setInPlace = null;
+    // Called as hasUnsavedWork() may have changed.
+    this.onUnsavedWork = null;
   }
 
   subscribe(callback) {
@@ -385,13 +387,14 @@ export class StateManager {
    * `work()` is what a step keeps, which the panel never changes afterwards;
    * `settle()` records a change of its own not recorded yet; `holds()` says
    * whether a step's work and parameters are those in use, for what the panel
-   * keeps; `own()` names the parameters the
-   * panel writes by itself; `restore()` takes a kept work back (none for a
-   * step from before the panel) with the parameters of its step, and answers
-   * with the parameters as they should be, the change in words, and whether
-   * the controls have to be drawn again to show it.
+   * keeps; `own()` names the parameters the panel writes by itself;
+   * `unsaved()` says whether it holds work that is no step of the history;
+   * `restore()` takes a kept work back (none for a step from before the
+   * panel) with the parameters of its step, and answers with the parameters
+   * as they should be, the change in words, and whether the controls have to
+   * be drawn again to show it.
    *
-   * @param {{work: () => object, settle: () => void, holds: (work: object|undefined, parameters: Object) => boolean, own: () => string[], restore: (work: object|undefined, parameters: Object) => {parameters: Object, said: string|null, redraw: boolean}}|null} partner - null when the panel has gone
+   * @param {{work: () => object, settle: () => void, holds: (work: object|undefined, parameters: Object) => boolean, own: () => string[], unsaved: () => boolean, restore: (work: object|undefined, parameters: Object) => {parameters: Object, said: string|null, redraw: boolean}}|null} partner - null when the panel has gone
    */
   setHistoryPartner(partner) {
     this.historyPartner = partner;
@@ -539,6 +542,15 @@ export class StateManager {
   }
 
   /**
+   * Whether closing the project would lose work: a change Undo can take
+   * back, or work in the panel that is no step of it.
+   * @returns {boolean}
+   */
+  hasUnsavedWork() {
+    return this.canUndo() || Boolean(this.historyPartner?.unsaved());
+  }
+
+  /**
    * Clear undo/redo history (e.g., on new file upload)
    */
   clearHistory() {
@@ -604,6 +616,7 @@ export class StateManager {
 
     undoBtn?.setAttribute('aria-disabled', String(!canUndo));
     redoBtn?.setAttribute('aria-disabled', String(!canRedo));
+    this.onUnsavedWork?.();
   }
 
   /**

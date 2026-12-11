@@ -857,6 +857,7 @@ describe('State Management', () => {
       settle: () => {},
       holds: (kept) => kept === work,
       own: () => ['plate'],
+      unsaved: () => false,
       restore: (kept, parameters) => {
         work = kept
         return { parameters, said: null, redraw: false }
@@ -874,6 +875,22 @@ describe('State Management', () => {
       state.setState({ parameters: { width: 50, plate: 'a' } })
       state.clearHistory()
       work = { name: 'first' }
+    })
+
+    it('has work to lose once there is a step, or the panel holds work that is none, and says when that may have changed', () => {
+      const heard = []
+      state.onUnsavedWork = () => heard.push(state.hasUnsavedWork())
+      state.setHistoryPartner(partner())
+      expect(state.hasUnsavedWork()).toBe(false)
+      change({ width: 20 })
+      expect(heard.at(-1)).toBe(true)
+      state.clearHistory()
+      expect(heard.at(-1)).toBe(false)
+      state.setHistoryPartner(partner({ unsaved: () => true }))
+      state.updateUndoRedoButtons()
+      expect(heard.at(-1)).toBe(true)
+      state.setHistoryPartner(null)
+      expect(state.hasUnsavedWork()).toBe(false)
     })
 
     it('gives the panel what it kept at each step, back and on again', () => {

@@ -3082,7 +3082,7 @@ async function initApp() {
   const syncMainPageName = () => {
     if (!mainPageBtn) return;
     const changes = Boolean(
-      stateManager.getState().uploadedFile && stateManager.canUndo()
+      stateManager.getState().uploadedFile && stateManager.hasUnsavedWork()
     );
     mainPageBtn.setAttribute(
       'aria-label',
@@ -3100,6 +3100,7 @@ async function initApp() {
       syncMainPageName();
     }
   });
+  stateManager.onUnsavedWork = syncMainPageName;
 
   // ═══════════════════════════════════════════════════════════════════════
   // First-visit gate: the critical initialization barrier
@@ -8988,10 +8989,11 @@ async function initApp() {
   // Back button - returns to welcome screen
   if (clearFileBtn) {
     clearFileBtn.addEventListener('click', async () => {
-      // Ask only when there is something to lose: a changed parameter or an
-      // edit in the code editor. A project only looked at closes at once.
+      // Ask only when there is something to lose: a changed parameter, work in
+      // a project's panel or an edit in the code editor. A project only
+      // looked at closes at once.
       const somethingToLose =
-        stateManager.canUndo() ||
+        stateManager.hasUnsavedWork() ||
         getEditorStateManager()?.getIsDirty?.() === true;
       if (!somethingToLose) {
         await closeProjectToWelcome();

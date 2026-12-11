@@ -4788,6 +4788,30 @@ describe('Undo and Redo of a map', () => {
     expect(params().base_thickness_mm).toBe('0.8');
   });
 
+  it('holds work to lose once an address is typed or a place chosen, none when only looked at', async () => {
+    mount({ type: 'place', config: { titleParam: 'title_text' } });
+    stateManager.clearHistory();
+    await settled();
+    expect(stateManager.hasUnsavedWork()).toBe(false);
+    const { input, toInput } = panel().address.refs;
+    for (const box of [input, toInput]) {
+      box.value = '3600 Ferry Place';
+      expect(stateManager.hasUnsavedWork()).toBe(true);
+      box.value = ' ';
+      expect(stateManager.hasUnsavedWork()).toBe(false);
+    }
+    const told = vi.fn();
+    stateManager.onUnsavedWork = () => told(stateManager.hasUnsavedWork());
+    panel().address.placeFromMap('address', {
+      name: 'Ferry Place',
+      lat: 43.6,
+      lon: -123.1,
+      words: 'Ferry Place',
+    });
+    expect(told).toHaveBeenLastCalledWith(true);
+    stateManager.onUnsavedWork = null;
+  });
+
   it('ends with the panel: Undo is the plain Customizer again', async () => {
     const mine = panel();
     destroyMapPanel();
