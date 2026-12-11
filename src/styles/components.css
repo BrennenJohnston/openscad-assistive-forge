@@ -14705,6 +14705,7 @@ body.tutorial-body-locked {
 
 .ink-slider {
   grid-area: slider;
+  width: 100%;
   min-height: var(--size-touch-target);
 }
 
@@ -14777,7 +14778,7 @@ body.tutorial-body-locked {
   }
 
   .ink-slider-row {
-    grid-template-columns: 1fr 5rem;
+    grid-template-columns: minmax(0, 1fr) 5rem;
     grid-template-areas:
       'label label'
       'slider number'
