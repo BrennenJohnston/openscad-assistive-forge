@@ -3279,13 +3279,36 @@ describe('the map Make the map drafts', () => {
     const draft = getMapPlan();
     expect(draft.features.length).toBeGreaterThan(0);
     expect(params().title_text).toBe('');
+    const { steps } = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    steps.show(4);
+    const said = vi.spyOn(stateManager, 'announceChange');
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
     stateManager.undo();
+    // No map to check and print: the step that makes it again, and it says so.
+    expect(steps.index()).toBe(3);
+    expect(document.activeElement).toBe(button);
+    expect(said.mock.lastCall[0]).toBe(
+      "Undid: the map's shapes. Step 4 of 5: Make the map"
+    );
+    button.remove();
+    said.mockRestore();
     expect(getMapPlan().meta.waiting).toBe(true);
     expect(params().title_text).toBe('NO MAP YET');
     expect(stateManager.canUndo()).toBe(false);
     stateManager.redo();
     expect(getMapPlan()).toBe(draft);
     expect(params().title_text).toBe('');
+    expect(steps.index()).toBe(3);
+    // A control of the step that goes had the keyboard: the heading has it.
+    steps.show(4);
+    document.querySelector('#tactileMapPlates input').focus();
+    stateManager.undo();
+    expect(document.activeElement.textContent).toBe(
+      'Step 4 of 5: Make the map'
+    );
+    stateManager.redo();
     // The draft's editor still open as it is taken back: Apply brings the
     // draft, not a waiting plate that says NO MAP YET.
     stateManager.undo();

@@ -902,17 +902,33 @@ class MapPanel {
     this.syncControls(work.mapType !== now.mapType);
     const file = this.fileDiffers(parameters);
     const next = this.parametersOfStep(parameters);
+    const words =
+      changeWords(now, work) ||
+      (file
+        ? `map file → ${next[this.config.mapFileParam]?.name || 'none'}`
+        : null);
+    const step = this.backToMake();
     return {
       parameters: next,
-      said:
-        changeWords(now, work) ||
-        (file
-          ? `map file → ${next[this.config.mapFileParam]?.name || 'none'}`
-          : null),
+      said: step ? `${words}. ${step}` : words,
       // The file control shows the drawing it holds, so another drawing, or
       // none, is a control drawn again.
       redraw: file || work.drawing !== now.drawing,
     };
+  }
+
+  /**
+   * Past Make the map with no map any more: that step is shown again. The
+   * keyboard stays where it is, unless what it was on goes with the step.
+   * @returns {string|null} The step's heading, when it is
+   */
+  backToMake() {
+    const { steps: names } = mapType(this.mapType);
+    const at = names.indexOf('Make the map');
+    if (at < 0 || this.source === 'draft' || !(this.steps?.index() > at))
+      return null;
+    this.steps.show(at, { focus: this.el.contains(document.activeElement) });
+    return STEP_STRINGS.heading(at + 1, names.length, names[at]);
   }
 
   /**
