@@ -10173,22 +10173,41 @@ if (rounded) {
   }
 
   /**
+   * Show a step of the history: its values in the Customizer, and the
+   * preview of them. The Customizer is drawn again for it, except where a
+   * project's own panel stands in it and the step fits the controls there:
+   * drawn again, they would move away under the person.
+   * @param {Object|null} params - The step's values; null for no step
+   */
+  function showHistoryStep(params) {
+    if (!params) return;
+    const { schema, uploadedFile } = stateManager.getState();
+    const inPlace = stateManager.setInPlace?.every((name) =>
+      ['slider', 'select', 'toggle', 'input'].includes(
+        schema?.parameters?.[name]?.uiType
+      )
+    );
+    if (inPlace) {
+      stateManager.quietly(() => {
+        for (const name of stateManager.setInPlace)
+          _setParameterValue(name, params[name]);
+      });
+    } else {
+      renderCustomizer(params);
+    }
+    if (autoPreviewController && uploadedFile) {
+      autoPreviewController.onParameterChange(params);
+    }
+    updatePrimaryActionButton();
+  }
+
+  /**
    * Perform undo: restores previous parameter state, re-renders UI, and
    * triggers auto-preview.  Called by Edit toolbar menu, Undo button,
    * and keyboard shortcut.
    */
   function performUndo() {
-    const previousParams = stateManager.undo();
-    if (previousParams) {
-      const state = stateManager.getState();
-      renderCustomizer(previousParams);
-
-      if (autoPreviewController && state.uploadedFile) {
-        autoPreviewController.onParameterChange(previousParams);
-      }
-
-      updatePrimaryActionButton();
-    }
+    showHistoryStep(stateManager.undo());
   }
 
   /**
@@ -10197,17 +10216,7 @@ if (rounded) {
    * and keyboard shortcut.
    */
   function performRedo() {
-    const nextParams = stateManager.redo();
-    if (nextParams) {
-      const state = stateManager.getState();
-      renderCustomizer(nextParams);
-
-      if (autoPreviewController && state.uploadedFile) {
-        autoPreviewController.onParameterChange(nextParams);
-      }
-
-      updatePrimaryActionButton();
-    }
+    showHistoryStep(stateManager.redo());
   }
 
   // Undo/Redo buttons in Parameters header — delegates to shared logic

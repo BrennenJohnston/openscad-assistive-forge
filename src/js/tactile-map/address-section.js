@@ -1736,6 +1736,12 @@ export function createAddressSection({
     getSymbolSet() {
       return symbolRadios.find((r) => r.checked)?.value || setChoices[0].key;
     },
+    /** Show a symbol set as the one chosen, as getSymbolSet gave it. */
+    setSymbolSet(key) {
+      for (const radio of symbolRadios) radio.checked = radio.value === key;
+      symbolDoor.hidden = key !== 'file';
+      refreshScale();
+    },
     /** The count under the choices, once a draft exists. */
     setDetailCount: setCount,
     /** Whether the data kept is the ground the choices ask for now. */

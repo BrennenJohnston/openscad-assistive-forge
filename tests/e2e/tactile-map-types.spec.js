@@ -872,6 +872,220 @@ test.describe('the three map types end to end', () => {
     await expect.poll(pastTheEdge).toEqual([]);
   });
 
+  test('Undo and Redo: a picture made into a map, its width, a class and the margin, one at a time, with the controls left where they are', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.addInitScript(() => {
+      window.__said = [];
+      new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          const at = target.nodeType === 1 ? target : target.parentElement;
+          const live = at?.closest(
+            '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]'
+          );
+          const text = live?.textContent.trim();
+          if (text) window.__said.push(text);
+        }
+      }).observe(document, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    const undo = page.locator('#undoBtn');
+    const redo = page.locator('#redoBtn');
+    await expect
+      .poll(() => parameter(page, 'map_file'), { timeout: 30000 })
+      .toBe('levels_whole.svg');
+    // The map has written its parameters; the person has done nothing yet.
+    await expect(undo).toBeDisabled();
+
+    const map = () =>
+      page.evaluate(() => {
+        const { plan, drawing } =
+          document.getElementById('tactileMapPanel').__forgeMapPanel;
+        return {
+          drawing: drawing?.name ?? null,
+          classes: [...new Set(plan.features.map((f) => f.class))].sort(),
+          w: plan.size.w,
+        };
+      });
+    const sample = await map();
+    const picture = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1000;
+      c.height = 800;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 1000, 800);
+      x.fillStyle = '#000';
+      x.fillRect(100, 100, 800, 50);
+      x.fillRect(600, 400, 300, 300);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.setInputFiles('#param-map_file', {
+      name: 'two-shapes.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    const start = page.locator('.trace-progress-start');
+    const held = page.locator('#tactileMapDrawingHeld');
+    await expect(start).toHaveText('Start conversion', { timeout: 30000 });
+    await start.click();
+    await expect(held).toHaveText('Your drawing: two-shapes.svg, 2 shapes.', {
+      timeout: 60000,
+    });
+    await expect.poll(async () => (await map()).classes).toEqual(['area']);
+    await expect
+      .poll(() => parameter(page, 'map_file'), { timeout: 30000 })
+      .toBe('levels_whole.svg');
+    const converted = await map();
+
+    await nextStep(page, 2, "The drawing's real width");
+    const width = page.locator('#tactileMapDrawingWidth');
+    const startWidth = await width.inputValue();
+    await width.fill('180');
+    await width.press('Tab');
+    await expect.poll(async () => (await map()).w).toBeLessThan(181);
+    const narrowed = await map();
+
+    await nextStep(page, 3, 'Class the shapes');
+    await page.locator('#tactileMapEditDrawing').click();
+    const surface = page.locator('#drawingEditorSurface');
+    const selects = surface.locator('.drawing-editor-class-select');
+    await expect(selects).toHaveCount(2, { timeout: 60000 });
+    await selects.nth(0).selectOption('wall');
+    await surface.locator('.drawing-editor-apply').click();
+    await expect(surface).toBeHidden();
+    await expect
+      .poll(async () => (await map()).classes)
+      .toEqual(['area', 'wall']);
+    const classed = await map();
+
+    await nextStep(page, 4, 'Apply classes');
+    await nextStep(page, 5, 'Check and print');
+    const margin = page.locator('#tactileMapMargin');
+    await margin.fill('20');
+    await margin.press('Tab');
+    await margin.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => parameter(page, 'margin_mm'), { timeout: 10000 })
+      .toBe(20);
+
+    const hears = (text) =>
+      expect
+        .poll(() => page.evaluate(() => window.__said), { timeout: 10000 })
+        .toContain(text);
+
+    // Back by the button: the controls stay where the person is.
+    const stood = await margin.boundingBox();
+    await undo.click();
+    await hears('Undid: margin → 10 mm');
+    await expect(margin).toHaveValue('10');
+    await expect
+      .poll(() => parameter(page, 'margin_mm'), { timeout: 10000 })
+      .toBe(10);
+    expect(await margin.boundingBox()).toEqual(stood);
+    expect(await map()).toEqual(classed);
+    // Back by the keyboard.
+    await page.keyboard.press('Control+z');
+    await hears("Undid: the map's shapes");
+    expect(await map()).toEqual(narrowed);
+    await page.keyboard.press('Control+z');
+    await hears(`Undid: drawing width → ${startWidth} mm`);
+    expect(await map()).toEqual(converted);
+    await expect(width).toHaveValue(startWidth);
+    await page.keyboard.press('Control+z');
+    await hears('Undid: drawing → none');
+    expect(await map()).toEqual(sample);
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeFocused();
+    await expect(held).toBeHidden();
+
+    // And on again: the picture is in the file control, to convert again.
+    await redo.click();
+    await hears('Redid: drawing → two-shapes.svg');
+    expect(await map()).toEqual(converted);
+    await expect
+      .poll(() => parameter(page, 'map_file'), { timeout: 30000 })
+      .toBe('levels_whole.svg');
+    await redo.click();
+    await hears('Redid: drawing width → 180 mm');
+    expect(await map()).toEqual(narrowed);
+    await redo.click();
+    await hears("Redid: the map's shapes");
+    expect(await map()).toEqual(classed);
+    await redo.click();
+    await hears('Redid: margin → 20 mm');
+    await expect(margin).toHaveValue('20');
+    await expect(redo).toBeDisabled();
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('#tactileMapSteps-back').click();
+    }
+    await expect(start).toHaveText('Convert again');
+    await expect(start).toBeVisible();
+    const said = await page.evaluate(() => window.__said);
+    expect(said.filter((text) => text.includes('[object'))).toEqual([]);
+  });
+
+  test('on a phone, Undo and Redo leave the Customizer where it is scrolled', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await openChooser(page);
+    await chooseByKeyboard(page, 'A map from your drawing');
+    await page.setInputFiles('#param-map_file', {
+      name: 'station.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="240mm" viewBox="0 0 340 240">' +
+          '<rect x="20" y="20" width="300" height="2"/>' +
+          '<rect x="300" y="200" width="20" height="20"/></svg>'
+      ),
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: station.svg, 2 shapes.',
+      { timeout: 30000 }
+    );
+    await nextStep(page, 2, "The drawing's real width");
+    await page.setViewportSize({ width: 412, height: 915 });
+    const drawer = page.locator('#mobileDrawerToggle');
+    await expect(drawer).toBeVisible();
+    if ((await drawer.getAttribute('aria-expanded')) === 'false')
+      await drawer.click();
+    const width = page.locator('#tactileMapDrawingWidth');
+    await width.fill('200');
+    await width.press('Tab');
+    const undo = page.locator('#undoBtn');
+    const redo = page.locator('#redoBtn');
+    await expect(redo).toBeDisabled();
+    await width.evaluate((field) => field.scrollIntoView({ block: 'center' }));
+    const scroll = () =>
+      page.locator('#paramPanel').evaluate((panel) => panel.scrollTop);
+    await expect.poll(scroll).toBeGreaterThan(100);
+    // The drawer has slid all the way in.
+    await expect
+      .poll(async () => (await undo.boundingBox()).x)
+      .toBeGreaterThan(0);
+    const at = await scroll();
+    // A press at the button's place: click() itself would scroll to it.
+    const press = async (button) => {
+      const box = await button.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    await press(undo);
+    await expect(width).toHaveValue('340');
+    expect(await scroll()).toBe(at);
+    // Nothing is left to redo: the button hands the keyboard to its partner.
+    await press(redo);
+    await expect(width).toHaveValue('200');
+    await expect(undo).toBeFocused();
+    expect(await scroll()).toBe(at);
+  });
+
   test('a station drawing: every station class, turnstiles and an escalator turned as drawn, my SeaTac set in step 3, and the key in its words', async ({
     page,
   }) => {

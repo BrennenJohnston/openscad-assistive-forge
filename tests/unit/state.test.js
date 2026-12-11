@@ -849,6 +849,107 @@ describe('State Management', () => {
     })
   })
 
+  describe('Undo with a panel that keeps work of its own', () => {
+    let work
+    let said
+    const partner = (more = {}) => ({
+      work: () => work,
+      settle: () => {},
+      holds: (kept) => kept === work,
+      own: () => ['plate'],
+      restore: (kept, parameters) => {
+        work = kept
+        return { parameters, said: null, redraw: false }
+      },
+      ...more,
+    })
+    const change = (parameters) => {
+      state.recordParameterState()
+      state.setState({ parameters: { ...state.getState().parameters, ...parameters } })
+    }
+
+    beforeEach(() => {
+      said = []
+      vi.spyOn(state, 'announceChange').mockImplementation((text) => said.push(text))
+      state.setState({ parameters: { width: 50, plate: 'a' } })
+      state.clearHistory()
+      work = { name: 'first' }
+    })
+
+    it('gives the panel what it kept at each step, back and on again', () => {
+      state.setHistoryPartner(partner())
+      const [first, second] = [work, { name: 'second' }]
+      change({ width: 60 })
+      work = second
+      state.undo()
+      expect(work).toBe(first)
+      state.redo()
+      expect(work).toBe(second)
+      state.undo()
+      expect(work).toBe(first)
+    })
+
+    it('records nothing the panel writes quietly, even when it throws', () => {
+      state.quietly(() => change({ plate: 'b' }))
+      expect(state.canUndo()).toBe(false)
+      expect(() =>
+        state.quietly(() => {
+          throw new Error('no')
+        })
+      ).toThrow('no')
+      change({ width: 60 })
+      expect(state.canUndo()).toBe(true)
+    })
+
+    it('lets the panel record its last change first, and uses the values it gives back', () => {
+      state.setHistoryPartner(
+        partner({
+          settle: () => {
+            if (!state.canUndo()) state.recordParameterState(undefined, { name: 'before' })
+          },
+          restore: (kept, parameters) => ({
+            parameters: { ...parameters, width: 70 },
+            said: 'margin → 10 mm',
+            redraw: true,
+          }),
+        })
+      )
+      expect(state.undo()).toEqual({ width: 70, plate: 'a' })
+      expect(state.getState().parameters.width).toBe(70)
+      expect(said).toEqual(['Undid: margin → 10 mm'])
+      expect(state.setInPlace).toBeNull()
+    })
+
+    it("never names a value of the panel's own, and leaves out the steps that changed nothing else", () => {
+      state.setHistoryPartner(partner())
+      change({ width: 60 })
+      change({ plate: 'b' })
+      change({ plate: 'c' })
+      state.undo()
+      expect(said).toEqual(['Undid: width → 50'])
+      expect(state.setInPlace).toEqual(['width'])
+      expect(state.canUndo()).toBe(false)
+    })
+
+    it('has the controls drawn again for a step that changes more than one value', () => {
+      state.setState({ parameters: { width: 50, height: 30, plate: 'a' } })
+      state.setHistoryPartner(partner())
+      change({ width: 60, height: 40 })
+      state.undo()
+      expect(state.setInPlace).toBeNull()
+    })
+
+    it('with no panel, has the controls drawn again as ever, and calls a file by its name', () => {
+      change({ plate: { name: 'one.svg', data: 'x' } })
+      change({ plate: { name: 'two.svg', data: 'y' } })
+      change({ width: 60 })
+      state.undo()
+      state.undo()
+      expect(said).toEqual(['Undid: width → 50', 'Undid: plate → one.svg'])
+      expect(state.setInPlace).toBeNull()
+    })
+  })
+
   describe('updateUndoRedoButtons', () => {
     it('should not throw when buttons do not exist', () => {
       // Should not throw when buttons don't exist in DOM

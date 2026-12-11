@@ -371,14 +371,15 @@ export function trapFocusHandler(container) {
  *
  * @param {HTMLButtonElement|null} button - The button to disable
  * @param {HTMLElement|null} fallback - Where focus goes if the button had it
+ * @param {FocusOptions} [options] - As focus() takes them
  */
-export function disableKeepingFocus(button, fallback) {
+export function disableKeepingFocus(button, fallback, options) {
   if (!button) return;
   if (
     document.activeElement === button &&
     typeof fallback?.focus === 'function'
   ) {
-    fallback.focus();
+    fallback.focus(options);
   }
   button.disabled = true;
 }
