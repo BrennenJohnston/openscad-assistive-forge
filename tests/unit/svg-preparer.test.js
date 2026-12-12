@@ -48,6 +48,8 @@ import {
   predictFlattenMs,
   flattenCostFrom,
   flattenLayers,
+  isCompoundOnly,
+  compoundLayerRows,
   LAYER_EMIT_CAP,
   wallRoleOverrides,
   analyzeSvgAsync,
@@ -2607,6 +2609,68 @@ describe('paint declared in a <style> block', () => {
 
 // ── Per-layer emission ──────────────────────────────────────────────────────
 
+// A traced drawing is one path cut into rows: here a wire loop (its outer
+// edge, then the cell inside it) with a dot in the cell. The editor joins the
+// kept rows as one even-odd path, so the cell is a hole by where it stands.
+describe('flattenLayers - a traced drawing keeps its holes on every layer', () => {
+  const LOOP_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+    '<path d="M0 0 H100 V100 H0 Z M10 10 H90 V90 H10 Z M40 40 H60 V60 H40 Z"/></svg>';
+  const META = { viewBox: '0 0 100 100' };
+  const rows = () => classifyElements(parseSvgElements(LOOP_SVG));
+  const names = (picked, els) =>
+    picked.map((el) => ['edge', 'cell', 'dot'][els.indexOf(el)]);
+
+  it('knows a traced drawing from one drawn as separate shapes', () => {
+    expect(isCompoundOnly(rows())).toBe(true);
+    const separate = classifyElements(
+      parseSvgElements(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+          '<path d="M0 0 H4 V4 Z"/><path d="M5 5 H9 V9 Z"/></svg>'
+      )
+    );
+    expect(isCompoundOnly(separate)).toBe(false);
+  });
+
+  it('a wire raised to layer 2 takes the hole inside it, and the dot stays below', () => {
+    const els = rows();
+    const tree = buildNestingTree(els);
+    expect(names(compoundLayerRows(els, [2, 1, 1], 2, tree), els)).toEqual([
+      'edge',
+      'cell',
+    ]);
+    expect(names(compoundLayerRows(els, [2, 1, 1], 1, tree), els)).toEqual([
+      'edge',
+      'cell',
+      'dot',
+    ]);
+    const out = flattenLayers(els, [2, 1, 1], 2, META, null, {
+      compound: true,
+    });
+    expect(out[1]).toContain('fill-rule="evenodd"');
+    expect(out[1].match(/ d="([^"]*)"/)[1].match(/M/g)).toHaveLength(2);
+  });
+
+  it('a dot raised by itself rises alone', () => {
+    const els = rows();
+    const tree = buildNestingTree(els);
+    expect(names(compoundLayerRows(els, [1, 1, 2], 2, tree), els)).toEqual([
+      'dot',
+    ]);
+  });
+
+  it('a row turned off counts for nothing, as in the editor: the dot becomes the hole', () => {
+    const els = rows().map((el, i) =>
+      i === 1 ? { ...el, role: 'ignore' } : el
+    );
+    const tree = buildNestingTree(els);
+    expect(names(compoundLayerRows(els, [2, 1, 1], 2, tree), els)).toEqual([
+      'edge',
+      'dot',
+    ]);
+  });
+});
+
 describe('flattenLayers - the stacked-mask law', () => {
   /** The `d` string out of an emitted layer SVG. */
   const dOf = (svg) => svg.match(/ d="([^"]*)"/)[1];
@@ -2829,7 +2893,9 @@ describe('countTracedShapes', () => {
   });
 
   it('says nothing about a picture with nothing in it', () => {
-    expect(countTracedShapes('<svg xmlns="http://www.w3.org/2000/svg"/>')).toBe(0);
+    expect(countTracedShapes('<svg xmlns="http://www.w3.org/2000/svg"/>')).toBe(
+      0
+    );
     expect(countTracedShapes('')).toBe(0);
     expect(countTracedShapes(null)).toBe(0);
   });
@@ -2842,7 +2908,6 @@ describe('countTracedShapes', () => {
     expect(countTracedShapes(svg)).toBe(1);
   });
 });
-
 
 // ── What the Colours mode's wall becomes on a charm ─────────────────────────
 //
@@ -2911,9 +2976,9 @@ describe('the wall on a charm', () => {
       'foreground',
       'foreground',
     ]);
-    expect(wallRoleOverrides(parseSvgElements(oneColourSeparationSvg()))).toEqual(
-      {}
-    );
+    expect(
+      wallRoleOverrides(parseSvgElements(oneColourSeparationSvg()))
+    ).toEqual({});
   });
 
   it('keeps a wall path whole: its inner rings are its holes, not shapes', () => {
@@ -3113,10 +3178,12 @@ describe('analyzeSvgAsync: the analysis in slices', () => {
     ).rejects.toThrow('stopped');
   });
 
-  it('over the cap it refuses at the parse, with only the parse\'s own slices behind it, as analyzeSvg does', async () => {
+  it("over the cap it refuses at the parse, with only the parse's own slices behind it, as analyzeSvg does", async () => {
     const rects = [];
     for (let i = 0; i <= SHAPE_LIST_CAP; i++) {
-      rects.push(`<rect x="${(i % 50) * 2}" y="${Math.floor(i / 50) * 2}" width="1" height="1"/>`);
+      rects.push(
+        `<rect x="${(i % 50) * 2}" y="${Math.floor(i / 50) * 2}" width="1" height="1"/>`
+      );
     }
     const many =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +

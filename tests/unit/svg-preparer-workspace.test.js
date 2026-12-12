@@ -977,9 +977,9 @@ describe('source pane rendering', () => {
     // target, and a target under a picture is not a target.
     const kids = [...sourceSvg.children];
     expect(kids.indexOf(overlay)).toBeGreaterThan(kids.indexOf(roleLayer));
-    expect(sourceSvg.lastElementChild.classList.contains('svg-prep-hit-layer')).toBe(
-      true
-    );
+    expect(
+      sourceSvg.lastElementChild.classList.contains('svg-prep-hit-layer')
+    ).toBe(true);
 
     ws.destroy();
   });
@@ -3191,13 +3191,44 @@ function makeNestedAnalysis(count = 3, outer = 100) {
   };
 }
 
+// With layers, each row's one menu holds its layer, Cut out and Off.
 const layerSelects = (ws) =>
-  Array.from(ws._refs.objects.querySelectorAll('.svg-prep-layer-select'));
+  Array.from(ws._refs.objects.querySelectorAll('.svg-prep-choice-select'));
+
+/** What each row's menu shows: its layer as '1' to '3', or its role. */
+const layerValues = (ws) =>
+  layerSelects(ws).map((s) => s.value.replace(/^layer-/, ''));
+
+function setChoice(ws, i, value) {
+  const s = layerSelects(ws)[i];
+  s.value = value;
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+}
 
 function setLayer(ws, i, value) {
-  const s = layerSelects(ws)[i];
-  s.value = String(value);
-  s.dispatchEvent(new Event('change', { bubbles: true }));
+  setChoice(ws, i, `layer-${value}`);
+}
+
+/**
+ * Give row `i` a role the way a person does: its button, or in a layered
+ * editor its menu, where On is the layer the row already stands on.
+ */
+function setRole(ws, i, role) {
+  const row = ws._root.querySelector(`.svg-prep-object[data-index="${i}"]`);
+  const menu = row.querySelector('.svg-prep-choice-select');
+  if (menu) {
+    menu.value =
+      role !== 'foreground'
+        ? role
+        : menu.value.startsWith('layer-')
+          ? menu.value
+          : 'layer-1';
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  const radio = row.querySelector(`input[type=radio][value="${role}"]`);
+  radio.checked = true;
+  radio.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 describe('the Layer column', () => {
@@ -3222,6 +3253,39 @@ describe('the Layer column', () => {
       ws.open(svgString, analysis, { layersEnabled: true });
       expect(layerSelects(ws)).toHaveLength(3);
       expect(ws._refs.layerSummary.hidden).toBe(false);
+    });
+
+    it('names each layer with where its surface stands, as the host says', () => {
+      const ws = createSvgPrepWorkspace(container);
+      const { svgString, analysis } = makeNestedAnalysis(3);
+      ws.open(svgString, analysis, {
+        layersEnabled: true,
+        layerHeights: () => [
+          { mm: 0.8, way: 'up' },
+          { mm: 1.6, way: 'up' },
+          { mm: 1.2, way: 'in' },
+        ],
+      });
+      expect(
+        Array.from(layerSelects(ws)[0].options).map((o) => o.textContent)
+      ).toEqual([
+        'Layer 1, 0.8 mm up',
+        'Layer 2, 1.6 mm up',
+        'Layer 3, 1.2 mm in',
+        'Cut out',
+        'Off',
+      ]);
+      const row = ws._refs.objects.querySelector(
+        '.svg-prep-object[data-index="0"]'
+      );
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 1, 0\.8 mm up$/);
+
+      // A model that does not say its heights: the layer stands alone.
+      const plain = createSvgPrepWorkspace(container);
+      plain.open(svgString, analysis, { layersEnabled: true });
+      expect(
+        Array.from(layerSelects(plain)[0].options).map((o) => o.textContent)
+      ).toEqual(['Layer 1', 'Layer 2', 'Layer 3', 'Cut out', 'Off']);
     });
 
     it('offers three layers when nothing encloses anything', () => {
@@ -3264,7 +3328,7 @@ describe('the Layer column', () => {
       const ws = createSvgPrepWorkspace(container);
       const { svgString, analysis } = makeNestedAnalysis(3);
       ws.open(svgString, analysis, { layersEnabled: true });
-      expect(layerSelects(ws).map((s) => s.value)).toEqual(['1', '1', '1']);
+      expect(layerValues(ws)).toEqual(['1', '1', '1']);
     });
 
     it('offers three layers whatever the artwork nests to', () => {
@@ -3273,9 +3337,11 @@ describe('the Layer column', () => {
       ws.open(svgString, analysis, { layersEnabled: true });
       for (const s of layerSelects(ws)) {
         expect(Array.from(s.options).map((o) => o.value)).toEqual([
-          '1',
-          '2',
-          '3',
+          'layer-1',
+          'layer-2',
+          'layer-3',
+          'hole',
+          'ignore',
         ]);
       }
       expect(ws._refs.layerSummary.textContent).toContain(
@@ -3289,7 +3355,9 @@ describe('the Layer column', () => {
       ws.open(svgString, analysis, { layersEnabled: true });
       const said = ws._refs.layerSummary.textContent;
       expect(said).toContain('Every shape starts on layer 1.');
-      expect(said).toContain('Choose a layer under More to build a stack.');
+      expect(said).toContain(
+        "Choose a higher layer in a shape's menu to build a stack."
+      );
       expect(said).not.toContain('—');
     });
 
@@ -3300,7 +3368,9 @@ describe('the Layer column', () => {
       setLayer(ws, 1, 2);
       const said = ws._refs.layerSummary.textContent;
       expect(said).not.toContain('Every shape starts on layer 1');
-      expect(said).toContain('3 layers, each with its own height on the charm.');
+      expect(said).toContain(
+        '3 layers, each with its own height on the charm.'
+      );
       // The charm behind the editor is the last APPLIED design, so a
       // stack that has not been applied is not on it yet.
       expect(said).toContain('Layers show on the charm after you press Apply.');
@@ -3350,7 +3420,7 @@ describe('the Layer column', () => {
 
       const second = makeNestedAnalysis(3);
       ws.open(second.svgString, second.analysis, { layersEnabled: true });
-      expect(layerSelects(ws).map((s) => s.value)).toEqual(['1', '1', '1']);
+      expect(layerValues(ws)).toEqual(['1', '1', '1']);
       expect(ws.getLayerAssignments().layers).toBeNull();
     });
 
@@ -3359,16 +3429,29 @@ describe('the Layer column', () => {
       const { svgString, analysis } = makeNestedAnalysis(5);
       ws.open(svgString, analysis, { layersEnabled: true });
       expect(ws.getLayerAssignments().limit).toBe(3);
-      for (const s of layerSelects(ws)) expect(s.options).toHaveLength(3);
+      for (const s of layerSelects(ws)) {
+        expect(
+          Array.from(s.options).filter((o) => o.value.startsWith('layer-'))
+        ).toHaveLength(3);
+      }
     });
 
-    it('every select carries an accessible name', () => {
+    it('every menu carries an accessible name, and its row says what it chose', () => {
       const ws = createSvgPrepWorkspace(container);
       const { svgString, analysis } = makeNestedAnalysis(3);
       ws.open(svgString, analysis, { layersEnabled: true });
       for (const s of layerSelects(ws)) {
-        expect(s.getAttribute('aria-label')).toMatch(/^Layer for .+/);
+        expect(s.getAttribute('aria-label')).toMatch(/^Role for .+/);
       }
+      setLayer(ws, 1, 2);
+      const row = ws._refs.objects.querySelector(
+        '.svg-prep-object[data-index="1"]'
+      );
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 2$/);
+      // The row keeps no On / Cut out / Off buttons beside its menu.
+      expect(
+        ws._refs.objects.querySelectorAll('input[type="radio"]')
+      ).toHaveLength(0);
     });
   });
 
@@ -3390,7 +3473,7 @@ describe('the Layer column', () => {
 
     it('accepts a stack that stands on itself', () => {
       const ws = openNested();
-      expect(layerSelects(ws).map((s) => s.value)).toEqual(['1', '2', '3']);
+      expect(layerValues(ws)).toEqual(['1', '2', '3']);
       expect(ws.getLayerAssignments().problems).toEqual([]);
     });
 
@@ -3404,20 +3487,19 @@ describe('the Layer column', () => {
       expect(ws._refs.objects.querySelectorAll('[aria-invalid]')).toHaveLength(
         0
       );
-      expect(ws._refs.objects.querySelectorAll('.svg-prep-layer-note')).toHaveLength(
-        0
-      );
+      expect(
+        ws._refs.objects.querySelectorAll('.svg-prep-layer-note')
+      ).toHaveLength(0);
       expect(ws._refs.layerSummary.textContent).not.toMatch(/different layer/);
       expect(ws._refs.layerSummary.textContent).not.toMatch(/nothing under/);
       const said = announce.mock.calls.map((c) => c[0]);
-      expect(said).toContain('Layer 1 set.');
       expect(said.join(' ')).not.toMatch(/under it|different layer/);
     });
 
     it('never reassigns the layer the person chose', () => {
       const ws = openNested();
       setLayer(ws, 1, 1);
-      expect(layerSelects(ws)[2].value).toBe('3');
+      expect(layerValues(ws)[2]).toBe('3');
       expect(ws.getLayerAssignments().layers[2]).toBe(3);
     });
 
@@ -3431,17 +3513,16 @@ describe('the Layer column', () => {
   });
 
   describe('working with the rest of the editor', () => {
-    it('an ignored shape cannot carry a layer', () => {
+    it('Off in the menu turns a shape off, and a layer puts it back on at that layer', () => {
       const ws = createSvgPrepWorkspace(container);
       const { svgString, analysis } = makeNestedAnalysis(3);
       ws.open(svgString, analysis, { layersEnabled: true });
-      const row = ws._refs.objects.querySelector(
-        '.svg-prep-object[data-index="2"]'
-      );
-      const ignore = row.querySelector('input[value="ignore"]');
-      ignore.checked = true;
-      ignore.dispatchEvent(new Event('change', { bubbles: true }));
-      expect(row.querySelector('.svg-prep-layer-select').disabled).toBe(true);
+      setChoice(ws, 2, 'ignore');
+      expect(ws.getRoleOverrides()[2]).toBe('ignore');
+      expect(layerValues(ws)[2]).toBe('ignore');
+      setLayer(ws, 2, 3);
+      expect(ws.getRoleOverrides()[2]).toBe('foreground');
+      expect(ws.getLayerAssignments().layers[2]).toBe(3);
     });
 
     it('restores layers saved from a previous visit', () => {
@@ -3451,7 +3532,7 @@ describe('the Layer column', () => {
         layersEnabled: true,
         initialLayers: [1, 1, 2],
       });
-      expect(layerSelects(ws).map((s) => s.value)).toEqual(['1', '1', '2']);
+      expect(layerValues(ws)).toEqual(['1', '1', '2']);
       expect(ws.getLayerAssignments().problems).toEqual([]);
     });
 
@@ -3462,7 +3543,7 @@ describe('the Layer column', () => {
         layersEnabled: true,
         initialLayers: [1, 5],
       });
-      expect(layerSelects(ws)[1].value).toBe('3');
+      expect(layerValues(ws)[1]).toBe('3');
     });
 
     it('keys assignments by original index, so a delete cannot shift them', () => {
@@ -3710,11 +3791,12 @@ describe('the drawer breakpoint lives in two files', () => {
     // surface.js has to choose the drawer's starting state before anything is
     // laid out, so it cannot ask the stylesheet - it repeats the number. Two
     // copies of a number drift; this is what stops them.
-    const { PANEL_DRAWER_MAX_WIDTH } = await import(
-      '../../src/js/drawing-editor/surface.js'
-    );
+    const { PANEL_DRAWER_MAX_WIDTH } =
+      await import('../../src/js/drawing-editor/surface.js');
     const css = readFileSync(resolve('src/styles/components.css'), 'utf-8');
-    expect(css).toContain(`@container (max-width: ${PANEL_DRAWER_MAX_WIDTH}px)`);
+    expect(css).toContain(
+      `@container (max-width: ${PANEL_DRAWER_MAX_WIDTH}px)`
+    );
   });
 });
 
@@ -3735,8 +3817,8 @@ describe('choosing shapes and changing them together', () => {
   const selectionPaths = (ws) =>
     ws._root.querySelectorAll('.svg-prep-selected-path');
   const clickRow = (ws, i, opts = {}) =>
-    rows(ws)[i]
-      .querySelector('.svg-prep-object-name')
+    rows(ws)
+      [i].querySelector('.svg-prep-object-name')
       .dispatchEvent(new MouseEvent('click', { bubbles: true, ...opts }));
   /** A press, as the browser delivers it: from a target, bubbling. */
   const press = (target, key, opts = {}) => {
@@ -3789,6 +3871,19 @@ describe('choosing shapes and changing them together', () => {
     ws.destroy();
   });
 
+  it('a layer chosen on a row of the selection is chosen for the whole selection, and said once', () => {
+    const ws = createSvgPrepWorkspace(container);
+    const { svgString, analysis } = makeNestedAnalysis(3);
+    ws.open(svgString, analysis, { layersEnabled: true });
+    clickRow(ws, 0);
+    clickRow(ws, 2, { ctrlKey: true });
+    const heard = listenTo(ws);
+    setLayer(ws, 2, 3);
+    expect(ws.getLayerAssignments().layers).toEqual([3, 1, 3]);
+    expect(heard()).toEqual(['2 shapes set to Layer 3.']);
+    ws.destroy();
+  });
+
   it('Delete sets the whole selection to Ignore, and says so once', () => {
     const ws = openThree();
     clickRow(ws, 0);
@@ -3831,9 +3926,7 @@ describe('choosing shapes and changing them together', () => {
     const heard = listenTo(ws);
     press(ws._refs.objects, 'Delete');
     expect(rows(ws).some((_, i) => roleOf(ws, i) === 'ignore')).toBe(false);
-    expect(heard()).toEqual([
-      'Choose a shape first.',
-    ]);
+    expect(heard()).toEqual(['Choose a shape first.']);
     ws.destroy();
   });
 
@@ -3848,9 +3941,7 @@ describe('choosing shapes and changing them together', () => {
     const e = press(rows(ws)[0], 'a', { ctrlKey: true });
 
     expect(selectedRows(ws)).toHaveLength(3);
-    expect(heard()).toEqual([
-      'All 3 shapes selected.',
-    ]);
+    expect(heard()).toEqual(['All 3 shapes selected.']);
     // preventDefault is what stops the browser selecting the whole page...
     expect(e.defaultPrevented).toBe(true);
     // ...and stopPropagation is what keeps it out of the app's own shortcuts.
@@ -3910,7 +4001,10 @@ describe('choosing shapes and changing them together', () => {
       return css.slice(open, css.indexOf('}', open));
     };
     const mark = block('.svg-prep-selected-path');
-    expect(mark, '.svg-prep-selected-path must have a rule of its own').not.toBeNull();
+    expect(
+      mark,
+      '.svg-prep-selected-path must have a rule of its own'
+    ).not.toBeNull();
     expect(mark).toMatch(/fill:\s*none/);
     expect(mark).toMatch(/stroke:/);
     expect(mark).toMatch(/vector-effect:\s*non-scaling-stroke/);
@@ -3981,7 +4075,9 @@ describe('choosing shapes and changing them together', () => {
     expect(halos.length).toBeGreaterThanOrEqual(2);
     // The halo sits UNDER its outline in the same layer.
     const layer = ws._root.querySelector('.svg-prep-overlay-selection');
-    expect(layer.firstElementChild.classList.contains('svg-prep-selected-halo')).toBe(true);
+    expect(
+      layer.firstElementChild.classList.contains('svg-prep-selected-halo')
+    ).toBe(true);
     ws.destroy();
   });
 
@@ -3997,7 +4093,10 @@ describe('choosing shapes and changing them together', () => {
       return css.slice(open, css.indexOf('}', open));
     };
     const halo = block('.svg-prep-selected-halo');
-    expect(halo, '.svg-prep-selected-halo must have a rule of its own').not.toBeNull();
+    expect(
+      halo,
+      '.svg-prep-selected-halo must have a rule of its own'
+    ).not.toBeNull();
     expect(halo).toMatch(/fill:\s*none/);
     expect(halo).toMatch(/stroke:\s*var\(--color-bg-primary\)/);
     expect(halo).toMatch(/vector-effect:\s*non-scaling-stroke/);
@@ -4011,7 +4110,7 @@ describe('choosing shapes and changing them together', () => {
     );
   });
 
-  it('a Shift-click extends the choice, not the page\'s text selection', () => {
+  it("a Shift-click extends the choice, not the page's text selection", () => {
     // Measured on the built app: a Shift-click on a row can leave 49
     // characters of the rows' own text selected and painted blue across two
     // rows, because the browser extends its text selection on Shift before
@@ -4025,11 +4124,16 @@ describe('choosing shapes and changing them together', () => {
       shiftKey: true,
     });
     name.dispatchEvent(down);
-    expect(down.defaultPrevented, 'the text selection must not start').toBe(true);
+    expect(down.defaultPrevented, 'the text selection must not start').toBe(
+      true
+    );
     clickRow(ws, 2, { shiftKey: true });
     expect(selectedRows(ws)).toHaveLength(3);
     // A plain press is left alone: the row takes focus the ordinary way.
-    const plain = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    const plain = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+    });
     name.dispatchEvent(plain);
     expect(plain.defaultPrevented).toBe(false);
     ws.destroy();
@@ -4093,7 +4197,9 @@ describe('the drawing view combines by itself', () => {
     await ws.whenCombined();
     expect(ws.isCombining()).toBe(false);
 
-    const radio = ws._root.querySelector('.svg-prep-object input[type=radio][value="foreground"]');
+    const radio = ws._root.querySelector(
+      '.svg-prep-object input[type=radio][value="foreground"]'
+    );
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -4103,7 +4209,11 @@ describe('the drawing view combines by itself', () => {
     expect(ws._refs.applyHint.textContent).toMatch(
       /^Combining 3 shapes, about a second\. Apply is ready when they are combined\.$/
     );
-    expect(ws._root.querySelector('.svg-prep-result-pane svg').classList.contains('svg-prep-standin')).toBe(true);
+    expect(
+      ws._root
+        .querySelector('.svg-prep-result-pane svg')
+        .classList.contains('svg-prep-standin')
+    ).toBe(true);
 
     await ws.whenCombined();
     await ws.whenCombined();
@@ -4119,7 +4229,9 @@ describe('the drawing view combines by itself', () => {
       const ws = createSvgPrepWorkspace(container);
       ws.open(SIMPLE_SVG, makeAnalysis(3));
       await ws.whenReady();
-      const radios = ws._root.querySelectorAll('.svg-prep-object input[type=radio][value="foreground"]');
+      const radios = ws._root.querySelectorAll(
+        '.svg-prep-object input[type=radio][value="foreground"]'
+      );
       for (let i = 0; i < 3; i++) {
         radios[i].checked = true;
         radios[i].dispatchEvent(new Event('change', { bubbles: true }));
@@ -4157,7 +4269,9 @@ describe('the drawing view combines by itself', () => {
     ws.open(SIMPLE_SVG, makeAnalysis(3));
     await ws.whenReady();
     await ws.whenCombined();
-    const radio = ws._root.querySelector('.svg-prep-object input[type=radio][value="foreground"]');
+    const radio = ws._root.querySelector(
+      '.svg-prep-object input[type=radio][value="foreground"]'
+    );
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
     const waited = ws.whenCombined();
@@ -4176,7 +4290,8 @@ describe('the too-thin shapes, and one press to leave them out', () => {
   const BAR = 'M10,10h100v2h-100z';
   const BAR2 = 'M10,30h100v2h-100z';
   const SQUARE = 'M120,20h40v40h-40z';
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"></svg>';
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"></svg>';
   function analysisOf(paths) {
     const doc = new DOMParser().parseFromString(SVG, 'image/svg+xml');
     return {
@@ -4186,20 +4301,33 @@ describe('the too-thin shapes, and one press to leave them out', () => {
       elements: paths.map((d, i) => {
         const el = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
         el.setAttribute('d', d);
-        return { element: el, index: i, type: 'path', pathData: d, fill: '#000000', autoRole: 'foreground', warnings: [] };
+        return {
+          element: el,
+          index: i,
+          type: 'path',
+          pathData: d,
+          fill: '#000000',
+          autoRole: 'foreground',
+          warnings: [],
+        };
       }),
       warnings: [],
       unsupportedFeatures: [],
     };
   }
-  const roleOf = (ws, i) => ws._root.querySelector(`.svg-prep-object[data-index="${i}"] input[type=radio]:checked`)?.value;
+  const roleOf = (ws, i) =>
+    ws._root.querySelector(
+      `.svg-prep-object[data-index="${i}"] input[type=radio]:checked`
+    )?.value;
   const markOf = (ws, i) => {
     const row = ws._root.querySelector(`.svg-prep-object[data-index="${i}"]`);
     const id = row?.getAttribute('aria-describedby');
     if (!id) return null;
     const mark = document.getElementById(id);
     // The badge says "thin" to the eye; the description is the words.
-    expect(mark.querySelector('.svg-prep-thin-mark-badge').textContent).toBe('thin');
+    expect(mark.querySelector('.svg-prep-thin-mark-badge').textContent).toBe(
+      'thin'
+    );
     return mark.querySelector('.svg-prep-thin-mark-words')?.textContent ?? null;
   };
 
@@ -4211,11 +4339,15 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     expect(notice).not.toBeNull();
     expect(notice.getAttribute('role')).toBe('status');
     expect(notice.hidden).toBe(false);
-    expect(notice.textContent).toBe('1 shape is thinner than 0.5 mm at 14 mm wide and may not print.');
+    expect(notice.textContent).toBe(
+      '1 shape is thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
     ws.close();
     ws.open(SVG, analysisOf([BAR, BAR2, SQUARE]));
     await ws.whenReady();
-    expect(notice.textContent).toBe('2 shapes are thinner than 0.5 mm at 14 mm wide and may not print.');
+    expect(notice.textContent).toBe(
+      '2 shapes are thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
     ws.destroy();
   });
 
@@ -4250,24 +4382,28 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     await ws.whenCombined();
     const btn = ws._root.querySelector('[data-action="ignore-thin"]');
     expect(btn.textContent).toBe('Turn those off');
-    expect(btn.getAttribute('aria-label')).toBe('Ignore the shapes thinner than this');
+    expect(btn.getAttribute('aria-label')).toBe(
+      'Ignore the shapes thinner than this'
+    );
     const undo = ws._root.querySelector('[data-action="undo-ignore"]');
     expect(undo.disabled).toBe(true);
     btn.click();
     expect(roleOf(ws, 0)).toBe('ignore');
     expect(roleOf(ws, 1)).toBe('ignore');
     expect(roleOf(ws, 2)).toBe('foreground');
-    expect(ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')?.textContent).toBe(
-      '2 thin shapes turned off. Each can be turned back on in the list.'
-    );
+    expect(
+      ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')
+        ?.textContent
+    ).toBe('2 thin shapes turned off. Each can be turned back on in the list.');
     expect(undo.disabled).toBe(false);
     undo.click();
     expect(roleOf(ws, 0)).toBe('foreground');
     expect(roleOf(ws, 1)).toBe('foreground');
     expect(undo.disabled).toBe(true);
-    expect(ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')?.textContent).toBe(
-      'Undone. 2 shapes are back to how they were.'
-    );
+    expect(
+      ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')
+        ?.textContent
+    ).toBe('Undone. 2 shapes are back to how they were.');
     ws.destroy();
   });
 
@@ -4278,9 +4414,10 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(true);
     ws._root.querySelector('[data-action="ignore-thin"]').click();
     expect(roleOf(ws, 0)).toBe('foreground');
-    expect(ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')?.textContent).toBe(
-      'Nothing is thinner than 0.5 mm.'
-    );
+    expect(
+      ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')
+        ?.textContent
+    ).toBe('Nothing is thinner than 0.5 mm.');
     ws.destroy();
   });
 
@@ -4315,7 +4452,9 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SVG, analysisOf([BAR, SQUARE]));
     await ws.whenReady();
-    ws._root.querySelector('.svg-prep-object[data-index="0"] [data-delete-index="0"]')?.click();
+    ws._root
+      .querySelector('.svg-prep-object[data-index="0"] [data-delete-index="0"]')
+      ?.click();
     if (ws._root.querySelectorAll('.svg-prep-object').length === 1) {
       expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(true);
       expect(markOf(ws, 0)).toBeNull();
@@ -4327,7 +4466,8 @@ describe('the too-thin shapes, and one press to leave them out', () => {
 describe('the width the host knows', () => {
   const BAR = 'M10,10h100v2h-100z';
   const SQUARE = 'M120,20h40v40h-40z';
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"></svg>';
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"></svg>';
   function analysisOf(paths) {
     const doc = new DOMParser().parseFromString(SVG, 'image/svg+xml');
     return {
@@ -4337,7 +4477,15 @@ describe('the width the host knows', () => {
       elements: paths.map((d, i) => {
         const el = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
         el.setAttribute('d', d);
-        return { element: el, index: i, type: 'path', pathData: d, fill: '#000000', autoRole: 'foreground', warnings: [] };
+        return {
+          element: el,
+          index: i,
+          type: 'path',
+          pathData: d,
+          fill: '#000000',
+          autoRole: 'foreground',
+          warnings: [],
+        };
       }),
       warnings: [],
       unsupportedFeatures: [],
@@ -4394,7 +4542,8 @@ describe('the width the host knows', () => {
 describe('the shapes you left out, and a view you can steer', () => {
   const BAR = 'M10,10h100v20h-100z';
   const SQUARE = 'M120,20h40v40h-40z';
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"></svg>';
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"></svg>';
   function analysisOf(paths) {
     const doc = new DOMParser().parseFromString(SVG, 'image/svg+xml');
     return {
@@ -4404,18 +4553,25 @@ describe('the shapes you left out, and a view you can steer', () => {
       elements: paths.map((d, i) => {
         const el = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
         el.setAttribute('d', d);
-        return { element: el, index: i, type: 'path', pathData: d, fill: '#000000', autoRole: 'foreground', warnings: [] };
+        return {
+          element: el,
+          index: i,
+          type: 'path',
+          pathData: d,
+          fill: '#000000',
+          autoRole: 'foreground',
+          warnings: [],
+        };
       }),
       warnings: [],
       unsupportedFeatures: [],
     };
   }
-  const setRole = (ws, i, role) => {
-    const radio = ws._root.querySelector(`.svg-prep-object[data-index="${i}"] input[type=radio][value="${role}"]`);
-    radio.checked = true;
-    radio.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  const vbOf = (svg) => svg.getAttribute('viewBox').split(/[\s,]+/).map(Number);
+  const vbOf = (svg) =>
+    svg
+      .getAttribute('viewBox')
+      .split(/[\s,]+/)
+      .map(Number);
 
   it('a shape set to Ignore stays in the picture, in the left-out style, and keeps its hit path', async () => {
     const ws = createSvgPrepWorkspace(container);
@@ -4427,13 +4583,19 @@ describe('the shapes you left out, and a view you can steer', () => {
     expect(leftOut).toHaveLength(1);
     expect(leftOut[0].getAttribute('d')).toBe(BAR);
     // Not painted as raised.
-    const raised = Array.from(pane.querySelectorAll('.svg-prep-standin-path--raised')).map((p) => p.getAttribute('d'));
+    const raised = Array.from(
+      pane.querySelectorAll('.svg-prep-standin-path--raised')
+    ).map((p) => p.getAttribute('d'));
     expect(raised).toEqual([SQUARE]);
     // And still a shape a pointer can choose.
-    expect(pane.querySelector('.svg-prep-hit-path[data-index="0"]')).not.toBeNull();
+    expect(
+      pane.querySelector('.svg-prep-hit-path[data-index="0"]')
+    ).not.toBeNull();
     // Turned back on, it is ink again.
     setRole(ws, 0, 'foreground');
-    expect(pane.querySelectorAll('.svg-prep-standin-path--ignore')).toHaveLength(0);
+    expect(
+      pane.querySelectorAll('.svg-prep-standin-path--ignore')
+    ).toHaveLength(0);
     ws.destroy();
   });
 
@@ -4459,7 +4621,9 @@ describe('the shapes you left out, and a view you can steer', () => {
     await ws.whenReady();
     setRole(ws, 0, 'ignore');
     const pane = ws._root.querySelector('.svg-prep-result-pane');
-    expect(pane.querySelectorAll('.svg-prep-standin-path--ignore')).toHaveLength(0);
+    expect(
+      pane.querySelectorAll('.svg-prep-standin-path--ignore')
+    ).toHaveLength(0);
     ws.destroy();
   });
 
@@ -4480,9 +4644,23 @@ describe('the shapes you left out, and a view you can steer', () => {
     zoom.querySelector('.svg-prep-pan-up').click();
     expect(vbOf(svg())[0]).toBeCloseTo(x0, 5);
     expect(vbOf(svg())[1]).toBeCloseTo(y0, 5);
-    pane.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true }));
+    pane.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
     expect(vbOf(svg())[0]).toBeCloseTo(x0 + w / 10, 5);
-    pane.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true }));
+    pane.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowUp',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
     expect(vbOf(svg())[1]).toBeCloseTo(y0 - h / 10, 5);
     ws.destroy();
   });
@@ -4495,11 +4673,13 @@ describe('the shapes you left out, and a view you can steer', () => {
     const zoom = pane.querySelector('.svg-prep-zoom-controls');
     const svg = () => pane.querySelector('svg');
     zoom.querySelector('.svg-prep-zoom-in').click();
-    for (let i = 0; i < 40; i++) zoom.querySelector('.svg-prep-pan-right').click();
+    for (let i = 0; i < 40; i++)
+      zoom.querySelector('.svg-prep-pan-right').click();
     const [x, , w] = vbOf(svg());
     // The view's middle never leaves the drawing's box (0..200 wide).
     expect(x + w / 2).toBeLessThanOrEqual(200 + 1e-6);
-    for (let i = 0; i < 40; i++) zoom.querySelector('.svg-prep-pan-left').click();
+    for (let i = 0; i < 40; i++)
+      zoom.querySelector('.svg-prep-pan-left').click();
     const [x2, , w2] = vbOf(svg());
     expect(x2 + w2 / 2).toBeGreaterThanOrEqual(0 - 1e-6);
     ws.destroy();
@@ -4509,11 +4689,21 @@ describe('the shapes you left out, and a view you can steer', () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SVG, analysisOf([BAR]));
     for (const pane of ['source', 'result']) {
-      const zoom = ws._root.querySelector(`.svg-prep-${pane}-pane .svg-prep-zoom-controls`);
-      expect(zoom.querySelector('.svg-prep-pan-left').getAttribute('aria-label')).toBe(`Move the ${pane} view left`);
-      expect(zoom.querySelector('.svg-prep-pan-right').getAttribute('aria-label')).toBe(`Move the ${pane} view right`);
-      expect(zoom.querySelector('.svg-prep-pan-up').getAttribute('aria-label')).toBe(`Move the ${pane} view up`);
-      expect(zoom.querySelector('.svg-prep-pan-down').getAttribute('aria-label')).toBe(`Move the ${pane} view down`);
+      const zoom = ws._root.querySelector(
+        `.svg-prep-${pane}-pane .svg-prep-zoom-controls`
+      );
+      expect(
+        zoom.querySelector('.svg-prep-pan-left').getAttribute('aria-label')
+      ).toBe(`Move the ${pane} view left`);
+      expect(
+        zoom.querySelector('.svg-prep-pan-right').getAttribute('aria-label')
+      ).toBe(`Move the ${pane} view right`);
+      expect(
+        zoom.querySelector('.svg-prep-pan-up').getAttribute('aria-label')
+      ).toBe(`Move the ${pane} view up`);
+      expect(
+        zoom.querySelector('.svg-prep-pan-down').getAttribute('aria-label')
+      ).toBe(`Move the ${pane} view down`);
     }
     ws.destroy();
   });
@@ -4531,13 +4721,6 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     ws.open(svgString, analysis, { layersEnabled: true });
     return ws;
   };
-  const setRole = (ws, i, role) => {
-    const radio = ws._refs.objects.querySelector(
-      `input[name="svg-prep-role-${i}"][value="${role}"]`
-    );
-    radio.checked = true;
-    radio.dispatchEvent(new Event('change', { bubbles: true }));
-  };
 
   it('the legend and the rows say On, Cut out and Off', async () => {
     const ws = createSvgPrepWorkspace(container);
@@ -4545,16 +4728,26 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     ws.open(svgString, analysis);
     await ws.whenReady();
     expect(legendWords(ws)).toEqual(['On', 'Cut out', 'Off']);
-    const labels = [...ws._refs.objects.querySelectorAll('.svg-prep-object[data-index="0"] label')]
+    const labels = [
+      ...ws._refs.objects.querySelectorAll(
+        '.svg-prep-object[data-index="0"] label'
+      ),
+    ]
       .map((l) => l.textContent.trim())
-      .filter((t) => ['On', 'Cut out', 'Off', 'Raised', 'Hole', 'Ignore'].includes(t));
+      .filter((t) =>
+        ['On', 'Cut out', 'Off', 'Raised', 'Hole', 'Ignore'].includes(t)
+      );
     expect(labels).toEqual(['On', 'Cut out', 'Off']);
     expect(
-      ws._refs.objects.querySelector('.svg-prep-object[data-index="0"]').getAttribute('aria-label')
+      ws._refs.objects
+        .querySelector('.svg-prep-object[data-index="0"]')
+        .getAttribute('aria-label')
     ).toMatch(/, On$/);
     setRole(ws, 0, 'ignore');
     expect(
-      ws._refs.objects.querySelector('.svg-prep-object[data-index="0"]').getAttribute('aria-label')
+      ws._refs.objects
+        .querySelector('.svg-prep-object[data-index="0"]')
+        .getAttribute('aria-label')
     ).toMatch(/, Off$/);
     ws.destroy();
   });
@@ -4564,7 +4757,13 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     await ws.whenReady();
     setLayer(ws, 1, 2);
     setLayer(ws, 2, 3);
-    expect(legendWords(ws)).toEqual(['Layer 1', 'Layer 2', 'Layer 3', 'Cut out', 'Off']);
+    expect(legendWords(ws)).toEqual([
+      'Layer 1',
+      'Layer 2',
+      'Layer 3',
+      'Cut out',
+      'Off',
+    ]);
     const pane = ws._root.querySelector('.svg-prep-result-pane');
     const raised = (i) =>
       pane.querySelector(`.svg-prep-standin-path--raised[data-index="${i}"]`);
@@ -4584,7 +4783,9 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     setLayer(ws, 2, 3);
     setRole(ws, 2, 'ignore');
     const pane = ws._root.querySelector('.svg-prep-result-pane');
-    const off = pane.querySelector('.svg-prep-standin-path--ignore[data-index="2"]');
+    const off = pane.querySelector(
+      '.svg-prep-standin-path--ignore[data-index="2"]'
+    );
     expect(off).not.toBeNull();
     const fill = off.getAttribute('fill');
     const id = /^url\(#(.+)\)$/.exec(fill || '')?.[1];
@@ -4603,9 +4804,13 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     await ws.whenReady();
     setRole(ws, 1, 'ignore');
     const pane = ws._root.querySelector('.svg-prep-result-pane');
-    const off = pane.querySelector('.svg-prep-standin-path--ignore[data-index="1"]');
+    const off = pane.querySelector(
+      '.svg-prep-standin-path--ignore[data-index="1"]'
+    );
     const id = /^url\(#(.+)\)$/.exec(off.getAttribute('fill') || '')?.[1];
-    expect(pane.querySelector(`pattern[id="${id}"] .svg-prep-hatch-0`)).not.toBeNull();
+    expect(
+      pane.querySelector(`pattern[id="${id}"] .svg-prep-hatch-0`)
+    ).not.toBeNull();
     expect(legendWords(ws)).toEqual(['On', 'Cut out', 'Off']);
     ws.destroy();
   });
@@ -4623,10 +4828,16 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     const union = pane.querySelector('.svg-prep-result-ink');
     expect(union).not.toBeNull();
     expect(union.classList.contains('svg-prep-standin-layer-1')).toBe(true);
-    const over = pane.querySelector('.svg-prep-standin-path--raised.svg-prep-standin-layer-3[data-index="2"]');
+    const over = pane.querySelector(
+      '.svg-prep-standin-path--raised.svg-prep-standin-layer-3[data-index="2"]'
+    );
     expect(over).not.toBeNull();
     // A layer 1 shape is the union itself, not a second coat.
-    expect(pane.querySelector('.svg-prep-standin-path--raised.svg-prep-standin-layer-1')).toBeNull();
+    expect(
+      pane.querySelector(
+        '.svg-prep-standin-path--raised.svg-prep-standin-layer-1'
+      )
+    ).toBeNull();
     ws.destroy();
   });
 
@@ -4650,14 +4861,26 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     setRole(ws, 1, 'foreground');
     const art = pane.querySelector('.svg-prep-standin-art');
     expect(art).not.toBeNull();
-    const painted = [...art.querySelectorAll('path')].map((p) => p.dataset.index);
+    const painted = [...art.querySelectorAll('path')].map(
+      (p) => p.dataset.index
+    );
     expect(painted).toEqual(['0', '1']);
-    expect(art.querySelector('path[data-index="0"]').classList.contains('svg-prep-standin-path--hole')).toBe(true);
-    expect(art.querySelector('path[data-index="1"]').classList.contains('svg-prep-standin-path--raised')).toBe(true);
+    expect(
+      art
+        .querySelector('path[data-index="0"]')
+        .classList.contains('svg-prep-standin-path--hole')
+    ).toBe(true);
+    expect(
+      art
+        .querySelector('path[data-index="1"]')
+        .classList.contains('svg-prep-standin-path--raised')
+    ).toBe(true);
     // Over the combined result, the paper is never painted again.
     await ws.whenCombined();
     expect(pane.querySelector('svg.svg-prep-standin')).toBeNull();
-    expect(pane.querySelectorAll('.svg-prep-result-layers path')).toHaveLength(0);
+    expect(pane.querySelectorAll('.svg-prep-result-layers path')).toHaveLength(
+      0
+    );
     ws.destroy();
   });
 
@@ -4671,7 +4894,9 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
     setRole(ws, 2, 'hole');
     await ws.whenCombined();
     const pane = ws._root.querySelector('.svg-prep-result-pane');
-    const over = [...pane.querySelectorAll('.svg-prep-result-layers path')].map((p) => [p.dataset.index, p.getAttribute('class')]);
+    const over = [...pane.querySelectorAll('.svg-prep-result-layers path')].map(
+      (p) => [p.dataset.index, p.getAttribute('class')]
+    );
     expect(over).toEqual([
       ['1', 'svg-prep-standin-path--raised svg-prep-standin-layer-2'],
       ['2', 'svg-prep-standin-path--hole'],
@@ -4695,8 +4920,8 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
 describe('a role pressed on a chosen row is pressed for the selection', () => {
   const clickRow = (ws, i, opts = {}) =>
     ws._refs.objects
-      .querySelectorAll('.svg-prep-object')[i]
-      .querySelector('.svg-prep-object-name')
+      .querySelectorAll('.svg-prep-object')
+      [i].querySelector('.svg-prep-object-name')
       .dispatchEvent(new MouseEvent('click', { bubbles: true, ...opts }));
 
   it('two chosen rows both turn Off from one row\u2019s switch, and the announcement counts them', async () => {
@@ -4753,9 +4978,18 @@ describe('three layers, whatever the drawing nests to', () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(svg, analyzeSvg(svg), { layersEnabled: true });
     await ws.whenReady();
-    const options = [...ws._refs.objects.querySelectorAll('.svg-prep-object[data-index="0"] .svg-prep-layer-select option')]
-      .map((o) => o.value);
-    expect(options).toEqual(['1', '2', '3']);
+    const options = [
+      ...ws._refs.objects.querySelectorAll(
+        '.svg-prep-object[data-index="0"] .svg-prep-choice-select option'
+      ),
+    ].map((o) => o.value);
+    expect(options).toEqual([
+      'layer-1',
+      'layer-2',
+      'layer-3',
+      'hole',
+      'ignore',
+    ]);
     expect(ws._refs.layerSummary.textContent).toMatch(/^3 layers/);
     expect(ws._refs.layerSummary.textContent).not.toMatch(/supports/);
     ws.destroy();
@@ -4767,9 +5001,7 @@ describe('Reset puts the Layer column back and says what it reset', () => {
     const ws = createSvgPrepWorkspace(container);
     const { svgString, analysis } = makeNestedAnalysis(3);
     ws.open(svgString, analysis, { layersEnabled: true });
-    const selects = layerSelects(ws);
-    selects[1].value = '2';
-    selects[1].dispatchEvent(new Event('change', { bubbles: true }));
+    setLayer(ws, 1, 2);
     expect(ws.getLayerAssignments().layers).not.toBeNull();
     expect(ws._refs.layerSummary.textContent).not.toContain(
       'Every shape starts on layer 1'
@@ -4777,7 +5009,7 @@ describe('Reset puts the Layer column back and says what it reset', () => {
 
     ws._root.querySelector('[data-action="reset"]').click();
 
-    expect(layerSelects(ws).map((s) => s.value)).toEqual(['1', '1', '1']);
+    expect(layerValues(ws)).toEqual(['1', '1', '1']);
     // A column of ones is no stack: Apply will emit none.
     expect(ws.getLayerAssignments().layers).toBeNull();
     expect(ws._refs.layerSummary.textContent).toContain(
@@ -4827,7 +5059,7 @@ describe('the Design width box says where its number came from', () => {
     ws.destroy();
   });
 
-  it('says the width is the editor\'s own where no charm set it', () => {
+  it("says the width is the editor's own where no charm set it", () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SIMPLE_SVG, makeAnalysis(1), { designWidthKnown: false });
     const help = ws._root.querySelector('.svg-prep-design-width-help');

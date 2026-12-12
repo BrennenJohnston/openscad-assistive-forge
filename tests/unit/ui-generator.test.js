@@ -17,6 +17,7 @@ import {
   clearSvgPrepMetadata,
   isAspectCompanionParam,
   findLayerParams,
+  layerSurfaces,
   findSilhouetteParams,
   findPlateParams,
   isLayerCompanionParam,
@@ -75,7 +76,11 @@ vi.mock('../../src/js/svg-preparer-workspace.js', async (importOriginal) => {
       getRoleOverrides: vi.fn(() => null),
       getOffsetOverrides: vi.fn(() => null),
       getDeletedIndices: vi.fn(() => null),
-      getLayerAssignments: vi.fn(() => ({ layers: [], limit: 0, problems: [] })),
+      getLayerAssignments: vi.fn(() => ({
+        layers: [],
+        limit: 0,
+        problems: [],
+      })),
       getPlan: vi.fn(() => null),
       getRingEngine: vi.fn(() => null),
     })),
@@ -815,7 +820,7 @@ describe('UI Generator', () => {
       expect(scale).not.toBeNull();
       expect(scale.dataset.paramName).toBe('design_scale');
     });
-  })
+  });
 
   describe('Accessibility and Defaults', () => {
     it('sets aria-label for sliders', () => {
@@ -1596,7 +1601,9 @@ describe('UI Generator', () => {
       // surface itself in tests/unit/drawing-editor.test.js.
       const onChange = vi.fn();
       renderParameterUI(svgFileSchema, container, onChange, {});
-      expect(container.querySelector('.svg-prep-workspace-container')).toBeTruthy();
+      expect(
+        container.querySelector('.svg-prep-workspace-container')
+      ).toBeTruthy();
       expect(container.querySelector('.svg-prep-workspace')).toBeNull();
     });
 
@@ -1919,10 +1926,14 @@ describe('UI Generator', () => {
         await uploadSvg(fileInput, undefined, { until: 'editor' });
 
         const factory = vi.mocked(createSvgPrepWorkspace);
-        const stub = factory.mock.results[factory.mock.results.length - 1].value;
+        const stub =
+          factory.mock.results[factory.mock.results.length - 1].value;
         expect(stub.open).toHaveBeenCalled();
         const options = stub.open.mock.calls[0][2];
-        expect(typeof options.onDraftRender, 'the editor must be offered a draft renderer').toBe('function');
+        expect(
+          typeof options.onDraftRender,
+          'the editor must be offered a draft renderer'
+        ).toBe('function');
 
         onChange.mockClear();
         options.onDraftRender('<svg><path d="M0 0h1v1z"/></svg>', null);
@@ -1985,7 +1996,8 @@ describe('UI Generator', () => {
           { until: 'editor' }
         );
         const factory = vi.mocked(createSvgPrepWorkspace);
-        const stub = factory.mock.results[factory.mock.results.length - 1].value;
+        const stub =
+          factory.mock.results[factory.mock.results.length - 1].value;
         const options = stub.open.mock.calls[0][2];
         expect(options.designWidthKnown).toBe(true);
         expect(options.designWidthMm).toBeCloseTo(11.97, 2);
@@ -2047,7 +2059,9 @@ describe('UI Generator', () => {
       // The control's change handler gets a name-to-value map.
       const valueOf = (calls) =>
         calls
-          .map((c) => (c[0] && typeof c[0] === 'object' ? Object.values(c[0])[0] : null))
+          .map((c) =>
+            c[0] && typeof c[0] === 'object' ? Object.values(c[0])[0] : null
+          )
           .find((v) => v && v.data);
       const emitted = valueOf(onChange.mock.calls);
       expect(emitted).toBeDefined();
@@ -2454,6 +2468,31 @@ describe('per-layer design companions', () => {
     group: 'General',
   });
 
+  describe('layerSurfaces', () => {
+    it('stacks raised layers up from the face and engraved ones down, as the model does', () => {
+      const values = {
+        design_layer_1_depth: 0.8,
+        design_layer_1_style: 'raised',
+        design_layer_2_depth: '1.0',
+        design_layer_2_style: 'engraved',
+        design_layer_3_depth: 0.6,
+        design_layer_3_style: 'raised',
+      };
+      expect(layerSurfaces('design', values, 3)).toEqual([
+        { mm: 0.8, way: 'up' },
+        { mm: 1, way: 'in' },
+        { mm: 1.4, way: 'up' },
+      ]);
+    });
+
+    it('gives no height to a layer whose model does not declare one', () => {
+      expect(layerSurfaces('logo', { logo_layer_1_depth: 0.8 }, 2)).toEqual([
+        null,
+        null,
+      ]);
+    });
+  });
+
   describe('findLayerParams', () => {
     it('finds the layer files a layered tile declares', () => {
       const parameters = {
@@ -2686,7 +2725,11 @@ describe('layerCanvasAspect', () => {
       '<g transform="translate(-10,-20) scale(2)"><path d="M40 40 H50 V45 H40 Z" fill="black"/></g></svg>';
     // The content is a 10 x 5 bar (aspect 2); the canvas is 100 x 62.5 (1.6).
     expect(layerCanvasAspect(layer2)).toBeCloseTo(1.6, 6);
-    expect(layerCanvasAspect('<svg viewBox="0 0 100 100"><path d="M0 0h1v1z"/></svg>')).toBe(1);
+    expect(
+      layerCanvasAspect(
+        '<svg viewBox="0 0 100 100"><path d="M0 0h1v1z"/></svg>'
+      )
+    ).toBe(1);
     expect(layerCanvasAspect('<svg><path d="M0 0h1v1z"/></svg>')).toBeNull();
     expect(layerCanvasAspect('')).toBeNull();
   });
@@ -2707,7 +2750,12 @@ describe('the hole warning follows the shape the model cuts', () => {
   };
   const params = buildParams({
     params: [
-      { name: 'design_silhouette', uiType: 'file', type: 'string', default: '' },
+      {
+        name: 'design_silhouette',
+        uiType: 'file',
+        type: 'string',
+        default: '',
+      },
       { name: 'charm_width', uiType: 'number', type: 'number', default: 40 },
     ],
   });
@@ -2863,7 +2911,9 @@ describe('the drawing editor door', () => {
   it('leaves the header empty for a tile with no drawing control', () => {
     renderParameterUI(
       buildParams({
-        params: [{ name: 'width', type: 'number', default: 1, uiType: 'number' }],
+        params: [
+          { name: 'width', type: 'number', default: 1, uiType: 'number' },
+        ],
       }),
       container,
       vi.fn(),
@@ -2989,7 +3039,7 @@ describe('the drawing editor door', () => {
       }
     });
 
-    it('a host\'s file made from the chosen one leaves its name on the control; any other host\'s file shows its own', async () => {
+    it("a host's file made from the chosen one leaves its name on the control; any other host's file shows its own", async () => {
       vi.mocked(analyzeSvg).mockReturnValue(verdict('ready', 'pass_through'));
       const onChange = vi.fn();
       await choose(onChange);
@@ -3112,7 +3162,8 @@ describe('the drawing editor door', () => {
     headerDoor.click();
     await vi.waitFor(
       () => {
-        if (opensSoFar() <= before) throw new Error('the editor has not opened');
+        if (opensSoFar() <= before)
+          throw new Error('the editor has not opened');
       },
       { timeout: 8000, interval: 20 }
     );

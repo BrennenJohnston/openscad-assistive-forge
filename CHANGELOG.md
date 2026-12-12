@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A charm's or a Logo Plate's drawing editor gives each shape one menu: its
+  layer with the height it stands at ("Layer 2, 1.6 mm up"), Cut out or Off.
+  The layer was hidden under More and said no height.
 - **Choose several**, in the map's editor, gives many shapes one class: tick
   them in the list, or press or box them on the picture, then **Set class**.
   One Undo takes it back.
@@ -25,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A line raised in the map's editor shows it: the Class menu lists the
   classes by level with each level's height, says when a new class keeps a
   shape at its height, and the preview paints each level in its own color.
+- A shape put on a higher layer of a charm or a Logo Plate prints as drawn: a
+  traced line keeps the holes inside it instead of rising as a solid block,
+  and a shape turned Off stays off every layer.
 - A map from your drawing takes a photo (PNG or JPG) or a DXF: its file box
   showed SVG files only. A picture converted there stays in the map's steps,
   each of its shapes ready for a class, where some opened the charm maker's

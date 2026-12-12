@@ -331,6 +331,12 @@ after side by side.
 The role control shows all three words, so what you read and what a screen
 reader reads are the same. Arrow keys move between them.
 
+Where the design has layers (the charm, the Logo Plate), each row has one
+menu instead: **Layer 1**, **Layer 2** and **Layer 3**, each saying where its
+surface stands at the design's own depths ("Layer 2, 1.6 mm up", or "mm in"
+for an engraved layer), then **Cut out** and **Off**. A layer is On at that
+layer. Every shape starts on layer 1, and three layers are always offered.
+
 With layers, the picture paints every On shape in its layer's color: layer 1
 deep blue, layer 2 orange, layer 3 yellow-green, each lighter than the last
 so the order reads in grayscale too. A Cut out is paper with a dashed edge.
@@ -342,8 +348,8 @@ a row and its shape lights up in the drawing; move over the drawing and its
 row is marked. Click either to choose it. Ctrl (Cmd on a Mac) adds or removes
 a shape, Shift takes a range, and Ctrl+A chooses every shape while the list
 is focused. **Delete selected** appears with the number chosen. With several
-shapes chosen, the switch on any chosen row sets all of them, and the editor
-says how many.
+shapes chosen, the switch or menu on any chosen row sets all of them, and
+the editor says how many.
 
 On a touch screen, one finger scrolls the page and two fingers zoom and pan
 the picture. A tap chooses a shape. **Fit**, **+** and **−** do the same
@@ -353,9 +359,7 @@ itself, not the space inside it. The mark that appears as you move shows
 which shape you are about to choose.
 
 **More, on each row.** Each row has a **More** button holding the shape's
-offset, its layer where the design has layers, and **Delete**. Every shape
-starts on layer 1, and three layers are always offered, each with its own
-height on the charm. Choose a layer under More.
+offset and **Delete**.
 
 **Offset, on each row.** The offset under More thickens or thins a shape by
 a distance in millimeters, in steps of 0.05 mm. Plus is always more ink: a

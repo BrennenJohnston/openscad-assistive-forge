@@ -1565,6 +1565,84 @@ export function flattenSilhouette(
   return normalizeLayerStack([svg])[0];
 }
 
+/**
+ * True when every element is a subpath of one traced path: the drawing the
+ * editor joins into a single even-odd path rather than combining by role.
+ *
+ * @param {Array} elements
+ * @returns {boolean}
+ */
+export function isCompoundOnly(elements) {
+  return (
+    Array.isArray(elements) &&
+    elements.length > 1 &&
+    elements.every(
+      (el) =>
+        el.subpathIndex !== undefined && el.element === elements[0].element
+    )
+  );
+}
+
+/**
+ * Which rows of a traced drawing make up one layer. The editor joins a
+ * traced drawing's kept rows into one even-odd path, so a row is ink or
+ * hole by how many kept rows stand around it, whatever its role says. A
+ * raised ink row takes the holes directly inside it, so a wire loop raised
+ * to layer 2 stays a wire there instead of filling solid; an ink row inside
+ * one of those holes rises only when it is raised itself.
+ *
+ * @param {Array} elements - With the person's roles; 'ignore' is not kept
+ * @param {number[]} layers - Each row's layer
+ * @param {number} layer - The layer being written
+ * @param {{nodes: Array}} tree - The drawing's nesting tree
+ * @returns {Array} The rows, in drawing order
+ */
+export function compoundLayerRows(elements, layers, layer, tree) {
+  const nodes = tree?.nodes || [];
+  const kept = elements.map((el) => el.role !== 'ignore' && !!el.pathData);
+  const keptParent = (i) => {
+    let p = nodes[i]?.parent ?? null;
+    while (p !== null && !kept[p]) p = nodes[p]?.parent ?? null;
+    return p;
+  };
+  const depth = new Map();
+  const depthOf = (i) => {
+    if (!depth.has(i)) {
+      const p = keptParent(i);
+      depth.set(i, p === null ? 0 : depthOf(p) + 1);
+    }
+    return depth.get(i);
+  };
+  const inLayer = new Map();
+  const included = (i) => {
+    if (!inLayer.has(i)) {
+      let yes = false;
+      if (kept[i]) {
+        if (depthOf(i) % 2 === 0) yes = (layers[i] || 1) >= layer;
+        else {
+          const p = keptParent(i);
+          yes = p !== null && included(p);
+        }
+      }
+      inLayer.set(i, yes);
+    }
+    return inLayer.get(i);
+  };
+  return elements.filter((_, i) => included(i));
+}
+
+/** Rows joined into one even-odd path, as the editor joins a traced drawing. */
+function joinSubpaths(rows, svgMeta = {}) {
+  if (rows.length === 0) return null;
+  const { viewBox, width, height } = svgMeta;
+  let attrs = 'xmlns="http://www.w3.org/2000/svg"';
+  if (viewBox) attrs += ` viewBox="${viewBox}"`;
+  if (width) attrs += ` width="${width}"`;
+  if (height) attrs += ` height="${height}"`;
+  const d = rows.map((el) => el.pathData).join(' ');
+  return `<svg ${attrs}><path d="${d}" fill="black" fill-rule="evenodd"/></svg>`;
+}
+
 export function flattenLayers(
   classifiedElements,
   layers,
@@ -1577,6 +1655,19 @@ export function flattenLayers(
   if (!Array.isArray(classifiedElements) || !Array.isArray(layers)) return out;
   const count = Math.max(0, Math.min(limit || 0, LAYER_EMIT_CAP));
   const raw = [];
+
+  if (options.compound && !options.solid) {
+    const tree = buildNestingTree(classifiedElements);
+    for (let layer = 1; layer <= count; layer++) {
+      raw.push(
+        joinSubpaths(
+          compoundLayerRows(classifiedElements, layers, layer, tree),
+          svgMeta
+        )
+      );
+    }
+    return normalizeLayerStack(raw);
+  }
 
   for (let layer = 1; layer <= count; layer++) {
     const forThisLayer = classifiedElements

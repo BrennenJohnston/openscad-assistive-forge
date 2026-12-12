@@ -94,30 +94,27 @@ async function openTheEditor(page, fileParam = 'design_file') {
 
 async function buildStackInTheEditor(page, fileParam = 'design_file') {
   await openTheEditor(page, fileParam);
-  const layerSelects = page.locator('.svg-prep-layer-select');
+  const layerSelects = page.locator('.svg-prep-choice-select');
   await expect
     .poll(() => layerSelects.count(), { timeout: 60000 })
     .toBeGreaterThan(0);
   // The column starts at all ones. The middle square goes on layer 2
   // and the inner one on layer 3, which is the stack the rest of this file
-  // measures: each pass standing on the one before it.
-  //
-  // The select lives in the row's More panel, which is shut until it is
-  // asked for - so this presses More first, exactly as a person has to.
-  const rows = page.locator('.svg-prep-object');
+  // measures: each pass standing on the one before it. Each row's own menu
+  // holds its layer.
   for (const [row, layer] of [
-    [1, '2'],
-    [2, '3'],
+    [1, 'layer-2'],
+    [2, 'layer-3'],
   ]) {
-    await rows.nth(row).locator('.svg-prep-more-btn').click();
     await layerSelects.nth(row).selectOption(layer);
   }
   const chosen = await layerSelects.evaluateAll((els) =>
-    els.map((e) => Number(e.value))
+    els.map((e) => Number(e.value.replace('layer-', '')))
   );
   expect(chosen).toEqual([1, 2, 3]);
-  await expect(page.getByRole('button', { name: /^Apply/ }).first())
-    .toBeEnabled({ timeout: 90000 });
+  await expect(
+    page.getByRole('button', { name: /^Apply/ }).first()
+  ).toBeEnabled({ timeout: 90000 });
   await page
     .getByRole('button', { name: /^Apply/ })
     .first()
@@ -206,27 +203,34 @@ test.describe('A design built as a stack of passes', () => {
       .toBe('nested-squares.svg');
 
     await openTheEditor(page);
-    const layerSelects = page.locator('.svg-prep-layer-select');
+    const layerSelects = page.locator('.svg-prep-choice-select');
     await expect
       .poll(() => layerSelects.count(), { timeout: 60000 })
       .toBeGreaterThan(0);
 
     // Every shape starts on layer 1, however deep the drawing nests.
     const onOpen = await layerSelects.evaluateAll((els) =>
-      els.map((e) => Number(e.value))
+      els.map((e) => e.value)
     );
-    expect(onOpen).toEqual([1, 1, 1]);
-    // And it still OFFERS the three the artwork can carry.
+    expect(onOpen).toEqual(['layer-1', 'layer-1', 'layer-1']);
+    // And it OFFERS three layers, each with where its surface stands at
+    // the charm's own depths, then Cut out and Off.
     expect(
-      await layerSelects.first().locator('option').count(),
-      'the drawing nests three deep, so three layers are on offer'
-    ).toBe(3);
+      await layerSelects.first().locator('option').allTextContents()
+    ).toEqual([
+      'Layer 1, 0.8 mm up',
+      'Layer 2, 1.6 mm up',
+      'Layer 3, 2.4 mm up',
+      'Cut out',
+      'Off',
+    ]);
     await expect(page.locator('.svg-prep-layer-summary')).toContainText(
       'Every shape starts on layer 1'
     );
 
-    await expect(page.getByRole('button', { name: /^Apply/ }).first())
-      .toBeEnabled({ timeout: 90000 });
+    await expect(
+      page.getByRole('button', { name: /^Apply/ }).first()
+    ).toBeEnabled({ timeout: 90000 });
     await page
       .getByRole('button', { name: /^Apply/ })
       .first()
@@ -284,7 +288,7 @@ test.describe('A design built as a stack of passes', () => {
 
     await openTheEditor(page);
     await expect
-      .poll(() => page.locator('.svg-prep-layer-select').count(), {
+      .poll(() => page.locator('.svg-prep-choice-select').count(), {
         timeout: 60000,
       })
       .toBeGreaterThan(0);
@@ -304,8 +308,9 @@ test.describe('A design built as a stack of passes', () => {
     expect(seen.rowShown, 'nothing on screen said it was combining').toBe(true);
 
     // Then it lands, and Apply means something again.
-    await expect(page.getByRole('button', { name: /^Apply/ }).first())
-      .toBeEnabled({ timeout: 90000 });
+    await expect(
+      page.getByRole('button', { name: /^Apply/ }).first()
+    ).toBeEnabled({ timeout: 90000 });
   });
 
   test('three nested squares become three passes when asked, and the charm renders', async ({
@@ -348,6 +353,55 @@ test.describe('A design built as a stack of passes', () => {
     await expect(page.locator('text=Preview ready').first()).toBeVisible({
       timeout: 120000,
     });
+  });
+
+  // A traced drawing is one path cut into rows, and the editor joins the
+  // kept rows as one even-odd path. A loop raised to layer 2 must take the
+  // hole inside it, or the pass prints as a solid block; a row turned Off
+  // must stay off every pass, because the model builds a stack from these
+  // files alone.
+  test('a traced loop raised to layer 2 stays a loop, and a shape turned Off stays off the stack', async ({
+    page,
+  }) => {
+    test.slow();
+    await openCharm(page);
+    await page.setInputFiles('#param-design_file', {
+      name: 'loop.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+          '<path d="M0 0 H100 V100 H0 Z M10 10 H90 V90 H10 Z M40 40 H60 V60 H40 Z"/></svg>'
+      ),
+    });
+    await expect
+      .poll(async () => (await layerState(page)).design, { timeout: 90000 })
+      .toBe('loop.svg');
+    await openTheEditor(page);
+    const menus = page.locator('.svg-prep-choice-select');
+    await expect(menus).toHaveCount(3, { timeout: 60000 });
+    await page
+      .locator('.svg-prep-object[data-index="0"] .svg-prep-choice-select')
+      .selectOption('layer-2');
+    await page
+      .locator('.svg-prep-object[data-index="2"] .svg-prep-choice-select')
+      .selectOption('ignore');
+    const apply = page.getByRole('button', { name: /^Apply/ }).first();
+    await expect(apply).toBeEnabled({ timeout: 90000 });
+    await apply.click();
+
+    const subpaths = () =>
+      page.evaluate(() => {
+        const p = window.stateManager?.getState()?.parameters || {};
+        return [1, 2].map((n) => {
+          const f = p[`design_layer_${n}`];
+          if (!f?.data) return null;
+          const svg = atob(f.data.split(',')[1]);
+          return (/ d="([^"]*)"/.exec(svg)?.[1].match(/M/g) || []).length;
+        });
+      });
+    // Layer 1: the edge and the cell, the dot left out. Layer 2: the edge
+    // and the cell again, a loop and not a block.
+    await expect.poll(subpaths, { timeout: 90000 }).toEqual([2, 2]);
   });
 
   test('the passes are written at their true relative sizes', async ({
