@@ -612,7 +612,9 @@ test.describe('the three map types end to end', () => {
     // The door stands under the line that names the drawing; the drawing is
     // on the map already, and the picture can still be converted again.
     const door = page.locator('#tactileMapEditDrawing');
-    await expect(page.locator('#tactileMapSteps-step-1').locator(door)).toBeVisible();
+    await expect(
+      page.locator('#tactileMapSteps-step-1').locator(door)
+    ).toBeVisible();
     await expect
       .poll(() => parameter(page, 'map_file_kind'), { timeout: 15000 })
       .toBe('levels');
@@ -635,7 +637,9 @@ test.describe('the three map types end to end', () => {
       .toBeLessThan(112);
     expect(Number(await parameter(page, 'map_width_mm'))).toBeGreaterThan(104);
     await nextStep(page, 3, 'Class the shapes');
-    await expect(page.locator('#tactileMapSteps-step-3').locator(door)).toBeVisible();
+    await expect(
+      page.locator('#tactileMapSteps-step-3').locator(door)
+    ).toBeVisible();
     await nextStep(page, 4, 'Apply classes');
     const next = page.locator('#tactileMapSteps-next');
     await expect(next).toBeEnabled();
@@ -692,9 +696,7 @@ test.describe('the three map types end to end', () => {
     expect(beside).not.toBeNull();
     await page.mouse.click(beside.x, beside.y);
     await expect
-      .poll(() =>
-        page.evaluate(() => document.activeElement?.dataset.original)
-      )
+      .poll(() => page.evaluate(() => document.activeElement?.dataset.original))
       .toBe(beside.key);
 
     // Every shape taken off: the step says so, and Next waits.
@@ -727,7 +729,9 @@ test.describe('the three map types end to end', () => {
     );
     await expect(next).toBeEnabled();
     await nextStep(page, 5, 'Check and print');
-    await expect(page.locator('#tactileMapSteps-step-5').locator(door)).toBeVisible();
+    await expect(
+      page.locator('#tactileMapSteps-step-5').locator(door)
+    ).toBeVisible();
     await expect(page.locator('#tactileMapSummary')).toHaveText(
       /^(One plate|\d+ plates) of /,
       { timeout: 10000 }
@@ -864,9 +868,7 @@ test.describe('the three map types end to end', () => {
         const count = (rgb) => {
           let n = 0;
           for (let v = 0; v < color.count; v += 3) {
-            const got = [color.getX(v), color.getY(v), color.getZ(v)].map(
-              srgb
-            );
+            const got = [color.getX(v), color.getY(v), color.getZ(v)].map(srgb);
             if (got.every((g, k) => Math.abs(g - rgb[k]) <= 1)) n++;
           }
           return n;
@@ -1019,10 +1021,20 @@ test.describe('the three map types end to end', () => {
       .poll(() => parameter(page, 'margin_mm'), { timeout: 10000 })
       .toBe(20);
 
+    // Sentences that come close together are said as one message, so this
+    // run, quicker than any hand, can hear the width's scale and the
+    // margin's undo together: a sentence counts wherever it is in a message.
     const hears = (text) =>
       expect
-        .poll(() => page.evaluate(() => window.__said), { timeout: 10000 })
-        .toContain(text);
+        .poll(
+          () =>
+            page.evaluate(
+              (t) => window.__said.some((said) => said.includes(t)),
+              text
+            ),
+          { timeout: 10000, message: `heard: ${text}` }
+        )
+        .toBe(true);
 
     // Back by the button: the controls stay where the person is.
     const stood = await margin.boundingBox();
