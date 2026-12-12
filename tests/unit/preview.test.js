@@ -267,6 +267,66 @@ describe('PreviewManager', () => {
     })
   })
 
+  describe('heights painted in their own colors', () => {
+    // Four triangles: the underside (z 0), the plate's top (0.4), the floor
+    // level (1.0) and a raised letter at 1.2, which is no level.
+    const tri = (z) => [0, 0, z, 1, 0, z, 0, 1, z]
+    const tops = [0, 0.4, 1.0, 1.2]
+    const meshOf = (manager) => {
+      const geometry = new BufferGeometry()
+      geometry.setAttribute(
+        'position',
+        new Float32BufferAttribute(tops.flatMap(tri), 3)
+      )
+      manager.mesh = new Mesh(geometry, new MeshPhongMaterial())
+      return geometry
+    }
+    const colorOf = (geometry, t) =>
+      [0, 1, 2].map((k) => geometry.attributes.color.array[t * 9 + k])
+
+    it('paints each face whose top stands at a height in its color, reads a CSS token, and leaves the rest in the model color', () => {
+      document.documentElement.style.setProperty('--test-floor', '#ff0000')
+      const manager = new PreviewManager(container, { theme: 'dark' })
+      const geometry = meshOf(manager)
+      manager._setInnerFlags(geometry, new Float32Array(12).fill(1))
+      manager.setHeightBands(() => [
+        { z: 0.4, color: '#00ff00' },
+        { z: 1.0, color: '--test-floor' },
+      ])
+      expect(geometry.userData.heightBanded).toBe(true)
+      expect(manager.mesh.material.vertexColors).toBe(true)
+      expect(colorOf(geometry, 1)).toEqual([0, 1, 0])
+      expect(colorOf(geometry, 2)).toEqual([1, 0, 0])
+      // The underside and the letter: neither a plate nor a level.
+      expect(colorOf(geometry, 0)).toEqual(colorOf(geometry, 3))
+      expect(colorOf(geometry, 3)).not.toEqual([1, 0, 0])
+      // The cavity tint's guess is held back while the heights are painted.
+      expect([...geometry.attributes.aIsInner.array].every((v) => v === 0)).toBe(true)
+      manager.setHeightBands(null)
+      expect(geometry.attributes.color).toBeUndefined()
+      expect(manager.mesh.material.vertexColors).toBe(false)
+      expect([...geometry.attributes.aIsInner.array].every((v) => v === 1)).toBe(true)
+      document.documentElement.style.removeProperty('--test-floor')
+    })
+
+    it('gives way to a color the person chose, and leaves a model with its own colors alone', () => {
+      const manager = new PreviewManager(container)
+      const geometry = meshOf(manager)
+      manager.colorOverrideEnabled = true
+      manager.colorOverride = '#123456'
+      manager.setHeightBands([{ z: 1.0, color: '#ff0000' }])
+      expect(manager.mesh.material.vertexColors).toBe(false)
+      const own = new Float32Array(36).fill(0.5)
+      const colored = meshOf(manager)
+      colored.setAttribute('color', new Float32BufferAttribute(own, 3))
+      manager.colorOverrideEnabled = false
+      manager._paintHeightBands()
+      expect([...colored.attributes.color.array].every((v) => v === 0.5)).toBe(true)
+      expect(colored.userData.heightBanded).toBeFalsy()
+      expect(geometry.userData.heightBanded).toBe(true)
+    })
+  })
+
   describe('Color Override', () => {
     it('applies color overrides when a mesh is present and override enabled', () => {
       const manager = new PreviewManager(container)

@@ -393,6 +393,25 @@ export function mapClass(key) {
 }
 
 /**
+ * A class of this kind on each level above this one: the first in the
+ * table's order. The drawing editor names them when a change of class
+ * leaves a shape at the height it had, so a person who meant to raise it
+ * learns which choice does.
+ *
+ * @param {number} level - 1 to 3
+ * @param {string} kind - 'line', 'area' or 'point'
+ * @returns {MapClass[]}
+ */
+export function classesAbove(level, kind) {
+  const out = [];
+  for (let n = level + 1; n <= 3; n++) {
+    const c = MAP_CLASSES.find((m) => m.kind === kind && m.level === n);
+    if (c) out.push(c);
+  }
+  return out;
+}
+
+/**
  * The table in the shape the levels builder reads: one entry per class
  * with its kind, level, width, style and symbol, plus the one kind of
  * feature a plan carries that is not a class a shape takes (a label

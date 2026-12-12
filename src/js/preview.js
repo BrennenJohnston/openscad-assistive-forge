@@ -223,6 +223,12 @@ export function dimensionLabelWidth(span) {
 // originals measure 1.3:1 and 1.7:1 against the #f5f5f5 background and
 // fail SC 1.4.11. Desktop parity for the other themes is unverified, so
 // accessibility wins here.
+/**
+ * How near a face's top must be to a painted height (mm): the engine's
+ * float rounding, far under the 0.3 mm least step between a map's levels.
+ */
+const HEIGHT_BAND_MM = 0.02;
+
 export const PREVIEW_COLORS = {
   light: {
     background: 0xf5f5f5,
@@ -1012,6 +1018,7 @@ export class PreviewManager {
 
     // Keep mesh materials aligned with the current override/theme rules.
     if (this.mesh) {
+      this._paintHeightBands();
       this._syncColorOverride();
     }
 
@@ -1025,6 +1032,82 @@ export class PreviewManager {
     this._fireThemeChangeListeners();
 
     console.log(`[Preview] Theme updated to ${themeKey}`);
+  }
+
+  /**
+   * Heights painted in a color of their own, or null for none. Each face
+   * whose top stands at one of these heights above the model's underside
+   * takes that height's color and the rest keep the model's, so a tactile
+   * map's levels tell apart from above, where a 0.6 mm step barely shades.
+   * A function is asked again for every model, so the heights follow the
+   * parameters; a color is a hex or a CSS custom property's name, read when
+   * the faces are painted, so the theme's token is the one shown. A color
+   * the person chose wins over it, and a model's own colors are left alone.
+   * Only the preview's vertex colors change: nothing reaches an export.
+   *
+   * @param {(() => Array<{z: number, color: string}>)|Array<{z: number, color: string}>|null} bands
+   */
+  setHeightBands(bands) {
+    if (bands === this.heightBands) return;
+    this.heightBands = bands || null;
+    this._paintHeightBands();
+    this._syncColorOverride();
+  }
+
+  /** The faces of the mesh in their heights' colors, or back to one color. */
+  _paintHeightBands() {
+    const geometry = this.mesh && !this.mesh.isGroup && this.mesh.geometry;
+    const position = geometry?.attributes?.position;
+    if (!position || geometry.index) return;
+    if (geometry.attributes.color && !geometry.userData.heightBanded) return;
+    const asked =
+      typeof this.heightBands === 'function'
+        ? this.heightBands()
+        : this.heightBands;
+    const style =
+      typeof document !== 'undefined'
+        ? getComputedStyle(document.documentElement)
+        : null;
+    const colorOf = (value) => {
+      const text = String(value || '').startsWith('--')
+        ? style?.getPropertyValue(value).trim()
+        : value;
+      return text ? new Color(text) : null;
+    };
+    const bands = (Array.isArray(asked) ? asked : [])
+      .map((band) => ({ z: Number(band?.z), color: colorOf(band?.color) }))
+      .filter((band) => Number.isFinite(band.z) && band.color);
+    if (bands.length === 0) {
+      if (geometry.userData.heightBanded) {
+        geometry.deleteAttribute('color');
+        geometry.userData.heightBanded = false;
+        const flags = geometry.userData.innerFlags;
+        if (flags) this._setInnerFlags(geometry, flags);
+      }
+      return;
+    }
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const floor = geometry.boundingBox.min.z;
+    const themeColors =
+      PREVIEW_COLORS[this.currentTheme] || PREVIEW_COLORS.light;
+    const plain = new Color(themeColors.model);
+    const colors = new Float32Array(position.count * 3);
+    for (let v = 0; v + 2 < position.count; v += 3) {
+      const top =
+        Math.max(position.getZ(v), position.getZ(v + 1), position.getZ(v + 2)) -
+        floor;
+      const band = bands.find((b) => Math.abs(b.z - top) <= HEIGHT_BAND_MM);
+      const c = band ? band.color : plain;
+      for (let k = v; k < v + 3; k++) {
+        colors[k * 3] = c.r;
+        colors[k * 3 + 1] = c.g;
+        colors[k * 3 + 2] = c.b;
+      }
+    }
+    geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    geometry.userData.heightBanded = true;
+    const flags = geometry.userData.innerFlags;
+    if (flags) this._setInnerFlags(geometry, flags);
   }
 
   /**
@@ -1161,7 +1244,21 @@ export class PreviewManager {
     // The arithmetic lives in mesh-extras.js, so a worker can
     // run the same function for a mesh too big to run here.
     const isInner = classifyInnerFaces(posAttr.array, normAttr.array);
-    geometry.setAttribute('aIsInner', new Float32BufferAttribute(isInner, 1));
+    this._setInnerFlags(geometry, isInner);
+  }
+
+  /**
+   * The cavity tint's flags for a mesh. Held back while heights are painted:
+   * the guess is made from each face's direction to the middle, which on a
+   * thin plate takes its top for a cavity, and the painted heights already
+   * say what each face is.
+   */
+  _setInnerFlags(geometry, flags) {
+    geometry.userData.innerFlags = flags;
+    const shown = geometry.userData.heightBanded
+      ? new Float32Array(flags.length)
+      : flags;
+    geometry.setAttribute('aIsInner', new Float32BufferAttribute(shown, 1));
   }
 
   /**
@@ -1312,10 +1409,7 @@ export class PreviewManager {
       return;
     }
     if (message.isInner) {
-      geometry.setAttribute(
-        'aIsInner',
-        new Float32BufferAttribute(new Float32Array(message.isInner), 1)
-      );
+      this._setInnerFlags(geometry, new Float32Array(message.isInner));
     }
     if (message.edges) {
       geometry.userData.edgeSegments = new Float32Array(message.edges);
@@ -1727,6 +1821,8 @@ export class PreviewManager {
 
         this.mesh = new Mesh(geometry, material);
         this.scene.add(this.mesh);
+        this._paintHeightBands();
+        if (this.mesh.geometry.userData.heightBanded) this._syncColorOverride();
 
         if (this.colorOverrideEnabled && this.colorOverride) {
           this.applyColorToMesh();
@@ -1874,10 +1970,7 @@ export class PreviewManager {
           geometry.computeBoundingBox();
         }
         if (parsed.isInner) {
-          geometry.setAttribute(
-            'aIsInner',
-            new Float32BufferAttribute(parsed.isInner, 1)
-          );
+          this._setInnerFlags(geometry, parsed.isInner);
         }
         if (parsed.edges) {
           geometry.userData.edgeSegments = parsed.edges;
@@ -1995,6 +2088,11 @@ export class PreviewManager {
       this.lastVertexCount = vertexCount;
       this.lastTriangleCount = triangleCount;
 
+      if (!hasColors) {
+        this._paintHeightBands();
+        if (this.mesh.geometry?.userData.heightBanded)
+          this._syncColorOverride();
+      }
       if (!hasColors && this.colorOverrideEnabled && this.colorOverride) {
         this.applyColorToMesh();
       }
