@@ -314,13 +314,13 @@ self.onmessage = async (event) => {
         ...(turdsize !== undefined ? { turdsize } : {}),
         ...(potraceOverrides || {}),
       };
-      // A map's line drawing comes apart into its lines when the host asks.
+      // A line drawing comes apart into its lines when the host asks.
       if (inkAt.separateLines && inkAt.mode === 'lineart') {
         const apart = await traceSeparated(
           inkMask,
           pixels.width,
           pixels.height,
-          inkAt.mmPerPixel,
+          inkAt.separateAtPictureSize ? 0 : inkAt.mmPerPixel,
           settings
         );
         if (apart) summary = { ...summary, separated: apart.separated };

@@ -177,7 +177,7 @@ export function specksSentence(summary) {
 }
 
 /**
- * What came apart when a map's lines were separated (A11Y: announced with
+ * What came apart when a drawing's lines were separated (A11Y: announced with
  * the summary).
  *
  * @param {{separated?: {lines?: number, dots?: number, solids?: number,
@@ -322,9 +322,9 @@ export function filamentSentence(
  *   waits for are one announcement
  * @param {Function} [deps.startLabel] - The name of that press: Start
  *   conversion before anything has run, Convert again after
- * @param {boolean} [deps.separation] - Offer the switch that sets touching
- *   lines apart. A map's drawing asks for it, where each line takes a class
- *   of its own; a charm's drawing is one piece and never does
+ * @param {false|'class'|'layer'} [deps.separation] - Offer the switch that
+ *   sets touching lines apart, named for what each line then takes: a map's
+ *   class or a relief's layer
  * @returns {{element: HTMLElement, getSettings: Function, setSummary: Function, setBusy: Function}}
  */
 export function createInkControls({
@@ -349,8 +349,9 @@ export function createInkControls({
     // camera's (setPictureClass), then on; a person can turn either off.
     smooth: false,
     speckFloor: false,
-    // On from the start where it is offered: a map's lines are what its
-    // classes are for. A host that does not offer it never sends the key.
+    // On from the start where it is offered: lines apart are what a map's
+    // classes and a relief's layers are for. A host that does not offer it
+    // never sends the key.
     ...(separation ? { separateLines: true } : {}),
   };
 
@@ -518,7 +519,7 @@ export function createInkControls({
     ? makeSwitch(
         'lines',
         'Separate the lines',
-        'Lines that touch come apart, so each can have its own class, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.'
+        `Lines that touch come apart, so each can ${separation === 'layer' ? 'go on its own layer' : 'have its own class'}, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.`
       )
     : null;
   if (lines) {

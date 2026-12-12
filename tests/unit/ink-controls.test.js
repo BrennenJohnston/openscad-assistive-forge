@@ -213,6 +213,19 @@ describe("ink controls: a map's lines", () => {
     expect(help.textContent).toMatch(/^Lines that touch come apart/);
   });
 
+  it("on a relief its hint says each line can go on its own layer; on a map, its own class", () => {
+    const hint = (separation) => {
+      const { panel, input } = build(separation)
+      return panel.element.querySelector(
+        `#${input.getAttribute('aria-describedby')}`
+      ).textContent
+    }
+    expect(hint('layer')).toBe(
+      'Lines that touch come apart, so each can go on its own layer, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.'
+    )
+    expect(hint('class')).toMatch(/so each can have its own class,/)
+  })
+
   it('turned off and on it says so and hands the settings over', () => {
     const { said, changes, flip } = build(true);
     flip(false);

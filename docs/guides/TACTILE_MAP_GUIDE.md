@@ -102,7 +102,7 @@ The wires of a circuit diagram touch, and so do the walls of a floor plan. Conve
 - A dot where lines meet is a shape of its own. So is a part drawn solid, such as the triangle of a diode, and a word written over a line.
 - A line that stops within one and a half of its widths of another, pointing at it, is joined to it. A bigger gap stays as drawn.
 
-Lettering and other marks under 15 mm stay whole. The switch starts on and works in **Line art**; to keep the lines as they are, turn it off and press **Convert again**. A drawing that would come apart into more than 400 pieces stays joined, and the line under the settings says so.
+Lettering and other marks under 15 mm stay whole, and so does a shape drawn solid, such as a filled face. The switch starts on and works in **Line art**; to keep the lines as they are, turn it off and press **Convert again**. A drawing that would come apart into more than 400 pieces stays joined, and the line under the settings says so.
 
 ## Where the map data comes from
 
