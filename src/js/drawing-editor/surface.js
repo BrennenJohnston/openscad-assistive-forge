@@ -62,7 +62,7 @@ import { createCommandStack } from './undo.js';
 import { createRegionCanvas, TOOLS } from './canvas.js';
 import { centerInScroller, NAVIGATION_TOOLS } from './navigation.js';
 import { createFootWatch } from './messages-bar-foot.js';
-import { MAP_CLASSES } from '../tactile-map/map-classes.js';
+import { MAP_CLASSES, classesAbove } from '../tactile-map/map-classes.js';
 import { cutsOf, markHoles, piecesOf } from '../tactile-map/shape-holes.js';
 import { fitRoute, routeLengthM } from '../tactile-map/route.js';
 
@@ -2379,19 +2379,46 @@ export function createDrawingEditor({
       ? S.offOption
       : MAP_CLASSES.find((c) => c.key === key)?.name || key;
 
+  /** A level's word, as the legend under the picture names it. */
+  const LEVEL_WORDS = {
+    1: S.mapLegendFloor,
+    2: S.mapLegendSymbol,
+    3: S.mapLegendTop,
+  };
+  const levelOf = (key) =>
+    MAP_CLASSES.find((c) => c.key === key)?.level ?? null;
+
   /**
    * The classes as a person chooses among them, in the Class menu and the
-   * switches: Off first, where most shapes start, then A to Z by the name
-   * shown, in the page's language. The table's own order is the key's.
+   * switches: Off first, where most shapes start, then level by level from
+   * the floor up, so the height a class gives is where it stands, and A to
+   * Z by the name shown within a level, in the page's language. The
+   * table's own order is the key's.
    */
   function classesForChoosing() {
     const collator = new Intl.Collator(
       document.documentElement.lang || undefined
     );
-    const named = MAP_CLASSES.filter((c) => c.key !== 'ignore').sort((a, b) =>
-      collator.compare(className(a.key), className(b.key))
+    const named = MAP_CLASSES.filter((c) => c.key !== 'ignore').sort(
+      (a, b) =>
+        a.level - b.level ||
+        collator.compare(className(a.key), className(b.key))
     );
     return [...MAP_CLASSES.filter((c) => c.key === 'ignore'), ...named];
+  }
+
+  /**
+   * A level's heading in the Class menu: its top from the plate's
+   * underside, as the host measured the model's levels, or that the model
+   * does not print it. Without the host's heights, the word alone.
+   */
+  function levelHeading(level) {
+    const word = LEVEL_WORDS[level];
+    const tops = callbacks.levelTops;
+    if (!Array.isArray(tops)) return word;
+    return level <= tops.length
+      ? S.mapLevelHeading(word, tops[level - 1])
+      : S.mapLevelNotPrinted(word, tops.length);
   }
 
   /** A saved set of classes, by original index, laid back over the shapes. */
@@ -2411,15 +2438,49 @@ export function createDrawingEditor({
     );
   }
 
+  /**
+   * The menu's options under one heading a level. A closed menu read by
+   * a screen reader speaks the option and not its group, so each option
+   * says its level too.
+   */
   function fillClassOptions(select) {
-    select.replaceChildren(
-      ...classesForChoosing().map((c) => {
-        const opt = document.createElement('option');
-        opt.value = c.key;
+    const items = [];
+    let group = null;
+    for (const c of classesForChoosing()) {
+      const opt = document.createElement('option');
+      opt.value = c.key;
+      if (c.level === undefined) {
         opt.textContent = className(c.key);
-        return opt;
-      })
-    );
+        items.push(opt);
+        continue;
+      }
+      opt.textContent = S.classAtLevel(className(c.key), LEVEL_WORDS[c.level]);
+      if (group?.dataset.level !== String(c.level)) {
+        group = document.createElement('optgroup');
+        group.dataset.level = String(c.level);
+        group.label = levelHeading(c.level);
+        items.push(group);
+      }
+      group.appendChild(opt);
+    }
+    select.replaceChildren(...items);
+  }
+
+  /**
+   * The sentence for a change of class that keeps the height the shapes
+   * had, naming classes of the new kind that stand higher; null for a
+   * change that moves them, or turns them on or off.
+   */
+  function sameHeightSentence(befores, next, n = 1) {
+    const level = levelOf(next);
+    if (level === null || befores.length === 0) return null;
+    if (!befores.every((b) => b && levelOf(b) === level)) return null;
+    const kind = MAP_CLASSES.find((c) => c.key === next).kind;
+    const above = classesAbove(level, kind).map((c) => className(c.key));
+    const word = LEVEL_WORDS[level];
+    return n === 1
+      ? S.sameHeight(className(next), word, above)
+      : S.sameHeightMany(n, className(next), word, above);
   }
 
   /** The Class menu on every row that lacks one, the role switches hidden. */
@@ -2742,8 +2803,8 @@ export function createDrawingEditor({
     const changing = origs.filter(
       (o) => (mapClasses.get(o) || 'ignore') !== cls
     );
+    const before = new Map(changing.map((o) => [o, mapClasses.get(o)]));
     if (changing.length > 0) {
-      const before = new Map(changing.map((o) => [o, mapClasses.get(o)]));
       stack.run({
         label: one
           ? S.labelSetClass(one, name)
@@ -2755,9 +2816,16 @@ export function createDrawingEditor({
           : S.shapesReverted(changing.length),
       });
     }
-    say(
-      one ? `${S.labelSetClass(one, name)}.` : S.shapesSet(origs.length, name)
+    const same = sameHeightSentence(
+      changing.map((o) => before.get(o) || null),
+      cls,
+      origs.length
     );
+    const done = one
+      ? `${S.labelSetClass(one, name)}.`
+      : S.shapesSet(origs.length, name);
+    if (!same) say(done);
+    else say(one ? `${done} ${same}` : same);
   }
 
   /** Delete or Backspace in the list: the shapes it reaches, turned off. */
@@ -3002,6 +3070,9 @@ export function createDrawingEditor({
    * says its own new value as the control a person just operated; Undo says
    * what came back.
    */
+  /** The last same-height sentence, taken away once a change moves the shape. */
+  let heightNote = null;
+
   function setClass(orig, next) {
     const before = mapClasses.get(orig) || 'ignore';
     if (before === next) return;
@@ -3018,6 +3089,19 @@ export function createDrawingEditor({
       undo: () => write(before),
       undoSentence: S.classReverted(name, className(before)),
     });
+    // The menu speaks its own new value; this only when that value leaves
+    // the shape where it was, which a person raising it would not see.
+    const same = sameHeightSentence(
+      [before === 'ignore' ? null : before],
+      next
+    );
+    if (same) {
+      say(same);
+      heightNote = same;
+    } else if (heightNote && status.textContent === heightNote) {
+      // Shown, it would still say the shape kept its height.
+      status.textContent = '';
+    }
   }
 
   // ── The marks: the destination and You are here ────────────────────────

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A line raised in the map's editor shows it: the Class menu lists the
+  classes by level with each level's height, says when a new class keeps a
+  shape at its height, and the preview paints each level in its own color.
 - A map from your drawing takes a photo (PNG or JPG) or a DXF: its file box
   showed SVG files only. A picture converted there stays in the map's steps,
   each of its shapes ready for a class, where some opened the charm maker's

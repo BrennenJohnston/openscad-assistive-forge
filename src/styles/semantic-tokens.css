@@ -209,6 +209,9 @@
   --drawing-editor-level-1: #1f5fa8;
   --drawing-editor-level-2: #e07a1f;
   --drawing-editor-level-3: #a6c72b;
+  /* The plate under a map's levels in the 3D preview, which paints each
+     level in the colors above: a neutral the three stand apart from. */
+  --preview-map-plate: var(--slate-6);
 
   /* The crop view shows a picture as it is, so it lies on paper in every
      theme: dark ink on a dark theme's own ground cannot be seen. What a crop

@@ -313,6 +313,33 @@ export const EDITOR_STRINGS = Object.freeze({
   colClass: 'Class',
   /** The menu's name: the row's name is visible, the menu needs its own. A11Y. */
   classFor: (name) => `Class for ${name}`,
+  /**
+   * The Class menu's headings: a level and its top, measured from the
+   * plate's underside as the map's README gives it. A level the model does
+   * not print has no height to give. A11Y.
+   */
+  mapLevelHeading: (level, mm) => `${level}, ${mm} mm`,
+  mapLevelNotPrinted: (level, n) =>
+    `${level}, not printed: the model prints ${count(n, 'level', 'levels')}`,
+  /**
+   * A class in the menu, with its level: a screen reader moving through a
+   * closed menu hears the option and not its heading. A11Y.
+   */
+  classAtLevel: (cls, level) => `${cls}, ${level.toLowerCase()}`,
+  /**
+   * A change of class that leaves the shape at the height it had, and the
+   * classes that would raise it (none past the top). A11Y.
+   */
+  sameHeight: (cls, level, above) =>
+    `${cls} is on the ${level.toLowerCase()}, the same height as before.` +
+    (above.length
+      ? ` To raise it, choose a class on a higher level, such as ${above.join(' or ')}.`
+      : ''),
+  sameHeightMany: (n, cls, level, above) =>
+    `${count(n, 'shape', 'shapes')} set to ${cls}. ${cls} is on the ${level.toLowerCase()}, the same height as before.` +
+    (above.length
+      ? ` To raise them, choose a class on a higher level, such as ${above.join(' or ')}.`
+      : ''),
   /** The map purpose's Apply: the classes go with the drawing's shapes. */
   applyClasses: 'Apply classes',
   /** Said as the plan leaves the editor. A11Y (two shapes). */

@@ -814,7 +814,16 @@ test.describe('the three map types end to end', () => {
       .poll(() => page.evaluate(() => document.activeElement?.dataset.original))
       .toBe(across.key);
     await page.evaluate(() => document.activeElement.blur());
+    // A class on the floor, like the drawing's own, says it changes nothing
+    // and names the classes that raise the wire.
+    await selects.nth(Number(across.key)).selectOption('walkway');
+    await expect(surface.locator('.drawing-editor-status')).toHaveText(
+      'Walkway is on the floor level, the same height as before. To raise it, choose a class on a higher level, such as Route or Wall.'
+    );
     await selects.nth(Number(across.key)).selectOption('wall');
+    await expect(surface.locator('.drawing-editor-status')).not.toContainText(
+      'same height'
+    );
     await expect(
       surface.locator('[data-layer="regions"] path[data-look="level-3-line"]')
     ).toHaveCount(1);
@@ -838,6 +847,41 @@ test.describe('the three map types end to end', () => {
     // 100 to 604 of a drawing from 100 to 900.
     expect(lines.long).toBeGreaterThan(0.58);
     expect(lines.long).toBeLessThan(0.66);
+    // The preview paints the wall in the top level's color, the rest in the
+    // floor's, so the raised wire shows from above.
+    const painted = () =>
+      page.evaluate(() => {
+        const geometry = window.previewManager?.mesh?.geometry;
+        const color = geometry?.attributes?.color;
+        if (!geometry?.userData.heightBanded || !color) return null;
+        const css = getComputedStyle(document.documentElement);
+        const want = (name) => {
+          const hex = css.getPropertyValue(name).trim().slice(1);
+          return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+        };
+        // The preview keeps colors as the page gives them, 0..1 of 255.
+        const srgb = (c) => Math.round(255 * c);
+        const count = (rgb) => {
+          let n = 0;
+          for (let v = 0; v < color.count; v += 3) {
+            const got = [color.getX(v), color.getY(v), color.getZ(v)].map(
+              srgb
+            );
+            if (got.every((g, k) => Math.abs(g - rgb[k]) <= 1)) n++;
+          }
+          return n;
+        };
+        return {
+          top: count(want('--drawing-editor-level-3')),
+          floor: count(want('--drawing-editor-level-1')),
+        };
+      });
+    await expect
+      .poll(async () => (await painted())?.top ?? 0, { timeout: 60000 })
+      .toBeGreaterThan(0);
+    const faces = await painted();
+    expect(faces.top).toBeGreaterThan(0);
+    expect(faces.floor).toBeGreaterThan(faces.top);
 
     // With the switch off the wires are the one shape they touch to make.
     await page.locator('#tactileMapSteps-back').click();

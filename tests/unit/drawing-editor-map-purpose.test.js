@@ -39,12 +39,18 @@ import {
   MAP_CLASS_KEYS,
 } from '../../src/js/tactile-map/map-classes.js';
 
-// The Class menu's order, written out: Off first, then A to Z by name.
+// The Class menu's order, written out: Off first, then the floor level,
+// the symbol level and the top level, A to Z by name within each.
 const CHOOSING_ORDER = [
   'ignore',
   'area',
-  'crossing',
   'curb',
+  'fare-zone',
+  'platform-edge',
+  'shoreline',
+  'track',
+  'walkway',
+  'crossing',
   'curb-ramp',
   'destination',
   'elevator-down',
@@ -52,23 +58,18 @@ const CHOOSING_ORDER = [
   'entrance',
   'escalator',
   'landmark',
-  'fare-zone',
-  'platform-edge',
   'raised-curb',
   'route',
-  'shoreline',
   'stairs',
   'steep',
   'furniture',
   'text',
   'ticket-machine',
-  'track',
   'traffic-island',
   'transit-stop',
   'turnstile',
-  'walkway',
-  'wall',
   'you-are-here',
+  'wall',
 ];
 
 /** Three circles in a row: enough rows to delete one and keep the rest. */
@@ -260,7 +261,7 @@ describe('the class table', () => {
 });
 
 describe('the map purpose', () => {
-  it('shows a Class menu on every row, headed Class, with no role switches, Ignore first then A to Z, and starts at Ignore', () => {
+  it('shows a Class menu on every row, headed Class, with no role switches, Ignore first then level by level, and starts at Ignore', () => {
     openMap();
     expect(surface.querySelector('.drawing-editor').dataset.purpose).toBe(
       'map'
@@ -415,7 +416,9 @@ describe('the map purpose', () => {
 
     it('is left open in the picture, as on the map, and what is inside it is painted', async () => {
       await open({ 0: 'area', 1: 'ignore', 2: 'area' });
-      const [box, opening, dot] = [0, 1, 2].map((i) => analyzeSvg(BOX).elements[i].pathData);
+      const [box, opening, dot] = [0, 1, 2].map(
+        (i) => analyzeSvg(BOX).elements[i].pathData
+      );
       expect(regionAt(1).dataset.look).toBe('opening');
       expect(regionAt(1).style.getPropertyValue('--region-fill')).toBe('');
       expect(regionAt(0).dataset.look).toBe('level-1-area');
@@ -427,7 +430,9 @@ describe('the map purpose', () => {
 
     it('is one while it has the class of the shape around it, and a shape again at another class', async () => {
       await open({ 0: 'area', 1: 'area' });
-      const [box, opening] = [0, 1].map((i) => analyzeSvg(BOX).elements[i].pathData);
+      const [box, opening] = [0, 1].map(
+        (i) => analyzeSvg(BOX).elements[i].pathData
+      );
       expect(regionAt(1).dataset.look).toBe('opening');
       choose(1, 'wall');
       expect(regionAt(1).dataset.look).toBe('level-3-line');
@@ -901,7 +906,59 @@ describe("a draft's class switches", () => {
     );
   });
 
-  it('offers the switches in the Class menu order, A to Z, not the class table order', () => {
+  it('heads the Class menu with each level and the height the host gives it, and names each option with its level', () => {
+    openMap({ levelTops: ['1.0', '1.8', '2.4'] });
+    const groups = [...selectOf(0).querySelectorAll('optgroup')];
+    expect(groups.map((g) => g.label)).toEqual([
+      'Floor level, 1.0 mm',
+      'Symbol level, 1.8 mm',
+      'Top level, 2.4 mm',
+    ]);
+    // Off stands alone above the levels.
+    expect(selectOf(0).options[0].parentElement).toBe(selectOf(0));
+    const optionText = (key) =>
+      [...selectOf(0).options].find((o) => o.value === key).textContent;
+    expect(optionText('walkway')).toBe('Walkway, floor level');
+    expect(optionText('route')).toBe('Route, symbol level');
+    expect(optionText('wall')).toBe('Wall, top level');
+    expect([...groups[2].children].map((o) => o.value)).toEqual(['wall']);
+  });
+
+  it('says a level the model does not print, and gives the word alone without heights', () => {
+    openMap({ levelTops: ['1.0', '1.8'] });
+    expect(
+      [...selectOf(0).querySelectorAll('optgroup')].map((g) => g.label)
+    ).toEqual([
+      'Floor level, 1.0 mm',
+      'Symbol level, 1.8 mm',
+      'Top level, not printed: the model prints 2 levels',
+    ]);
+    editor.close();
+    openMap();
+    expect(
+      [...selectOf(0).querySelectorAll('optgroup')].map((g) => g.label)
+    ).toEqual(['Floor level', 'Symbol level', 'Top level']);
+  });
+
+  it('says when a new class leaves a shape at the height it had, and names the classes that raise it', () => {
+    openMap();
+    choose(0, 'area');
+    expect(status()).not.toMatch(/same height/);
+    choose(0, 'walkway');
+    expect(status()).toBe(
+      'Walkway is on the floor level, the same height as before. To raise it, choose a class on a higher level, such as Route or Wall.'
+    );
+    choose(0, 'wall');
+    expect(status()).not.toMatch(/same height/);
+    // A point on the symbol level has no point class above it.
+    choose(1, 'landmark');
+    choose(1, 'entrance');
+    expect(status()).toBe(
+      'Entrance is on the symbol level, the same height as before.'
+    );
+  });
+
+  it('offers the switches in the Class menu order, by level, not the class table order', () => {
     openMap({
       draft: true,
       features: [
@@ -913,8 +970,8 @@ describe("a draft's class switches", () => {
     });
     expect(switches().map((b) => b.dataset.mapClass)).toEqual([
       'area',
-      'landmark',
       'walkway',
+      'landmark',
     ]);
   });
 
@@ -1265,8 +1322,7 @@ describe('choose several', () => {
   const marked = () =>
     surface.querySelectorAll('[data-layer="chosen"] .svg-prep-selected-path')
       .length;
-  const undoButton = () =>
-    find('.drawing-editor-history [data-action="undo"]');
+  const undoButton = () => find('.drawing-editor-history [data-action="undo"]');
   const Pointer =
     typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const pointer = (target, type, clientX, clientY) =>
@@ -1330,9 +1386,9 @@ describe('choose several', () => {
       'All',
       'None',
     ]);
-    expect(
-      document.getElementById(whole.getAttribute('aria-labelledby'))
-    ).toBe(several());
+    expect(document.getElementById(whole.getAttribute('aria-labelledby'))).toBe(
+      several()
+    );
     expect(action('set-class').textContent).toBe('Set class');
     const menu = find('.drawing-editor-choose-class');
     expect(find(`label[for="${menu.id}"]`).textContent).toBe(

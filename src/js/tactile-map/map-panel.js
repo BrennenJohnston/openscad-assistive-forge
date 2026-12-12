@@ -181,6 +181,7 @@ import {
   coneRows,
   levelHeights,
   mapAbout as aboutLines,
+  mm,
   plateGridSvg,
   plateParameterSets,
   plateRoles,
@@ -1615,6 +1616,14 @@ class MapPanel {
     return `${footMm}\n${angleDeg}\n${lead.footMm}\n${lead.middleMm}`;
   }
 
+  /**
+   * Each level's top from the plate's underside as the editor's Class menu
+   * heads it ("1.0"), for the levels the model prints.
+   */
+  levelTops() {
+    return levelHeights(stateManager.getState()?.parameters || {}).tops.map(mm);
+  }
+
   /** A level's top above the base (mm), as the model stacks them; 0 for none. */
   levelTopMm(level) {
     const { base, tops } = levelHeights(
@@ -2303,6 +2312,7 @@ class MapPanel {
         purpose: 'map',
         sourceName: shown.name,
         initialClasses: shown.classes,
+        levelTops: this.levelTops(),
         designWidthMm: this.widthOf(shown),
         designWidthKnown: true,
         ...(sentence
@@ -4101,6 +4111,7 @@ class MapPanel {
         ? ADDRESS_STRINGS.routeName(route.from, route.to)
         : ADDRESS_STRINGS.draftName(place),
       initialClasses,
+      levelTops: this.levelTops(),
       features: rows,
       mmPerM: opened.meta?.geo?.mmPerM ?? null,
       // The thin-shape check measures the map at its own width.
@@ -5242,6 +5253,7 @@ class MapPanel {
         );
       }
     }
+    this.syncHeightBands();
     if (this.previewManager()) {
       this.paper = this.paperFor({
         rings,
@@ -5361,6 +5373,29 @@ class MapPanel {
   }
 
   /**
+   * The preview paints each level in its color from the editor's legend,
+   * so a line raised above the rest shows from above; asked again for
+   * every model, the heights follow the parameters.
+   */
+  syncHeightBands() {
+    const pm = this.previewManager();
+    if (!pm?.setHeightBands) return;
+    this.heightBandsOf ??= () => {
+      const { base, tops } = levelHeights(
+        stateManager.getState()?.parameters || {}
+      );
+      return [
+        { z: base, color: '--preview-map-plate' },
+        ...tops.map((z, i) => ({
+          z,
+          color: `--drawing-editor-level-${i + 1}`,
+        })),
+      ];
+    };
+    pm.setHeightBands(this.heightBandsOf);
+  }
+
+  /**
    * Lay the paper on the preview's reference overlay, or take it off: it
    * keeps its own colors, lies under the plate wherever the model stands,
    * and the overlay's own switch follows it.
@@ -5460,6 +5495,7 @@ class MapPanel {
     clearTimeout(this.timer);
     this.paper = null;
     this.syncPaper();
+    this.previewManager()?.setHeightBands?.(null);
     // The next panel starts on its first set, as its radios say.
     setLibrary(null);
     setActiveSet(BUILT_IN_SETS[0].key);
