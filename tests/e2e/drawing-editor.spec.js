@@ -38,6 +38,28 @@ import {
 test.use({ actionTimeout: 120000 });
 
 const surface = (page) => page.locator('#drawingEditorSurface');
+
+// A row's role is three buttons, or, where the design has layers (the
+// charm), one menu: Layer 1 to 3 (On at that layer), Cut out and Off.
+// These match the chosen role either way.
+const ON =
+  ':is(input[type=radio][value="foreground"], option[value^="layer-"]):checked';
+const OFF =
+  ':is(input[type=radio][value="ignore"], option[value="ignore"]):checked';
+const CUT =
+  ':is(input[type=radio][value="hole"], option[value="hole"]):checked';
+
+/** Give a row a role the way a person does: its menu, or its button. */
+async function setRole(row, role) {
+  const menu = row.locator('.svg-prep-choice-select');
+  if (await menu.count()) {
+    await menu.selectOption(role === 'foreground' ? 'layer-1' : role);
+    return;
+  }
+  await row
+    .locator(`input[type=radio][value="${role}"]`)
+    .check({ force: true });
+}
 const canvas = (page) => page.locator('#previewContainer canvas').first();
 
 /** Wait until no region that speaks has been written for a while. */
@@ -294,11 +316,7 @@ test.describe('the Drawing / Charm switch', () => {
 
     const rows = page.locator('.svg-prep-object');
     const before = await rows.count();
-    await page
-      .locator(
-        '.svg-prep-object[data-index="1"] .svg-prep-role-group input[value="ignore"]'
-      )
-      .check();
+    await setRole(page.locator('.svg-prep-object[data-index="1"]'), 'ignore');
 
     await charm(page).click();
     await drawing(page).click();
@@ -306,10 +324,8 @@ test.describe('the Drawing / Charm switch', () => {
     // Nothing was rebuilt, so nothing was lost.
     await expect(rows).toHaveCount(before);
     await expect(
-      page.locator(
-        '.svg-prep-object[data-index="1"] .svg-prep-role-group input[value="ignore"]'
-      )
-    ).toBeChecked();
+      page.locator(`.svg-prep-object[data-index="1"] ${OFF}`)
+    ).toHaveCount(1);
   });
 
   test('the open editor still passes an accessibility scan in the charm view', async ({
@@ -576,7 +592,8 @@ test.describe('the toolbar on the charm host', () => {
         (n) =>
           document
             .querySelectorAll('.svg-prep-object')
-            [n].querySelector('input[type="radio"]:checked')?.value,
+            [n].querySelector('input[type="radio"]:checked, option:checked')
+            ?.value,
         i
       );
 
@@ -881,12 +898,10 @@ test.describe('two previews: the drawing by itself, the charm on request', () =>
     // A row that is raised now, so the change is a change.
     const raised = page
       .locator('.svg-prep-object', {
-        has: page.locator(
-          '.svg-prep-role-group input[value="foreground"]:checked'
-        ),
+        has: page.locator(ON),
       })
       .first();
-    await raised.locator('.svg-prep-role-group input[value="ignore"]').check();
+    await setRole(raised, 'ignore');
     await expect(hint).toBeVisible();
     await expect(hint).toHaveText(
       /^Combining \d+ shapes, about (a second|\d+ seconds)\. Apply is ready when they are combined\.$/,
@@ -1041,15 +1056,9 @@ test.describe('the too-thin check on the charm host', () => {
     await editor.locator('.svg-prep-bulk-tools > summary').click();
     await editor.locator('[data-action="ignore-thin"]').click();
     await expect
-      .poll(
-        () =>
-          editor
-            .locator(
-              '.svg-prep-object input[type=radio][value="ignore"]:checked'
-            )
-            .count(),
-        { timeout: 30000 }
-      )
+      .poll(() => editor.locator(`.svg-prep-object ${OFF}`).count(), {
+        timeout: 30000,
+      })
       .toBeGreaterThanOrEqual(count);
     await expect
       .poll(
@@ -1063,12 +1072,8 @@ test.describe('the too-thin check on the charm host', () => {
 
     // One row turned back to Raised comes back.
     const first = editor.locator('.svg-prep-object[aria-describedby]').first();
-    await first
-      .locator('input[type=radio][value="foreground"]')
-      .check({ force: true });
-    await expect(
-      first.locator('input[type=radio][value="foreground"]')
-    ).toBeChecked();
+    await setRole(first, 'foreground');
+    await expect(first.locator(ON)).toHaveCount(1);
     await expect(editor.locator('[data-action="undo-ignore"]')).toBeEnabled();
   });
 
@@ -1196,9 +1201,7 @@ test.describe('crop on the charm host', () => {
     await expect
       .poll(() => rows.count(), { timeout: 60000 })
       .toBeLessThan(before);
-    const raised = await page
-      .locator('.svg-prep-object input[type=radio][value="foreground"]:checked')
-      .count();
+    const raised = await page.locator(`.svg-prep-object ${ON}`).count();
     expect(raised).toBeGreaterThan(0);
     // The charm's own width still rules the sentences: half the height makes
     // the drawing wider than the box, so it is still width-limited.
@@ -1375,7 +1378,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     // A raised shape, chosen by its row: the first row set to Raised.
     const raisedRow = page
       .locator('.svg-prep-object', {
-        has: page.locator('input[type=radio][value="foreground"]:checked'),
+        has: page.locator(ON),
       })
       .first();
     const index = await raisedRow.getAttribute('data-index');
@@ -1388,9 +1391,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     const centre = () =>
       row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await centre();
-    await row
-      .locator('input[type=radio][value="ignore"]')
-      .check({ force: true });
+    await setRole(row, 'ignore');
 
     const pane = editor.locator('.svg-prep-result-pane');
     const leftOut = pane.locator(`.svg-prep-standin-path--ignore`);
@@ -1404,9 +1405,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     ).toContainText(/1 of \d+ shapes selected\./, { timeout: 10000 });
     // Back to Raised from its row: it is ink again.
     await centre();
-    await row
-      .locator('input[type=radio][value="foreground"]')
-      .check({ force: true });
+    await setRole(row, 'foreground');
     await expect
       .poll(
         () =>
@@ -1510,7 +1509,7 @@ test.describe('the dot inside the figure', () => {
       });
     expect(dot).not.toBeNull();
     const row = page.locator(`.svg-prep-object[data-index="${dot.index}"]`);
-    await expect(row.locator('input[type=radio][value="hole"]')).toBeChecked();
+    await expect(row.locator(CUT)).toHaveCount(1);
 
     const filledAtDot = () =>
       pane
@@ -1544,9 +1543,7 @@ test.describe('the dot inside the figure', () => {
       editor.locator('.svg-prep-live, [aria-live="polite"].sr-only').first()
     ).toContainText(/1 of 111 shapes selected\./, { timeout: 10000 });
 
-    await row
-      .locator('input[type=radio][value="ignore"]')
-      .check({ force: true });
+    await setRole(row, 'ignore');
     // The combined result arrives after the settle: the dot is solid ink.
     await expect
       .poll(
@@ -1988,11 +1985,8 @@ test.describe('the editor reopens where it was left', () => {
     // One shape Off, then Apply once the combine has landed. The counts the
     // reopen will say are read from the rows now: the logo's wall is already
     // Off by the wall rule, so "one off" is not the whole story.
-    const off = rows.nth(1).locator('input[type="radio"][value="ignore"]');
-    await off.check();
-    const offCount = await page
-      .locator('.svg-prep-object input[type="radio"][value="ignore"]:checked')
-      .count();
+    await setRole(rows.nth(1), 'ignore');
+    const offCount = await page.locator(`.svg-prep-object ${OFF}`).count();
     expect(offCount).toBeGreaterThanOrEqual(1);
     const apply = editor.locator('.svg-prep-footer [data-action="apply"]');
     await expect(apply).toBeEnabled({ timeout: 240000 });
@@ -2031,14 +2025,12 @@ test.describe('the editor reopens where it was left', () => {
       new RegExp(`${total - offCount} shapes on, ${offCount} off\\.$`)
     );
     // The choice came back with the result.
-    await expect(
-      rows.nth(1).locator('input[type="radio"][value="ignore"]')
-    ).toBeChecked();
+    await expect(rows.nth(1).locator(OFF)).toHaveCount(1);
     // No combine is under way: the render row stays quiet.
     await expect(editor.locator('.svg-prep-render-progress')).toBeHidden();
 
     // The first change combines as ever: Apply waits again.
-    await rows.nth(2).locator('input[type="radio"][value="ignore"]').check();
+    await setRole(rows.nth(2), 'ignore');
     await expect(apply).toBeDisabled();
     await expect(apply).toBeEnabled({ timeout: 240000 });
     await editor.locator('.drawing-editor-close').click();
@@ -2347,16 +2339,18 @@ test.describe('Reset puts the Layer column back and says so', () => {
     // A stack, an offset and an Off, on three rows.
     const row = rows.nth(3);
     await row.locator('.svg-prep-more-btn').click();
-    const layer = row.locator('select[name="svg-prep-layer-3"]');
-    await layer.selectOption('2');
-    await expect(layer).toHaveValue('2');
+    const layer = row.locator('select[name="svg-prep-choice-3"]');
+    // Its first role, which Reset gives back (a Cut out on this logo).
+    const first = await layer.inputValue();
+    await layer.selectOption('layer-2');
+    await expect(layer).toHaveValue('layer-2');
     await expect(editor.locator('.svg-prep-layer-summary')).toContainText(
       'Layers show on the charm after you press Apply.'
     );
     const offset = row.locator('input[name="svg-prep-offset-3"]');
     await offset.fill('0.3');
     await offset.dispatchEvent('input');
-    await rows.nth(4).locator('input[type="radio"][value="ignore"]').check();
+    await setRole(rows.nth(4), 'ignore');
     await expect(apply).toBeEnabled({ timeout: 240000 });
 
     // Reset: the layer select goes back to 1, and the sentence names roles,
@@ -2365,11 +2359,9 @@ test.describe('Reset puts the Layer column back and says so', () => {
     await editor
       .locator('.drawing-editor-more-panel [data-action="reset"]')
       .click();
-    await expect(layer).toHaveValue('1');
+    await expect(layer).toHaveValue(first);
     await expect(offset).toHaveValue('0');
-    await expect(
-      rows.nth(4).locator('input[type="radio"][value="ignore"]')
-    ).not.toBeChecked();
+    await expect(rows.nth(4).locator(OFF)).toHaveCount(0);
     await expect(
       editor.locator(
         '.svg-prep-workspace [aria-live="polite"][aria-atomic="true"]'
@@ -3541,8 +3533,6 @@ test.describe('the picture holds still when the messages bar comes and goes', ()
     const barTop = await page
       .locator('#echoDrawerToggle')
       .evaluate((el) => el.getBoundingClientRect().top);
-    expect(back.picture[1] + back.picture[3]).toBeLessThanOrEqual(
-      barTop + 0.5
-    );
+    expect(back.picture[1] + back.picture[3]).toBeLessThanOrEqual(barTop + 0.5);
   });
 });

@@ -2360,6 +2360,40 @@ export function findSilhouetteParams(param, parameters) {
   return { file, aspect: parameters[`${base}_silhouette_aspect`] || null };
 }
 
+/**
+ * Where each layer's surface stands, as a layered model puts it: a raised
+ * layer's top is every raised depth up to its own above the face, an
+ * engraved layer's floor every engraved depth up to its own below it.
+ * Read from `<base>_layer_<n>_depth` and `_style`; a layer whose model
+ * declares neither gets null, and its name stands without a height.
+ *
+ * @param {string} base - The file parameter's name without `_file`
+ * @param {Object} values - The parameters' current values
+ * @param {number} count - How many layers
+ * @returns {Array<{mm: number, way: 'up'|'in'}|null>}
+ */
+export function layerSurfaces(base, values, count) {
+  const out = [];
+  let up = 0;
+  let down = 0;
+  for (let n = 1; n <= count; n++) {
+    const depth = Number(values?.[`${base}_layer_${n}_depth`]);
+    const style = values?.[`${base}_layer_${n}_style`];
+    if (!(depth > 0) || typeof style !== 'string') {
+      out.push(null);
+      continue;
+    }
+    if (style === 'raised') {
+      up += depth;
+      out.push({ mm: up, way: 'up' });
+    } else {
+      down += depth;
+      out.push({ mm: down, way: 'in' });
+    }
+  }
+  return out;
+}
+
 export function findLayerParams(param, parameters) {
   if (!param || !parameters) return [];
   const base = param.name.endsWith('_file')
@@ -2676,7 +2710,12 @@ function createFileControl(
    *   hand; see the flatten note below
    * @returns {Object} Parameter names to values, for the SAME state update
    */
-  function buildLayerCompanions(value, assignments, ringEngine = null) {
+  function buildLayerCompanions(
+    value,
+    assignments,
+    ringEngine = null,
+    choices = null
+  ) {
     const out = {};
     for (const { file, aspect } of layerParams) {
       out[file.name] = null;
@@ -2689,12 +2728,25 @@ function createFileControl(
       return out;
     }
 
-    const { classifyElements, parseSvgElements, flattenLayers } =
-      svgGeometry().preparer;
+    const {
+      classifyElements,
+      parseSvgElements,
+      flattenLayers,
+      isCompoundOnly,
+    } = svgGeometry().preparer;
     const { extractSvgMeta, flattenWithRings } = svgGeometry().workspace;
     let svgs = [];
     try {
-      const elements = classifyElements(parseSvgElements(currentRawSvg));
+      // The roles the person chose, by original index, so a shape turned
+      // Off (the paper behind a traced picture among them) stays off the
+      // stack; the model builds a stack from these files alone.
+      const deleted = new Set(choices?.deleted || []);
+      const elements = classifyElements(parseSvgElements(currentRawSvg)).map(
+        (el, i) => {
+          const role = deleted.has(i) ? 'ignore' : choices?.roles?.[i];
+          return role ? { ...el, role } : el;
+        }
+      );
       // Three layers whatever the drawing nests to.
       const limit = LAYER_CAP;
       const layers = elements.map((_, i) => assignments[i] || 1);
@@ -2714,6 +2766,7 @@ function createFileControl(
       // still runs, so a stack is never silently dropped; `ensureRingEngine()`
       // is awaited on every path that can, which is every path a person uses.
       svgs = flattenLayers(elements, layers, limit, meta, null, {
+        compound: isCompoundOnly(elements),
         flattenRegion: ringEngine
           ? (els, svgMeta, warnings) =>
               flattenWithRings(ringEngine, els, svgMeta, warnings)
@@ -2982,7 +3035,12 @@ function createFileControl(
    * draft render, so a draft is drawn from exactly what Apply would
    * emit.
    */
-  function buildEmissionExtra(value, assignments = null, ringEngine = null) {
+  function buildEmissionExtra(
+    value,
+    assignments = null,
+    ringEngine = null,
+    choices = null
+  ) {
     let extra = null;
     if (aspectParam) {
       let aspect = null;
@@ -3011,7 +3069,8 @@ function createFileControl(
         ...buildLayerCompanions(
           value,
           assignments,
-          ringEngine || ringEngineModule
+          ringEngine || ringEngineModule,
+          choices
         ),
       };
     }
@@ -3027,8 +3086,13 @@ function createFileControl(
     return extra;
   }
 
-  function emitFileValue(value, assignments = null, ringEngine = null) {
-    const extra = buildEmissionExtra(value, assignments, ringEngine);
+  function emitFileValue(
+    value,
+    assignments = null,
+    ringEngine = null,
+    choices = null
+  ) {
+    const extra = buildEmissionExtra(value, assignments, ringEngine, choices);
     onChange(param.name, value, extra);
   }
 
@@ -3406,6 +3470,12 @@ function createFileControl(
       initialDeleted: storedMeta?.prepDeleted || null,
       // The column exists only for a tile that declares layer params.
       layersEnabled: layerParams.length > 0,
+      layerHeights: () =>
+        layerSurfaces(
+          param.name.replace(/_file$/, ''),
+          currentParameterValues,
+          layerParams.length
+        ),
       initialLayers: storedMeta?.prepLayers || null,
       // The color plan a person applied, keyed by region (a property
       // of the shape) so it survives the regions being found again. Absent
@@ -3706,7 +3776,10 @@ function createFileControl(
       workspace && typeof workspace.getRingEngine === 'function'
         ? workspace.getRingEngine()
         : null;
-    emitFileValue(fileObj, prepLayers, ringEngine);
+    emitFileValue(fileObj, prepLayers, ringEngine, {
+      roles: overrides,
+      deleted,
+    });
     if (fileUploadListener) fileUploadListener(param.name, fileObj);
     announceChange('SVG prepared for OpenSCAD');
   }
@@ -3944,7 +4017,10 @@ function createFileControl(
     draftRenderer(
       param.name,
       fileObj,
-      buildEmissionExtra(fileObj, prepLayers, ringEngine)
+      buildEmissionExtra(fileObj, prepLayers, ringEngine, {
+        roles: workspace?.getRoleOverrides?.() ?? null,
+        deleted: workspace?.getDeletedIndices?.() ?? null,
+      })
     );
   }
 

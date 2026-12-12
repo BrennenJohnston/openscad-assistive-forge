@@ -154,6 +154,43 @@ function roleWord(value, options) {
   return found ? found.label : value;
 }
 
+/**
+ * A layer's name in a row's menu, with where its surface stands when the
+ * host knows it: "Layer 2, 1.6 mm up", or "1.6 mm in" for an engraved one.
+ *
+ * @param {number} n
+ * @param {{mm: number, way: 'up'|'in'}|null} [height]
+ */
+function layerWord(n, height) {
+  return height && height.mm > 0
+    ? `Layer ${n}, ${height.mm.toFixed(1)} mm ${height.way === 'in' ? 'in' : 'up'}`
+    : `Layer ${n}`;
+}
+
+/**
+ * A layered row's menu: a layer for each band a shape can stand on, then
+ * the row's other roles. On is a layer, so it is not listed on its own.
+ *
+ * @param {Array<{value: string, label: string}>} roleOptions
+ * @param {{limit: number, heights?: Array}} layerInfo
+ */
+function choiceOptions(roleOptions, layerInfo) {
+  const out = [];
+  for (let n = 1; n <= layerInfo.limit; n++) {
+    out.push({
+      value: `layer-${n}`,
+      label: layerWord(n, layerInfo.heights?.[n - 1]),
+    });
+  }
+  for (const o of roleOptions) if (o.value !== 'foreground') out.push(o);
+  return out;
+}
+
+/** The menu value that stands for a role and a layer. */
+function choiceValue(role, layer) {
+  return role === 'foreground' ? `layer-${layer || 1}` : role;
+}
+
 /** Viewport width below which the editor opens fullscreen automatically. */
 const AUTO_FULLSCREEN_MAX_WIDTH = 768;
 
@@ -810,9 +847,10 @@ function buildZoomControls(pane) {
  *   listitem children, and a live region among them made the whole list
  *   invalid to assistive technology.
  * @param {boolean} [isCompound=false] - Compound-path mode (Include/Exclude)
- * @param {{limit: number}|null} [layerInfo=null] - How many layers this
- *   drawing can offer; null for a tile that did not ask for the column. The
- *   starting VALUE is always layer 1.
+ * @param {{limit: number, heights?: Array}|null} [layerInfo=null] - How many
+ *   layers this drawing can offer and where each one's surface stands; null
+ *   for a tile that did not ask for layers. The starting VALUE is always
+ *   layer 1.
  * @returns {{roles: string[], offsets: number[], layers: number[]}} Initial
  *   assignments
  */
@@ -865,29 +903,55 @@ function populateObjectList(
     nameSpan.className = 'svg-prep-object-name';
     nameSpan.textContent = name;
 
-    // Role radio group
-    const fieldset = document.createElement('fieldset');
-    fieldset.className = 'svg-prep-role-group';
+    // Every shape starts on layer 1. Pre-selecting each shape's nesting
+    // depth would open a Colors logo with 394 of 553 rows on layer 2 and 158
+    // on layer 3, so the counter inside an R would read "Layer 3" and Apply
+    // would emit a three-layer stack nobody built. Nesting depth decides how
+    // many layers a drawing can offer, not what a shape sits on: a stack is
+    // something a person builds.
+    layers.push(1);
 
-    const legend = document.createElement('legend');
-    legend.className = 'sr-only';
-    legend.textContent = `Role for ${name}`;
-    fieldset.appendChild(legend);
+    let control;
+    if (layerCount > 0) {
+      // With layers, one menu says where the shape stands: a layer and its
+      // height, Cut out or Off. Behind More the layer was a second choice
+      // nobody found, and On said nothing about how high.
+      control = document.createElement('select');
+      control.className = 'svg-prep-choice-select';
+      control.name = `svg-prep-choice-${i}`;
+      control.setAttribute('aria-label', `Role for ${name}`);
+      for (const { value, label } of choiceOptions(roleOptions, layerInfo)) {
+        control.add(new Option(label, value));
+      }
+      control.value = choiceValue(role, 1);
+      item.setAttribute(
+        'aria-label',
+        `${name}, ${control.selectedOptions[0]?.textContent || roleWord(role, roleOptions)}`
+      );
+    } else {
+      control = document.createElement('fieldset');
+      control.className = 'svg-prep-role-group';
 
-    roleOptions.forEach(({ value, label }) => {
-      const lbl = document.createElement('label');
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = `svg-prep-role-${i}`;
-      radio.value = value;
-      if (role === value) radio.checked = true;
-      lbl.append(radio, document.createTextNode(label));
-      fieldset.appendChild(lbl);
-    });
+      const legend = document.createElement('legend');
+      legend.className = 'sr-only';
+      legend.textContent = `Role for ${name}`;
+      control.appendChild(legend);
 
-    item.append(swatch, nameSpan, fieldset);
+      roleOptions.forEach(({ value, label }) => {
+        const lbl = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = `svg-prep-role-${i}`;
+        radio.value = value;
+        if (role === value) radio.checked = true;
+        lbl.append(radio, document.createTextNode(label));
+        control.appendChild(lbl);
+      });
+    }
 
-    // Offset, Layer and Delete do not compete with the name for the one line;
+    item.append(swatch, nameSpan, control);
+
+    // Offset and Delete do not compete with the name for the one line;
     // they live behind one control instead.
     //
     // A button and a panel it names, not a <details>: the panel has to take
@@ -929,32 +993,6 @@ function populateObjectList(
       offsetInput.setAttribute('aria-label', `Offset for ${name} (mm)`);
       if (role === 'ignore') offsetInput.disabled = true;
       morePanel.appendChild(offsetInput);
-    }
-
-    if (layerCount > 0) {
-      // Every shape starts on layer 1. Pre-selecting each shape's nesting
-      // depth would open a Colors logo with 394 of 553 rows on layer 2 and 158
-      // on layer 3, so the counter inside an R would read "Layer 3" and Apply
-      // would emit a three-layer stack nobody built. Nesting depth decides how
-      // many layers a drawing can offer (layerLimit, below), not what a shape
-      // sits on: a stack is something a person builds.
-      layers.push(1);
-
-      const layerSelect = document.createElement('select');
-      layerSelect.className = 'svg-prep-layer-select';
-      layerSelect.name = `svg-prep-layer-${i}`;
-      layerSelect.setAttribute('aria-label', `Layer for ${name}`);
-      for (let n = 1; n <= layerCount; n++) {
-        const opt = document.createElement('option');
-        opt.value = String(n);
-        opt.textContent = `Layer ${n}`;
-        if (n === 1) opt.selected = true;
-        layerSelect.appendChild(opt);
-      }
-      if (role === 'ignore') layerSelect.disabled = true;
-      morePanel.appendChild(layerSelect);
-    } else {
-      layers.push(1);
     }
 
     if (el.warnings && el.warnings.length > 0) {
@@ -3198,16 +3236,7 @@ export function createSvgPrepWorkspace(containerEl) {
         `.svg-prep-object[data-index="${idx}"]`
       );
       if (!item) continue;
-
-      const radio = item.querySelector(`input[type="radio"][value="${role}"]`);
-      if (radio) radio.checked = true;
-
-      const nameSpan = item.querySelector('.svg-prep-object-name');
-      const nameText = nameSpan ? nameSpan.textContent : `Element ${idx + 1}`;
-      item.setAttribute(
-        'aria-label',
-        `${nameText}, ${roleWord(role, options)}`
-      );
+      syncRow(item, idx);
 
       const offsetInput = item.querySelector('.svg-prep-offset-input');
       if (offsetInput) {
@@ -3219,10 +3248,6 @@ export function createSvgPrepWorkspace(containerEl) {
           offsetInput.disabled = false;
         }
       }
-
-      // An Off shape is not built at all, so it cannot be on a layer.
-      const layerSelect = item.querySelector('.svg-prep-layer-select');
-      if (layerSelect) layerSelect.disabled = role === 'ignore';
     }
 
     if (layersEnabled) updateLayerSummary();
@@ -3230,7 +3255,7 @@ export function createSvgPrepWorkspace(containerEl) {
     requestResultPreview();
 
     if (say) {
-      const word = roleWord(role, options);
+      const word = rowWord(rows[0]);
       const sentence =
         rows.length === 1
           ? `${rowName(rows[0])} set to ${word}.`
@@ -3271,13 +3296,13 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.layerSummary.hidden = false;
     // The sentence says what the column holds, not only what the drawing
     // could carry: until somebody builds a stack every shape is on layer 1,
-    // and the way to build one is worth saying once, because the selects live
-    // behind each row's More button. Three layers, always; the sentence says
+    // and the way to build one is worth saying once. Three layers, always;
+    // the sentence says
     // what they are for.
     const limitText = `${layerCount} layers, each with its own height on the charm.`;
     const startText = layersTouched
       ? ''
-      : ' Every shape starts on layer 1. Choose a layer under More to build a stack.';
+      : " Every shape starts on layer 1. Choose a higher layer in a shape's menu to build a stack.";
     // Once a stack exists, the thing worth knowing is WHEN it shows.
     // The charm behind the editor is the last APPLIED design, so a person who
     // has just built a stack and is looking at an unchanged charm is owed the
@@ -3289,18 +3314,73 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.layerSummary.textContent = limitText + startText + builtText;
   }
 
-  function handleLayerChange(e) {
-    if (!layersEnabled) return;
+  /**
+   * A layered row's menu: a layer puts the shape on, at that layer; Cut out
+   * and Off are the roles they always were. Chosen on a row of the
+   * selection, it is chosen for the whole selection, as a role is.
+   */
+  function handleChoiceChange(e) {
     const target = e.target;
-    if (!target || !target.classList.contains('svg-prep-layer-select')) return;
-    const match = target.name.match(/^svg-prep-layer-(\d+)$/);
+    if (!target || !target.classList.contains('svg-prep-choice-select')) return;
+    const match = target.name.match(/^svg-prep-choice-(\d+)$/);
     if (!match) return;
     const idx = parseInt(match[1], 10);
-    layers[idx] = parseInt(target.value, 10) || 1;
-    layersTouched = true;
-    updateLayerSummary();
-    refreshLayerPaint();
-    announce(`Layer ${layers[idx]} set.`);
+    const rows = selected.size > 1 && selected.has(idx) ? [...selected] : [idx];
+    const layer = target.value.match(/^layer-(\d+)$/);
+    const role = layer ? 'foreground' : target.value;
+    if (layer) {
+      const n = parseInt(layer[1], 10);
+      for (const i of rows) layers[i] = n;
+      if (n > 1) layersTouched = true;
+      updateLayerSummary();
+      refreshLayerPaint();
+    }
+    // A new layer on a shape already on is paint only; the combine runs
+    // for the rows whose role changed.
+    const changing = rows.filter((i) => roles[i] !== role);
+    if (changing.length) applyRole(changing, role);
+    for (const i of rows) {
+      const item = refs.objects.querySelector(
+        `.svg-prep-object[data-index="${i}"]`
+      );
+      if (item) syncRow(item, i);
+    }
+    if (rows.length > 1) {
+      liveRegion.textContent = `${rows.length} shapes set to ${rowWord(idx)}.`;
+    }
+  }
+
+  /** What a row's control says it is: its menu's words, or its role's. */
+  function rowWord(idx) {
+    const item = refs.objects.querySelector(
+      `.svg-prep-object[data-index="${idx}"]`
+    );
+    const choice = item?.querySelector('.svg-prep-choice-select');
+    return choice
+      ? choice.selectedOptions[0]?.textContent || ''
+      : roleWord(roles[idx], currentRoleOptions());
+  }
+
+  /**
+   * Put a row's control and its name for assistive tech in step with its
+   * role and layer. Every place that sets a role comes through here, so the
+   * menu, the radios and what a screen reader hears never disagree.
+   */
+  function syncRow(item, idx) {
+    const role = roles[idx];
+    const choice = item.querySelector('.svg-prep-choice-select');
+    if (choice) choice.value = choiceValue(role, layers[idx]);
+    item.querySelectorAll('input[type="radio"]').forEach((r) => {
+      r.checked = r.value === role;
+    });
+    item.setAttribute('aria-label', `${rowName(idx)}, ${rowWord(idx)}`);
+  }
+
+  /** The layers and where each one's surface stands, as the host says. */
+  function layerInfoNow() {
+    if (!layersEnabled || layerCount === 0) return null;
+    const heights = currentCallbacks?.layerHeights?.() || null;
+    return { limit: layerCount, heights };
   }
 
   function handleRolesToggle() {
@@ -3453,7 +3533,7 @@ export function createSvgPrepWorkspace(containerEl) {
       liveElements,
       liveRegion,
       Boolean(currentAnalysis?.isCompoundPathOnly),
-      layersEnabled && layerCount > 0 ? { limit: layerCount } : null
+      layerInfoNow()
     );
     roles = populated.roles;
     offsets = populated.offsets;
@@ -3484,18 +3564,14 @@ export function createSvgPrepWorkspace(containerEl) {
     measureThickness();
   }
 
-  /** Push the layer array back into the selects, then refresh the summary. */
+  /** Push the layer array back into the menus, then refresh the summary. */
   function applyLayerSelections() {
     if (!layersEnabled || layerCount === 0) {
       updateLayerSummary();
       return;
     }
     const items = refs.objects.querySelectorAll('.svg-prep-object');
-    for (const item of items) {
-      const idx = parseInt(item.dataset.index, 10);
-      const select = item.querySelector('.svg-prep-layer-select');
-      if (select && layers[idx]) select.value = String(layers[idx]);
-    }
+    for (const item of items) syncRow(item, parseInt(item.dataset.index, 10));
     updateLayerSummary();
   }
 
@@ -3867,38 +3943,20 @@ export function createSvgPrepWorkspace(containerEl) {
           return role;
         });
         offsets = liveElements.map(() => 0);
+        // The layers go back to 1 with the rest, or Reset would leave a
+        // stack standing that the sentence never mentions.
+        if (layersEnabled && layerCount > 0) layers = liveElements.map(() => 1);
         const items = refs.objects.querySelectorAll('.svg-prep-object');
         items.forEach((item, i) => {
           const role = roles[i];
-          const radios = item.querySelectorAll('input[type="radio"]');
-          radios.forEach((r) => {
-            r.checked = r.value === role;
-          });
+          syncRow(item, i);
           const offsetInput = item.querySelector('.svg-prep-offset-input');
           if (offsetInput) {
             offsetInput.value = '0';
             offsetInput.disabled = role === 'ignore';
           }
-          // The Layer column goes back to 1 with the rest, or Reset would
-          // leave a stack standing that the sentence never mentions.
-          const layerSelect = item.querySelector('.svg-prep-layer-select');
-          if (layerSelect) {
-            layerSelect.value = '1';
-            layerSelect.disabled = role === 'ignore';
-          }
-          const nameSpan = item.querySelector('.svg-prep-object-name');
-          const nameText = nameSpan ? nameSpan.textContent : `Element ${i + 1}`;
-          // The word on the control, not the value behind it. Four places
-          // write this label and all four must say the same word, or the
-          // people who cannot see the control would hear "role: foreground"
-          // where everyone else reads "On".
-          item.setAttribute(
-            'aria-label',
-            `${nameText}, ${roleWord(role, currentRoleOptions())}`
-          );
         });
         if (layersEnabled && layerCount > 0) {
-          layers = liveElements.map(() => 1);
           // A column of ones is no stack: the summary says so again
           // and Apply emits none.
           layersTouched = false;
@@ -3927,16 +3985,7 @@ export function createSvgPrepWorkspace(containerEl) {
         `.svg-prep-object[data-index="${i}"]`
       );
       if (!item) return;
-      const radios = item.querySelectorAll('input[type="radio"]');
-      radios.forEach((r) => {
-        r.checked = r.value === role;
-      });
-      const nameSpan = item.querySelector('.svg-prep-object-name');
-      const nameText = nameSpan ? nameSpan.textContent : `Element ${i + 1}`;
-      item.setAttribute(
-        'aria-label',
-        `${nameText}, ${roleWord(role, currentRoleOptions())}`
-      );
+      syncRow(item, i);
     });
   }
 
@@ -4181,7 +4230,7 @@ export function createSvgPrepWorkspace(containerEl) {
       liveElements,
       liveRegion,
       Boolean(analysis.isCompoundPathOnly),
-      layersEnabled && layerCount > 0 ? { limit: layerCount } : null
+      layerInfoNow()
     );
     roles = populated.roles;
     offsets = populated.offsets;
@@ -4272,7 +4321,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
     root.addEventListener('keydown', handleKeydown);
     refs.objects.addEventListener('change', handleRoleChange);
-    refs.objects.addEventListener('change', handleLayerChange);
+    refs.objects.addEventListener('change', handleChoiceChange);
     refs.objects.addEventListener('input', handleOffsetChange);
     refs.designWidthInput.addEventListener('input', handleDesignWidthChange);
     refs.thinInput.addEventListener('input', measureThickness);
@@ -4371,6 +4420,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
     root.removeEventListener('keydown', handleKeydown);
     refs.objects.removeEventListener('change', handleRoleChange);
+    refs.objects.removeEventListener('change', handleChoiceChange);
     refs.objects.removeEventListener('input', handleOffsetChange);
     refs.designWidthInput.removeEventListener('input', handleDesignWidthChange);
     refs.thinInput.removeEventListener('input', measureThickness);

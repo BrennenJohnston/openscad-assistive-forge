@@ -15767,19 +15767,7 @@ body.tutorial-body-locked {
   }
 }
 
-/* ── Layer column (shown only for a tile that opts in) ──────────────────── */
-.svg-prep-object .svg-prep-layer-select {
-  flex-shrink: 0;
-  padding: var(--space-2xs) var(--space-xs);
-  font-size: var(--font-size-sm);
-  min-height: var(--size-touch-target);
-}
-
-.svg-prep-layer-select:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
+/* ── Layers (shown only for a tile that opts in) ─────────────────────────── */
 .svg-prep-layer-summary {
   margin: var(--space-xs) 0 0;
   font-size: var(--font-size-sm);
@@ -18839,7 +18827,8 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   color: var(--color-text-secondary);
 }
 
-.svg-prep-object .drawing-editor-class-select {
+.svg-prep-object .drawing-editor-class-select,
+.svg-prep-object .svg-prep-choice-select {
   flex: 0 1 auto;
   margin-inline-start: auto;
   max-width: 100%;
@@ -18852,7 +18841,8 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   font-size: var(--font-size-sm);
 }
 
-.svg-prep-object .drawing-editor-class-select:focus-visible {
+.svg-prep-object .drawing-editor-class-select:focus-visible,
+.svg-prep-object .svg-prep-choice-select:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
   box-shadow: none;

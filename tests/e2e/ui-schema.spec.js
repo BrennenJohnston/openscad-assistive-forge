@@ -2546,11 +2546,21 @@ async function expectCombineLeavesPicture(page) {
           attributes: true,
           attributeFilter: ['hidden', 'disabled', 'aria-busy'],
         });
-        surface
-          .querySelector(
-            '.svg-prep-object .svg-prep-role-group input:not(:checked)'
-          )
-          .click();
+        // A layered row (the charm) has one menu where the others have
+        // On / Cut out / Off buttons; either way, one role changes.
+        const menu = surface.querySelector(
+          '.svg-prep-object .svg-prep-choice-select'
+        );
+        if (menu) {
+          menu.value = menu.value === 'ignore' ? 'layer-1' : 'ignore';
+          menu.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          surface
+            .querySelector(
+              '.svg-prep-object .svg-prep-role-group input:not(:checked)'
+            )
+            .click();
+        }
       })
   );
   expect

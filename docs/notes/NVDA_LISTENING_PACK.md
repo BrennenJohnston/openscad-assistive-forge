@@ -182,7 +182,7 @@ knowing it is real is worth more than the whole rest of the section.**
 | The notice above the list reads as a status when it changes: "5 shapes are thinner than 0.5 mm at 12 mm wide and may not print." | ☐ | |
 | A too-thin row's description is read after its name and role: "too thin to print", or "too small to trace clearly", or both; the word "thin" beside the name is NOT read a second time | ☐ | |
 | "Turn those off" says "5 thin shapes turned off. Each can be turned back on in the list." once, and "Turn those back on" says "Undone. 5 shapes are back to how they were." | ☐ | |
-| The layer sentence under the notice ("3 layers, each with its own height on the charm. Every shape starts on layer 1. Choose a layer under More to build a stack.") is findable by browsing and not announced at every change | ☐ | |
+| The layer sentence under the notice ("3 layers, each with its own height on the charm. Every shape starts on layer 1. Choose a higher layer in a shape's menu to build a stack.") is findable by browsing and not announced at every change | ☐ | |
 | Reopening the editor after Apply says "Drawing editor open, as you left it. N shapes on, M off." once, and Apply reads enabled at once | ☐ | |
 | Reset says "Roles, offsets and layers reset." once (on a design without layers, "Roles and offsets reset."), and every Layer select reads Layer 1 after it | ☐ | |
 | The Design width box's description reads "The charm sets this from its size. Type a width only to see what would change." after its name and value | ☐ | |
