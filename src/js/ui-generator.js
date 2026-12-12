@@ -4027,9 +4027,14 @@ function createFileControl(
       // The tile that declares plates is a stencil; every other host
       // of this control is relief, and its words say so.
       purpose: plateParams.length > 0 ? 'stencil' : 'relief',
-      // A map's lines are classed one by one, so its drawing offers to
-      // set touching lines apart.
-      separation: isMapDrawing(),
+      // A map's lines are classed one by one, and a relief's put on layers
+      // one by one, so both offer to set touching lines apart. A stencil
+      // is one cut, its lines never apart.
+      separation: isMapDrawing()
+        ? 'class'
+        : plateParams.length > 0
+          ? false
+          : 'layer',
       runsBySelf: () =>
         (conversionJob && conversionJob.isRunning()) || changeRunsBySelf(),
       startLabel,
@@ -4223,6 +4228,10 @@ function createFileControl(
           // quick look's verdict is the gate, and its switches start off.
           camera: !!(currentQuickLook && currentQuickLook.camera),
           mmPerPixel: printedWidthForPicture() / inkSourceImageData.width,
+          // A map knows its print size before it converts; a relief's is
+          // often a guess changed after, so its lines come apart by the
+          // picture's own size.
+          ...(isMapDrawing() ? {} : { separateAtPictureSize: true }),
           ...(plateParams.length === 0
             ? { shareFloor: RELIEF_COLOUR_SHARE_FLOOR }
             : {}),

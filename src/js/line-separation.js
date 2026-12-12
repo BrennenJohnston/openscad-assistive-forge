@@ -23,8 +23,8 @@
  * the ink along the nearest line carries the meeting place's corners with
  * it, and its middle grows a branch into each.
  *
- * Small pieces of ink (lettering) and pieces that are one line only are
- * left exactly as they were.
+ * Small pieces of ink (lettering), pieces that are one line only and
+ * filled shapes (a face drawn solid) are left exactly as they were.
  *
  * Pure arithmetic over a mask, no DOM: it runs in the trace worker.
  *
@@ -48,6 +48,13 @@ const MANY_LINES = 12;
 
 /** A stroke shorter than this many of its own widths is its tangle's. */
 const STROKE_WIDTHS = 10;
+
+/**
+ * A piece of ink that covers more than this share of its own box is a
+ * filled shape, not lines: a face drawn solid covers 0.72, a heavy outline
+ * with its leads 0.31, a circuit diagram 0.06.
+ */
+const FILLED_SHARE = 0.45;
 
 /**
  * A place on a line's middle this many half widths from the paper may be
@@ -692,7 +699,12 @@ export function separateLines(mask, width, height, options = {}) {
       .map(([k]) => comp[k])
       .filter((c) => joints[c] < 2)
   );
-  const apart = inComp.map((n, c) => n > 1 && !starred.has(c));
+  const filled = (c) =>
+    comps[c].area >
+    FILLED_SHARE *
+      (comps[c].maxX - comps[c].minX + 1) *
+      (comps[c].maxY - comps[c].minY + 1);
+  const apart = inComp.map((n, c) => n > 1 && !starred.has(c) && !filled(c));
   if (!apart.some(Boolean)) return nothing();
   // More pieces than a person would class one by one: not this kind of
   // drawing, and the plain trace serves it better.
@@ -1012,7 +1024,7 @@ function readInk(mask, width, height, minSide) {
   }
   for (let i = 0; i < N; i++) {
     if (comp[i] !== -2) continue;
-    const c = { minX: W, minY: H, maxX: 0, maxY: 0 };
+    const c = { minX: W, minY: H, maxX: 0, maxY: 0, area: 0 };
     const id = comps.length;
     comp[i] = id;
     stack.push(i);
@@ -1020,6 +1032,7 @@ function readInk(mask, width, height, minSide) {
       const k = stack.pop();
       const x = k % W;
       const y = (k - x) / W;
+      c.area++;
       if (x < c.minX) c.minX = x;
       if (x > c.maxX) c.maxX = x;
       if (y < c.minY) c.minY = y;

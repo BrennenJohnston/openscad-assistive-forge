@@ -508,6 +508,28 @@ describe('what is left as it was', () => {
     expectAllInkKept(mask, result)
   })
 
+  it('a face drawn solid stays whole, while a crossing beside it comes apart', () => {
+    const mask = blank()
+    disc(mask, 60, 60, 50)
+    // Its eyes and mouth are paper inside it.
+    for (const [x, y] of [[42, 45], [78, 45]]) {
+      for (let v = y - 7; v <= y + 7; v++) {
+        for (let u = x - 7; u <= x + 7; u++) {
+          if ((u - x) ** 2 + (v - y) ** 2 <= 49) mask[v * W + u] = 0
+        }
+      }
+    }
+    for (let v = 75; v <= 82; v++) for (let u = 40; u <= 80; u++) mask[v * W + u] = 0
+    bar(mask, 120, 160, 190, 160)
+    bar(mask, 155, 125, 155, 195)
+    const result = apart(mask)
+    expect(result.counts).toEqual({ lines: 2, dots: 0, solids: 0 })
+    expect(result.rest[60 * W + 60]).toBe(1)
+    expect(result.rest[30 * W + 60]).toBe(1)
+    expect(result.rest[160 * W + 125]).toBe(0)
+    expectAllInkKept(mask, result)
+  })
+
   it('a tangle, where more lines meet than a drawing\'s do, stays whole', () => {
     const mask = blank()
     // Fourteen strokes through one point: twenty-eight arms at one place.

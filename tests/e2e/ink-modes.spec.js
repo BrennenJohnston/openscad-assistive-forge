@@ -22,6 +22,38 @@ const FITZGERALD = path.join(FIXTURES, 'aac', 'fitzgerald-card.png');
 const BIRD = path.join(FIXTURES, 'svg-edit', 'bird-drawing.png');
 const RING_WITH_CAPTION = path.join(FIXTURES, 'icons', 'outline-ring.png');
 
+/** The charm customizer, its design file's panel open. */
+async function openCharm(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+    localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+  });
+  await page.goto('/?example=q-charm');
+  await page.waitForSelector('body[data-wasm-ready="true"]', {
+    timeout: 120000,
+  });
+  await expect
+    .poll(() => page.locator('#param-design_file').count(), {
+      timeout: 120000,
+    })
+    .toBeGreaterThan(0);
+  for (let i = 0; i < 3; i++) {
+    const notNow = page.locator('#saveProjectNotNow');
+    if (await notNow.isVisible().catch(() => false)) {
+      await notNow.click();
+      await page.waitForTimeout(200);
+    }
+  }
+  await page.evaluate(() => {
+    const input = document.querySelector('#param-design_file');
+    let d = input?.closest('details');
+    while (d) {
+      d.open = true;
+      d = d.parentElement?.closest('details');
+    }
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
@@ -690,34 +722,7 @@ test.describe('a photograph of a printed symbol', () => {
   }) => {
     test.slow();
     test.setTimeout(300000);
-    await page.addInitScript(() => {
-      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
-      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
-    });
-    await page.goto('/?example=q-charm');
-    await page.waitForSelector('body[data-wasm-ready="true"]', {
-      timeout: 120000,
-    });
-    await expect
-      .poll(() => page.locator('#param-design_file').count(), {
-        timeout: 120000,
-      })
-      .toBeGreaterThan(0);
-    for (let i = 0; i < 3; i++) {
-      const notNow = page.locator('#saveProjectNotNow');
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(200);
-      }
-    }
-    await page.evaluate(() => {
-      const input = document.querySelector('#param-design_file');
-      let d = input?.closest('details');
-      while (d) {
-        d.open = true;
-        d = d.parentElement?.closest('details');
-      }
-    });
+    await openCharm(page);
 
     await choosePanelPhoto(page);
     const start = page.locator('.trace-progress-start').first();
@@ -781,5 +786,61 @@ test.describe('a photograph of a printed symbol', () => {
     expect(coloured, `Colors card: ${await badge.textContent()}`).not.toBeNull();
     expect(coloured).toBeLessThan(60);
     await expect(badge).not.toContainText('Too many shapes');
+  });
+});
+
+test.describe("a charm's line drawing", () => {
+  test('its touching lines come apart, each for a layer of its own, and the switch keeps them together', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    await openCharm(page);
+    // A chip, a wire that stops three pixels short of it, and a wire that
+    // crosses that one: everything but the gap touches.
+    const picture = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1000;
+      c.height = 800;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 1000, 800);
+      x.fillStyle = '#000';
+      x.strokeStyle = '#000';
+      x.lineWidth = 8;
+      x.strokeRect(604, 204, 292, 392);
+      x.fillRect(100, 396, 497, 8);
+      x.fillRect(346, 100, 8, 600);
+      x.fillRect(346, 692, 400, 8);
+      x.fillRect(742, 600, 8, 100);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('#param-design_file').setInputFiles({
+      name: 'circuit.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    const apart = page.getByLabel('Separate the lines');
+    await expect(apart).toBeChecked({ timeout: 60000 });
+    await expect(
+      page.locator(`#${await apart.getAttribute('aria-describedby')}`)
+    ).toContainText('so each can go on its own layer');
+    const start = page.locator('.trace-progress-start').first();
+    const summary = page.locator('.ink-controls-summary').first();
+    await expect(start).toBeVisible({ timeout: 60000 });
+    if ((await start.textContent()) === 'Start conversion') await start.click();
+    await expect(summary).toContainText(
+      'Lines that touch were separated: 3 lines. 1 small gap was joined.',
+      { timeout: 120000 }
+    );
+    await page.locator('.svg-prep-status .svg-prep-edit-btn').click();
+    const rows = page.locator('#drawingEditorSurface .svg-prep-object');
+    await expect(rows).toHaveCount(4, { timeout: 60000 });
+    await page.locator('#drawingEditorSurface .drawing-editor-close').click();
+
+    await apart.uncheck();
+    await expect(start).toHaveText('Convert again', { timeout: 30000 });
+    await start.click();
+    await expect(summary).toContainText(/shapes? traced/, { timeout: 120000 });
+    await expect(summary).not.toContainText('Lines that touch');
   });
 });
