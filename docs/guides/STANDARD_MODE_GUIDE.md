@@ -372,7 +372,7 @@ what it lacks: 0.2 mm for a 0.1 mm hairline. At 1 mm on a drawing a few
 millimeters wide the lines swallow the spaces between them and the drawing
 becomes one solid shape, which is the tool doing what it says. The charm's
 own **Offset** slider, in the Design group, thickens the whole design the
-same way and steps by the same 0.05 mm; the Logo Plate's steps by 0.2 mm.
+same way and steps by the same 0.05 mm, as does the Logo Plate's.
 **Thicken lines**, under the count of thin shapes, sets it for you: to the
 Offset that brings the thinnest line that prints up to 0.5 mm, in the
 slider's own steps. Gaps and cut-outs shrink by as much as the lines grow,
