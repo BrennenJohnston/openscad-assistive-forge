@@ -1005,6 +1005,7 @@ export function createDrawingEditor({
   );
   shapesBlock.append(
     refs.thinNotice,
+    refs.thinFix,
     refs.bulkBar,
     mapGroups,
     chooseBlock,

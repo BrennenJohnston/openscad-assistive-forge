@@ -35,7 +35,7 @@ design_scale = 70; // [10:5:110]
 // Design width divided by height. The Assistive Forge app measures and sets this when you choose a file; in desktop OpenSCAD set it to your file's width/height so 100 truly fills the face (1 assumes a square design)
 design_file_aspect = 1; // [0.05:0.01:20]
 
-// Offset to thicken SVG lines for FDM printability (0 = off; 0.6 = recommended for 0.4mm nozzle) @label(Offset)
+// Offset to thicken SVG lines for FDM printability: every line grows by twice this value, and gaps and cut-outs shrink by as much (0 = off; a thin line drawing needs about half of what its thinnest lines lack) @label(Offset)
 design_offset = 0; // [0:0.05:1.5]
 
 // Left (-) / right (+) position offset for design @label(Left / right)

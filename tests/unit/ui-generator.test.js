@@ -1,5 +1,6 @@
 import { dataUrlToText } from '../../src/js/svg-text-encoding.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { extractParameters } from '../../src/js/parser.js';
 import {
   renderParameterUI,
   setLimitsUnlocked,
@@ -19,6 +20,7 @@ import {
   findLayerParams,
   layerSurfaces,
   findSilhouetteParams,
+  findOffsetParam,
   findPlateParams,
   isLayerCompanionParam,
   reportHolePlacement,
@@ -2562,6 +2564,35 @@ describe('per-layer design companions', () => {
       expect(isLayerCompanionParam('design_file', parameters)).toBe(false);
       // No design_file to hang off: not a companion, just a name.
       expect(isLayerCompanionParam('other_layer_1', parameters)).toBe(false);
+    });
+  });
+
+  describe('the Offset a drawing is thickened by', () => {
+    // Read from the models themselves, because the name pairs with the file
+    // control's: design_file with design_offset, logo_file with logo_offset.
+    const modelParams = (file) => {
+      const { parameters } = extractParameters(
+        readFileSync(resolve('public/examples', file), 'utf8')
+      );
+      return parameters;
+    };
+
+    it('is found beside the file it thickens, with its steps and its most', () => {
+      const charm = modelParams('q-charm/q_charm.scad');
+      const charmOffset = findOffsetParam(charm.design_file, charm);
+      expect(charmOffset.name).toBe('design_offset');
+      expect(Number(charmOffset.step)).toBe(0.05);
+      expect(Number(charmOffset.maximum)).toBe(1.5);
+      const plate = modelParams('logo-plate/logo_plate.scad');
+      const plateOffset = findOffsetParam(plate.logo_file, plate);
+      expect(plateOffset.name).toBe('logo_offset');
+      expect(Number(plateOffset.step)).toBe(0.2);
+    });
+
+    it('is absent where there is none', () => {
+      const parameters = { design_file: fileParam('design_file') };
+      expect(findOffsetParam(parameters.design_file, parameters)).toBeNull();
+      expect(findOffsetParam(null, null)).toBeNull();
     });
   });
 

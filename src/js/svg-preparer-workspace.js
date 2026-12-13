@@ -610,6 +610,25 @@ function buildWorkspaceDom() {
   thinNotice.setAttribute('role', 'status');
   thinNotice.setAttribute('aria-live', 'polite');
   thinNotice.hidden = true;
+
+  // One press that thickens every line that prints up to the floor, through
+  // the model's own Offset, and one press back. Only for a host that has an
+  // Offset to set; the setting stays where the person can see and change it.
+  const thinFix = document.createElement('div');
+  thinFix.className = 'svg-prep-thin-fix';
+  thinFix.hidden = true;
+  const thickenBtn = document.createElement('button');
+  thickenBtn.type = 'button';
+  thickenBtn.className = 'btn btn-secondary svg-prep-bulk-btn';
+  thickenBtn.dataset.action = 'thicken';
+  thickenBtn.textContent = 'Thicken lines';
+  const undoThickenBtn = document.createElement('button');
+  undoThickenBtn.type = 'button';
+  undoThickenBtn.className = 'btn btn-secondary svg-prep-bulk-btn';
+  undoThickenBtn.dataset.action = 'undo-thicken';
+  undoThickenBtn.textContent = 'Undo thicken';
+  undoThickenBtn.hidden = true;
+  thinFix.append(thickenBtn, undoThickenBtn);
   const thinMarkPrefix = `svg-prep-thin-${Math.random().toString(36).slice(2, 8)}`;
 
   // Object list
@@ -721,6 +740,7 @@ function buildWorkspaceDom() {
     legendRow,
     toolsSlot,
     thinNotice,
+    thinFix,
     layerSummary,
     bulkBar,
     objects,
@@ -764,6 +784,9 @@ function buildWorkspaceDom() {
       smallInput,
       keepInput,
       thinNotice,
+      thinFix,
+      thickenBtn,
+      undoThickenBtn,
       thinInput,
       ignoreThinBtn,
       undoIgnoreBtn,
@@ -1118,10 +1141,13 @@ export function thinLineSentence(
   const at = widthKnown
     ? `${+designWidthMm.toFixed(1)} mm wide`
     : `${+designWidthMm.toFixed(1)} mm wide, the editor's default width`;
+  // Offset grows a line on both sides, so a line needs half of what it
+  // lacks, in the charm Offset's 0.05 mm steps.
+  const need = Math.ceil(((THIN_LINE_MM - mm) / 2) * 20 - 1e-9) / 20;
   return (
     `Thin lines: about ${mm.toFixed(2)} mm at ${at}. ` +
     `Lines under ${THIN_LINE_MM} mm may not print. ` +
-    'Raise Offset in the Design group (0.6 suits a 0.4 mm nozzle), or make the design bigger.'
+    `Offset in the Design group adds twice its value to every line, so these need about ${need.toFixed(2)} mm; or make the design bigger.`
   );
 }
 
@@ -1363,6 +1389,8 @@ export function createSvgPrepWorkspace(containerEl) {
   // the last batch of rows they turned off, for one level of undo.
   let thickness = null;
   let lastIgnore = null;
+  // The Offset before the last Thicken lines, for its one level back.
+  let lastThicken = null;
   // The layer column appears only for a tile that asked for it, so a
   // non-layered editor carries none of it.
   let layersEnabled = false;
@@ -3253,6 +3281,12 @@ export function createSvgPrepWorkspace(containerEl) {
     if (layersEnabled) updateLayerSummary();
     renderRoleLayer();
     requestResultPreview();
+    // With the model's Offset on, only a row that prints as ink is grown by
+    // it, so a new role can make a row thin or not.
+    if ((modelOffset()?.mm || 0) > 0) {
+      refreshThinMarks();
+      updateThinNotice();
+    }
 
     if (say) {
       const word = rowWord(rows[0]);
@@ -3666,23 +3700,122 @@ export function createSvgPrepWorkspace(containerEl) {
     updateThinNotice();
   }
 
-  /** The rows under the print floor, in list order. */
+  /**
+   * The model's own Offset, when the host has one. It grows every line
+   * that prints by twice its value, so it counts in what is too thin.
+   * @returns {{mm: number, step: number, max: number, set: Function}|null}
+   */
+  function modelOffset() {
+    const o = currentCallbacks.modelOffset;
+    if (!o || typeof o.set !== 'function' || typeof o.get !== 'function') {
+      return null;
+    }
+    const mm = Number(o.get());
+    return {
+      mm: Number.isFinite(mm) && mm > 0 ? mm : 0,
+      step: o.step > 0 ? o.step : 0.05,
+      max: o.max > 0 ? o.max : Infinity,
+      set: o.set,
+    };
+  }
+
+  /**
+   * The rows under the print floor, in list order. A row that prints as ink
+   * is measured with the model's Offset added on both sides; a cut-out or a
+   * row turned off is measured as drawn.
+   */
   function thinRows() {
     const out = [];
     if (!thickness) return out;
+    const floor = thinFloorMm();
+    const grown = 2 * (modelOffset()?.mm || 0);
     thickness.shapes.forEach((shape, i) => {
-      if (shape.tooThinToPrint) out.push(i);
+      if (shape.measure !== 'ridge') return;
+      const mm = shape.printedMm + (roles[i] === 'foreground' ? grown : 0);
+      if (mm < floor) out.push(i);
     });
     return out;
   }
 
+  /**
+   * What Thicken lines would set: the Offset that brings the thinnest line
+   * that prints up to the floor, in the setting's own steps and no further
+   * than its most.
+   * @returns {{from: number, to: number}|null}
+   */
+  function thickenPlan() {
+    const offset = modelOffset();
+    if (!offset || !thickness) return null;
+    const rows = thinRows().filter((i) => roles[i] === 'foreground');
+    if (rows.length === 0) return null;
+    const thinnest = Math.min(
+      ...rows.map((i) => thickness.shapes[i].printedMm)
+    );
+    const need = (thinFloorMm() - thinnest) / 2;
+    const decimals = (String(offset.step).split('.')[1] || '').length;
+    const to = Math.min(
+      offset.max,
+      Number(
+        (Math.ceil(need / offset.step - 1e-9) * offset.step).toFixed(decimals)
+      )
+    );
+    return to > offset.mm ? { from: offset.mm, to } : null;
+  }
+
+  function updateThinFix() {
+    refs.thickenBtn.hidden = !thickenPlan();
+    refs.undoThickenBtn.hidden = !lastThicken;
+    refs.thinFix.hidden = refs.thickenBtn.hidden && refs.undoThickenBtn.hidden;
+  }
+
+  const offsetWords = (mm) => `${+mm.toFixed(2)} mm`;
+
+  /** One press: the model's Offset up to what the thinnest line needs. */
+  function thicken() {
+    const plan = thickenPlan();
+    if (!plan) return;
+    const hadFocus = document.activeElement === refs.thickenBtn;
+    modelOffset().set(plan.to);
+    lastThicken = plan;
+    refreshThinMarks();
+    updateThinNotice();
+    const floor = thinFloorMm();
+    const left = thinRows().filter((i) => roles[i] === 'foreground').length;
+    const back = `Undo thicken puts Offset back to ${offsetWords(plan.from)}.`;
+    liveRegion.textContent =
+      left === 0
+        ? `Offset set to ${offsetWords(plan.to)}, so every line that prints is at least ${floor} mm thick. Each line grows on every side: small details thicken, and gaps and cut-outs shrink. ${back}`
+        : `Offset set to ${offsetWords(plan.to)}, its most. ${left === 1 ? '1 line is' : `${left} lines are`} still thinner than ${floor} mm. ${back}`;
+    if (hadFocus) refs.undoThickenBtn.focus();
+  }
+
+  /** The Offset back to what it was before Thicken lines. One level. */
+  function undoThicken() {
+    if (!lastThicken) return;
+    const hadFocus = document.activeElement === refs.undoThickenBtn;
+    const { from } = lastThicken;
+    modelOffset()?.set(from);
+    lastThicken = null;
+    refreshThinMarks();
+    updateThinNotice();
+    liveRegion.textContent = `Undone. Offset is back to ${offsetWords(from)}.`;
+    if (hadFocus && !refs.thickenBtn.hidden) refs.thickenBtn.focus();
+  }
+
+  function handleThinFixClick(e) {
+    const btn = e.target.closest('button');
+    if (btn?.dataset.action === 'thicken') thicken();
+    else if (btn?.dataset.action === 'undo-thicken') undoThicken();
+  }
+
   /** Each too-thin row says so beside its name, read with it. */
   function refreshThinMarks() {
+    const thin = new Set(thinRows());
     refs.objects.querySelectorAll('.svg-prep-object').forEach((item) => {
       const i = parseInt(item.dataset.index, 10);
       const shape = thickness && thickness.shapes[i];
       const words = [];
-      if (shape && shape.tooThinToPrint) words.push('too thin to print');
+      if (thin.has(i)) words.push('too thin to print');
       if (shape && shape.tooSmallToTrace) {
         words.push('too small to trace clearly');
       }
@@ -3717,6 +3850,7 @@ export function createSvgPrepWorkspace(containerEl) {
   }
 
   function updateThinNotice() {
+    updateThinFix();
     const n = thinRows().length;
     if (n === 0) {
       refs.thinNotice.hidden = true;
@@ -3725,10 +3859,14 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     const floor = thinFloorMm();
     const at = `${+currentDesignWidthMm().toFixed(1)} mm wide`;
-    refs.thinNotice.textContent =
+    const words =
       n === 1
         ? `1 shape is thinner than ${floor} mm at ${at} and may not print.`
         : `${n} shapes are thinner than ${floor} mm at ${at} and may not print.`;
+    // A status region: the same words written again would be said again.
+    if (refs.thinNotice.textContent !== words) {
+      refs.thinNotice.textContent = words;
+    }
     refs.thinNotice.hidden = false;
   }
 
@@ -4122,6 +4260,7 @@ export function createSvgPrepWorkspace(containerEl) {
     root.hidden = false;
 
     currentCallbacks = callbacks;
+    lastThicken = null;
     currentSourceName = callbacks.sourceName || null;
     hostMode = callbacks.mode === 'file' ? 'file' : 'parameter';
     hosted = callbacks.hosted === true;
@@ -4334,6 +4473,7 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.objects.addEventListener('click', handleMoreClick);
     refs.objects.addEventListener('click', handleDeleteClick);
     refs.bulkBar.addEventListener('click', handleDeleteClick);
+    refs.thinFix.addEventListener('click', handleThinFixClick);
     refs.rolesToggleBtn.addEventListener('click', handleRolesToggle);
     refs.compareBtn.addEventListener('click', handleCompareToggle);
     refs.closeBtn.addEventListener('click', close);
@@ -4426,9 +4566,12 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.thinInput.removeEventListener('input', measureThickness);
     thickness = null;
     lastIgnore = null;
+    lastThicken = null;
     refs.undoIgnoreBtn.disabled = true;
     refs.thinNotice.hidden = true;
     refs.thinNotice.textContent = '';
+    refs.thinFix.hidden = true;
+    refs.thinFix.removeEventListener('click', handleThinFixClick);
     refs.footer.removeEventListener('click', handleFooterClick);
     refs.objects.removeEventListener('click', handleRowClick);
     refs.objects.removeEventListener('mousedown', handleRowMousedown);

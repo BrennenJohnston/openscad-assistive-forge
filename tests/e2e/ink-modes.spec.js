@@ -563,7 +563,9 @@ test.describe('how thin the lines are', () => {
     // It names the width it used, because the person did not choose it.
     await expect(advisory).toContainText("the editor's default width");
     // And it names the lever without pulling it.
-    await expect(advisory).toContainText('Raise Offset in the Design group');
+    await expect(advisory).toContainText(
+      'Offset in the Design group adds twice its value'
+    );
   });
 
   test('a thick-lined drawing is told it is fine', async ({ page }) => {
@@ -853,6 +855,59 @@ test.describe("a charm's line drawing", () => {
     await start.click();
     await expect(summary).toContainText(/shapes? traced/, { timeout: 120000 });
     await expect(summary).not.toContainText('Lines that touch');
+  });
+});
+
+test.describe("a charm's thin lines", () => {
+  test('Thicken lines sets the charm Offset to what the thinnest line needs, and Undo thicken puts it back', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    await openCharm(page);
+    const picture = await drawCircuit(page);
+    await page.locator('#param-design_file').setInputFiles({
+      name: 'circuit.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    const start = page.locator('.trace-progress-start').first();
+    await expect(start).toBeVisible({ timeout: 60000 });
+    if ((await start.textContent()) === 'Start conversion') await start.click();
+    await expect(page.locator('.ink-controls-summary').first()).toContainText(
+      'Lines that touch were separated',
+      { timeout: 120000 }
+    );
+    await page.locator('.svg-prep-status .svg-prep-edit-btn').click();
+    const surface = page.locator('#drawingEditorSurface');
+    // The width the charm prints at comes with the first render; until then
+    // the editor measures at its own default.
+    const width = surface.locator('.svg-prep-design-width-input');
+    await expect
+      .poll(async () => Number(await width.inputValue()), { timeout: 120000 })
+      .not.toBe(14);
+    const notice = surface.locator('.svg-prep-thin-notice');
+    await expect(notice).toContainText('may not print');
+    const offset = page.locator('#param-design_offset');
+    await expect(offset).toHaveValue('0');
+
+    const thicken = surface.getByRole('button', { name: 'Thicken lines' });
+    await thicken.click();
+    // An 8 px line of a 1000 px picture is under 0.1 mm at this charm's
+    // width; it lacks more than 0.4 mm, so it needs more than 0.2 mm.
+    const set = Number(await offset.inputValue());
+    expect(set).toBeGreaterThan(0.2);
+    expect(set).toBeLessThanOrEqual(0.3);
+    await expect(
+      surface.locator('.sr-only[aria-live="polite"]').first()
+    ).toContainText(`Offset set to ${set} mm`);
+    const undo = surface.getByRole('button', { name: 'Undo thicken' });
+    await expect(undo).toBeFocused();
+    await expect(notice).toBeHidden();
+
+    await undo.click();
+    await expect(offset).toHaveValue('0');
+    await expect(notice).toContainText('may not print');
+    await expect(thicken).toBeFocused();
   });
 });
 
