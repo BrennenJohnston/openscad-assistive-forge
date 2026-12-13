@@ -433,8 +433,8 @@ width are numbers you can change.
 | Choose every shape | Ctrl+A (Cmd+A on a Mac) with the list focused |
 | Remove the chosen shapes | Delete or Backspace, or **Delete selected** |
 | See the effect | The result combines on its own after each change |
-| See the charm instead of the drawing | The **Drawing / Charm** switch in the toolbar |
-| Draw the charm with the drawing as it stands | **Render preview**, in the Charm view |
+| See the model instead of the drawing | The **Drawing / Model** switch in the toolbar |
+| Draw the model with the drawing as it stands | **Render preview**, in the Model view |
 | Walk the picture's shapes | Arrow keys on the picture; Enter or Space chooses one |
 | Move the picture | Shift and an arrow key, the arrow keys alone in the **Hand** tool (H), or a drag on empty ground |
 | Zoom the picture | Plus and minus on the picture; 0 fits the whole drawing |
@@ -446,13 +446,14 @@ width are numbers you can change.
 | Shut what is open | `Escape` shuts the innermost thing: a row's **More** menu, the crop view, then the editor |
 | Close the editor | **Close**, or `Escape` when nothing smaller is open |
 
-**The Drawing / Charm switch.** The switch in the editor's toolbar swaps
-between the drawing and the charm it makes. Every role, removal and layer is
-still there when you switch back. While the editor is open, previews are
-drawn at draft quality; your own quality setting returns when you close it.
-In the Charm view, **Render preview** draws the charm with the drawing as it
+**The Drawing / Model switch.** The switch in the editor's toolbar swaps
+between the drawing and the model it makes: the charm, the Logo Plate or
+your own project. Every role, removal and layer is still there when you
+switch back. While the editor is open, previews are drawn at draft quality;
+your own quality setting returns when you close it.
+In the Model view, **Render preview** draws the model with the drawing as it
 stands, without applying anything. A note says it is a draft, and Close puts
-the charm back. Apply is the only thing that changes your design.
+the model back. Apply is the only thing that changes your design.
 
 **The wall.** A picture with a colored background arrives with that
 background as one big shape, the wall. Its row starts as **Off**. A patch of

@@ -217,7 +217,7 @@ which is correct — there is no charm to show.
 | What should happen | Heard it? | What NVDA actually said |
 |---|---|---|
 | Tabbing to it reads a radio group named "View" with two choices, Drawing and Charm | ☐ | |
-| Switching says "Showing the charm." or "Showing the drawing." once | ☐ | |
+| Switching says "Showing the model." or "Showing the drawing." once | ☐ | |
 | "Previews are drawn at draft quality while you edit." is read once and stays findable, rather than being announced again at every change | ☐ | |
 | Switching back leaves every role and removal where it was, and nothing is announced as though the drawing had reloaded | ☐ | |
 | Closing the editor does not announce the quality change back again | ☐ | |
@@ -242,7 +242,7 @@ shows?
 | The number box beside a slider reads "Top value in percent, editable", and typing 50 moves the slider and the sentence | ☐ | |
 | Save crop: the editor comes back on the result and says "Cropped. N shapes." once; Cancel or Escape says "Crop canceled. Your drawing is unchanged." and puts focus back on Crop | ☐ | |
 | After a crop, "Undo crop" is in the toolbar; pressing it says "Crop undone. N shapes." once, and the button goes away | ☐ | |
-| The charm view's "Render preview" says "Rendering the charm with the drawing as it is now." once, and the note under the charm says which drawing it shows | ☐ | |
+| The model view's "Render preview" says "Rendering the model with the drawing as it is now." once, and the note under the model says which drawing it shows | ☐ | |
 
 ## 12. The two tours
 

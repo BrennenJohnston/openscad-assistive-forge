@@ -115,9 +115,9 @@ when the view opens and returns to **Crop** when it closes.
   the sentence that says what stays, and Save crop, Cancel and Undo crop each
   say what happened ("Cropped. 37 shapes.", "Crop canceled. Your drawing is
   unchanged.", "Crop undone. 206 shapes.")
-- The Drawing / Charm switch is a radio group named "View"; switching says
-  "Showing the charm." or "Showing the drawing." once, and the note under the
-  charm view is read once and stays findable
+- The Drawing / Model switch is a radio group named "View"; switching says
+  "Showing the model." or "Showing the drawing." once, and the note under the
+  model view is read once and stays findable
 - Warnings appear in a `role="status"` live region, and a shape carrying a
   warning reads it beside its name
 - Color swatches are decorative (`aria-hidden="true"`)
