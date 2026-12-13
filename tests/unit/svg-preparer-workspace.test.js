@@ -3841,6 +3841,61 @@ describe('choosing shapes and changing them together', () => {
     return ws;
   }
 
+  // One region speaks for the editor, so a preview landing after a newer
+  // sentence would replace it; the newest sentence stands and the preview
+  // still paints.
+  describe('the newest sentence stands', () => {
+    const settle = () =>
+      new Promise((resolve) => setTimeout(resolve, COMBINE_SETTLE_MS + 30));
+    const nextTask = () => Promise.resolve();
+    const applyOn = (ws) =>
+      !ws._root.querySelector('[data-action="apply"]').disabled;
+
+    it('a choice made before the first preview lands is not spoken over', async () => {
+      const ws = openThree();
+      const heard = listenTo(ws);
+      // A press is its own task, after the one that opened the editor.
+      await nextTask();
+      press(rows(ws)[0], 'a', { ctrlKey: true });
+      await ws.whenReady();
+      await ws.whenCombined();
+      expect(heard()).toEqual(['All 3 shapes selected.']);
+      expect(applyOn(ws)).toBe(true);
+      ws.destroy();
+    });
+
+    it('a change says what changed, then the preview', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      clickRow(ws, 1);
+      const heard = listenTo(ws);
+      press(rows(ws)[1], 'Delete');
+      await settle();
+      await ws.whenCombined();
+      expect(heard()).toHaveLength(2);
+      expect(heard()[1]).toMatch(/^Preview updated/);
+      ws.destroy();
+    });
+
+    it('a choice made while a change waits for its preview is not spoken over', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      clickRow(ws, 1);
+      const heard = listenTo(ws);
+      press(rows(ws)[1], 'Delete');
+      await nextTask();
+      press(rows(ws)[0], 'a', { ctrlKey: true });
+      await settle();
+      await ws.whenCombined();
+      expect(heard().at(-1)).toBe('All 3 shapes selected.');
+      expect(heard().some((t) => t.startsWith('Preview updated'))).toBe(false);
+      expect(applyOn(ws)).toBe(true);
+      ws.destroy();
+    });
+  });
+
   it('paints every selected shape on the picture, not just the rows', () => {
     const ws = openThree();
     clickRow(ws, 0);
