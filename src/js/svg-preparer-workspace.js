@@ -3740,12 +3740,14 @@ export function createSvgPrepWorkspace(containerEl) {
   /**
    * What Thicken lines would set: the Offset that brings the thinnest line
    * that prints up to the floor, in the setting's own steps and no further
-   * than its most.
+   * than its most. Not while the width is the editor's own default: an
+   * Offset worked out for a guessed width could be too little or too much.
    * @returns {{from: number, to: number}|null}
    */
   function thickenPlan() {
     const offset = modelOffset();
     if (!offset || !thickness) return null;
+    if (currentCallbacks.designWidthKnown === false) return null;
     const rows = thinRows().filter((i) => roles[i] === 'foreground');
     if (rows.length === 0) return null;
     const thinnest = Math.min(

@@ -4507,6 +4507,21 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     ws.destroy();
   });
 
+  it('there is no Thicken lines until the model has said its width', async () => {
+    const host = offsetHost();
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(SVG, analysisOf([BAR, SQUARE]), {
+      modelOffset: host.modelOffset,
+      designWidthKnown: false,
+    });
+    await ws.whenReady();
+    expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(false);
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(true);
+    ws.setDesignWidthMm(10);
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(false);
+    ws.destroy();
+  });
+
   it('with no Offset on the model there is no Thicken lines', async () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SVG, analysisOf([BAR, SQUARE]));

@@ -864,6 +864,13 @@ test.describe("a charm's thin lines", () => {
   }) => {
     test.setTimeout(240000);
     await openCharm(page);
+    // The charm says how wide it draws a design when its first preview is
+    // drawn, so a person who waits for it gets a press worked out for that
+    // width; until then there is no press.
+    await expect(page.locator('.preview-state-indicator').first()).toContainText(
+      /Preview ready|cached/,
+      { timeout: 120000 }
+    );
     const picture = await drawCircuit(page);
     await page.locator('#param-design_file').setInputFiles({
       name: 'circuit.png',
@@ -879,8 +886,6 @@ test.describe("a charm's thin lines", () => {
     );
     await page.locator('.svg-prep-status .svg-prep-edit-btn').click();
     const surface = page.locator('#drawingEditorSurface');
-    // The width the charm prints at comes with the first render; until then
-    // the editor measures at its own default.
     const width = surface.locator('.svg-prep-design-width-input');
     await expect
       .poll(async () => Number(await width.inputValue()), { timeout: 120000 })
@@ -890,6 +895,10 @@ test.describe("a charm's thin lines", () => {
     const offset = page.locator('#param-design_offset');
     await expect(offset).toHaveValue('0');
 
+    // The editor speaks its first preview once it is drawn; a press before
+    // that would have its sentence spoken over.
+    const said = surface.locator('.sr-only[aria-live="polite"]').first();
+    await expect(said).toContainText('Preview updated', { timeout: 60000 });
     const thicken = surface.getByRole('button', { name: 'Thicken lines' });
     await thicken.click();
     // An 8 px line of a 1000 px picture is under 0.1 mm at this charm's
@@ -897,9 +906,10 @@ test.describe("a charm's thin lines", () => {
     const set = Number(await offset.inputValue());
     expect(set).toBeGreaterThan(0.2);
     expect(set).toBeLessThanOrEqual(0.3);
-    await expect(
-      surface.locator('.sr-only[aria-live="polite"]').first()
-    ).toContainText(`Offset set to ${set} mm`);
+    await expect(said).toContainText(`Offset set to ${set} mm`);
+    // Nothing speaks over it: the press starts no preview of its own.
+    await page.waitForTimeout(3000);
+    await expect(said).toContainText(`Offset set to ${set} mm`);
     const undo = surface.getByRole('button', { name: 'Undo thicken' });
     await expect(undo).toBeFocused();
     await expect(notice).toBeHidden();
