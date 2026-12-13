@@ -1242,6 +1242,8 @@ export function createSvgPrepWorkspace(containerEl) {
   let currentResult = null;
   /** The counts of a reopen painted from its stored result, or null. */
   let openedAsLeft = null;
+  /** The region's write count when the preview now on its way was asked for. */
+  let previewAskedAt = 0;
   let roles = [];
   let offsets = [];
   let currentSvgString = null;
@@ -1430,6 +1432,22 @@ export function createSvgPrepWorkspace(containerEl) {
   liveRegion.setAttribute('aria-atomic', 'true');
   // On the root, never inside the object list: see populateObjectList.
   root.appendChild(liveRegion);
+  // Every change to the region, whoever writes it, so a preview can tell
+  // whether a newer sentence came after it was asked for. Counted from the
+  // region itself because writers outside this closure use it too.
+  let liveWrites = 0;
+  const liveWatch = new MutationObserver((records) => {
+    liveWrites += records.length;
+  });
+  liveWatch.observe(liveRegion, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  function liveWritesNow() {
+    liveWrites += liveWatch.takeRecords().length;
+    return liveWrites;
+  }
 
   // ── Internal rendering ────────────────────────────────────────────────
 
@@ -1982,12 +2000,26 @@ export function createSvgPrepWorkspace(containerEl) {
    * says so.
    */
   function requestResultPreview() {
+    notePreviewAsked();
     markPreviewStale();
     clearTimeout(combineSettleTimer);
     combineSettleTimer = setTimeout(() => {
       combineSettleTimer = null;
       updateResultPreview();
     }, COMBINE_SETTLE_MS);
+  }
+
+  /**
+   * Remember what the region had said when a preview was asked for. Counted
+   * now, for a preview that lands at once, and again once the asking task
+   * ends, because the change that asked says its own sentence after asking:
+   * that sentence belongs to the ask, and only a later one is newer.
+   */
+  function notePreviewAsked() {
+    previewAskedAt = liveWritesNow();
+    queueMicrotask(() => {
+      previewAskedAt = liveWritesNow();
+    });
   }
 
   /**
@@ -2342,11 +2374,14 @@ export function createSvgPrepWorkspace(containerEl) {
         return;
       }
 
+      // The newest sentence stands: a person who chose or pressed something
+      // after this preview was asked for hears that, not the counts; the
+      // picture still changes.
       paintCombinedResult(resultSvgString, {
         previousViewBox,
         elements: withOffsets,
         isCompound,
-        announce: true,
+        announce: liveWritesNow() === previewAskedAt,
       });
     } catch (err) {
       console.error('[SVG Prep] Preview failed:', err);
@@ -4442,6 +4477,7 @@ export function createSvgPrepWorkspace(containerEl) {
       }
     }
     if (!openedAsLeft) {
+      notePreviewAsked();
       markPreviewStale({ keepZoom: false });
       updateResultPreview();
     }
@@ -4679,6 +4715,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
   function destroy() {
     if (isOpen) dismiss();
+    liveWatch.disconnect();
     // A combine outlives the editor otherwise: the worker keeps grinding on a
     // drawing nobody is looking at any more.
     if (flattenRunner) {

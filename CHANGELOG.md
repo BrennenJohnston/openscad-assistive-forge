@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The drawing editor no longer speaks over what a press just said: a preview
+  that finishes after a newer sentence changes the picture without saying
+  "Preview updated".
 - The Offset help no longer recommends 0.6 mm, which swelled a small line
   drawing into blocks: it says the Offset adds twice its value to every line,
   and the editor works out about how much a drawing needs.
