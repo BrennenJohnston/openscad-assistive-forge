@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The drawing editor's view switch reads **Drawing / Model**: it said Charm
+  on the Logo Plate and on every other model too.
 - A line raised in the map's editor shows it: the Class menu lists the
   classes by level with each level's height, says when a new class keeps a
   shape at its height, and the preview paints each level in its own color.

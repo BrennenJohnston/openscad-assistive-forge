@@ -605,6 +605,24 @@ describe('the charm view renders the charm on request', () => {
     await editor._workspace.whenCombined();
   };
 
+  it('the view switch names the model, not a charm: a plate or a project of its own opens here too', () => {
+    openRelief({ onDraftRender: vi.fn() });
+    const labels = [
+      ...surface.querySelectorAll('.drawing-editor-view-switch label'),
+    ].map((l) => l.textContent);
+    expect(labels).toEqual(['Drawing', 'Model']);
+    showCharm();
+    expect(announce).toHaveBeenCalledWith('Showing the model.');
+    for (const words of [
+      S.renderCharmLabel,
+      S.charmNote,
+      S.renderCharmWaiting,
+      S.renderCharmStarted,
+    ]) {
+      expect(words).not.toMatch(/charm/i);
+    }
+  });
+
   it('Render preview belongs to the charm view of a host that can draw a draft', () => {
     openRelief({ onDraftRender: vi.fn() });
     const btn = surface.querySelector('.drawing-editor-render-charm');

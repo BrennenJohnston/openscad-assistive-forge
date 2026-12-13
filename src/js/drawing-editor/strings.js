@@ -126,15 +126,17 @@ export const EDITOR_STRINGS = Object.freeze({
    * reader says "View, Drawing, radio button, 1 of 2" without any ARIA
    * standing in for markup that already exists.
    *
-   * It appears only when there is a model behind the editor. Through the
-   * standalone door there is no charm to show, and a control offering a view
-   * that cannot exist is worse than no control.
+   * It appears only when there is a model behind the editor, and names it
+   * Model: the editor is not told whether that is a charm, a plate or a
+   * person's own project. Through the standalone door there is no model to
+   * show, and a control offering a view that cannot exist is worse than no
+   * control.
    */
   viewLegend: 'View',
   viewDrawing: 'Drawing',
-  viewCharm: 'Charm',
+  viewCharm: 'Model',
   viewShowingDrawing: 'Showing the drawing.',
-  viewShowingCharm: 'Showing the charm.',
+  viewShowingCharm: 'Showing the model.',
 
   /**
    * Said once, in the editor, because the person will see the difference and
@@ -146,12 +148,12 @@ export const EDITOR_STRINGS = Object.freeze({
    * charm is rendered on request, as a draft that touches nothing.
    */
   renderCharm: 'Render preview',
-  renderCharmLabel: 'Render the charm with the drawing as it is now',
+  renderCharmLabel: 'Render the model with the drawing as it is now',
   charmNote:
-    'The charm shows your drawing as of the last Render preview, at draft quality while you edit.',
+    'The model shows your drawing as of the last Render preview, at draft quality while you edit.',
   renderCharmWaiting:
-    'Waiting for the shapes to be combined, then rendering the charm.',
-  renderCharmStarted: 'Rendering the charm with the drawing as it is now.',
+    'Waiting for the shapes to be combined, then rendering the model.',
+  renderCharmStarted: 'Rendering the model with the drawing as it is now.',
   renderCharmNothing: 'Nothing to render: no shapes are included.',
 
   sectionColours: 'Colors',

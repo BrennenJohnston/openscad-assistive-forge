@@ -148,7 +148,7 @@ test.describe('the Drawing / Charm switch', () => {
     );
   }
 
-  const charm = (page) => page.getByRole('radio', { name: 'Charm' });
+  const charm = (page) => page.getByRole('radio', { name: 'Model' });
   const drawing = (page) => page.getByRole('radio', { name: 'Drawing' });
 
   test('it is a real radio group, and the drawing is what it opens on', async ({
@@ -197,10 +197,10 @@ test.describe('the Drawing / Charm switch', () => {
       page.locator('.svg-prep-result-pane svg').first()
     ).toBeHidden();
     await expect(page.locator('.drawing-editor-status')).toHaveText(
-      'Showing the charm.'
+      'Showing the model.'
     );
     // One press, one sentence: the status line says it and nothing again.
-    let said = await writesOf(page, mark, 'Showing the charm.');
+    let said = await writesOf(page, mark, 'Showing the model.');
     expect(said, JSON.stringify(said)).toHaveLength(1);
 
     mark = await announcementMark(page);
@@ -923,7 +923,7 @@ test.describe('two previews: the drawing by itself, the charm on request', () =>
     await expect(render).toBeVisible();
     await expect(render).toHaveAttribute(
       'aria-label',
-      'Render the charm with the drawing as it is now'
+      'Render the model with the drawing as it is now'
     );
     const box = await render.boundingBox();
     expect(box.height, '44px target floor').toBeGreaterThanOrEqual(44);
@@ -938,7 +938,7 @@ test.describe('two previews: the drawing by itself, the charm on request', () =>
       timeout: 240000,
     });
     await expect(editor.locator('.drawing-editor-draft-note')).toHaveText(
-      'The charm shows your drawing as of the last Render preview, at draft quality while you edit.'
+      'The model shows your drawing as of the last Render preview, at draft quality while you edit.'
     );
     expect(await committed(page)).toEqual(before);
 
