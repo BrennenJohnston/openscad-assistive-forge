@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rest, and a line that stops just short of another is joined to it.
 - **Separate the lines** on a charm and a Logo Plate too: each wire of a
   line drawing can go on a layer of its own. A shape drawn solid stays whole.
+  **Edit a drawing or photo** has it as well, to keep or turn off each line.
 
 ### Fixed
 

@@ -575,11 +575,12 @@ before, on the enlarged picture.
 **Lines that touch.** The wires of a circuit diagram touch, so a drawing
 of one converts as one shape, on one layer. In Line art, **Separate the
 lines**, under the modes, sets them apart so each can go on a layer of its
-own; the way a drawing comes apart is in
-[the map guide](TACTILE_MAP_GUIDE.md#lines-that-touch). On a charm or a
-plate, the marks that stay whole as lettering are those under 40 pixels of
-the picture, not under 15 mm, because a design's printed size is often
-chosen after it is converted. The switch starts on; turn it off and press
+own, or, in **Edit a drawing or photo**, be kept or turned off on its own;
+the way a drawing comes apart is in
+[the map guide](TACTILE_MAP_GUIDE.md#lines-that-touch). On a charm, a plate
+or in **Edit a drawing or photo**, the marks that stay whole as lettering are
+those under 40 pixels of the picture, not under 15 mm, because a design's
+printed size is often chosen after it is converted. The switch starts on; turn it off and press
 Convert again to keep the lines as they are.
 
 **Crop first.** A photograph of a page is mostly page. **Crop first**,

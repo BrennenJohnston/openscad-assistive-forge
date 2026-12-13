@@ -229,15 +229,32 @@ test.describe('The drawing editor door', () => {
       .toContain('drawing-editor-title')
 
     const rows = page.locator('.svg-prep-object')
+    // The bird's lines touch, and Separate the lines starts on, so they
+    // arrive apart. Turned off, by keyboard, the picture traces again as
+    // one drawing, which is the walk below.
+    const apart = page.getByLabel('Separate the lines')
+    await expect(apart).toBeChecked()
+    const separatedCount = await rows.count()
+    await tabUntil(page, (s) => s?.id === 'svg-edit-ink-lines', {
+      label: 'Separate the lines',
+    })
+    await page.keyboard.press('Space')
+    await expect(apart).not.toBeChecked()
+    await expect
+      .poll(() => rows.count(), { timeout: 60000 })
+      .not.toBe(separatedCount)
+    await expect(page.locator('.ink-controls-summary').first()).not.toContainText(
+      'Lines that touch'
+    )
     const rowCount = await rows.count()
-    console.log('[svg-edit] traced shapes:', rowCount)
+    console.log('[svg-edit] traced shapes:', separatedCount, 'apart,', rowCount, 'together')
     expect(rowCount).toBeGreaterThan(1)
 
     // Every shape reads as a named row with its role spoken.
     //
-    // A traced picture arrives from Potrace as one compound path, so the
-    // editor opens in its compound mode, the same mode a single-path drawing
-    // gets. The rows are named "Shape N" (not "Subpath N", which is SVG's word
+    // With its lines together a traced picture arrives from Potrace as one
+    // compound path, so the editor opens in its compound mode, the same mode
+    // a single-path drawing gets. The rows are named "Shape N" (not "Subpath N", which is SVG's word
     // for a detail of a `d` attribute), and a shape is only on or off: Potrace
     // draws in one color and its holes are already holes by even-odd nesting,
     // so there is nothing for a person to re-judge. The element flow is walked
