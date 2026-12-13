@@ -2350,6 +2350,23 @@ export function findPlateParams(parameters) {
   return out;
 }
 
+/**
+ * The number that thickens a file's design, `<base>_offset` beside
+ * `<base>_file` (the charms' design_offset, the Logo Plate's logo_offset).
+ * @returns {object|null} the parameter, when it is a number with a range
+ */
+export function findOffsetParam(param, parameters) {
+  if (!param || !parameters) return null;
+  const base = param.name.endsWith('_file')
+    ? param.name.slice(0, -'_file'.length)
+    : param.name;
+  const offset = parameters[`${base}_offset`];
+  if (!offset || (offset.type !== 'number' && offset.type !== 'integer')) {
+    return null;
+  }
+  return offset;
+}
+
 export function findSilhouetteParams(param, parameters) {
   if (!param || !parameters) return null;
   const base = param.name.endsWith('_file')
@@ -2559,7 +2576,8 @@ function createFileControl(
   layerParams = [],
   silhouetteParams = null,
   plateParams = [],
-  laserParam = null
+  laserParam = null,
+  offsetParam = null
 ) {
   // Start the stencil engine on its way now. A person needs seconds at least
   // to choose a drawing, and by then the chunk is here.
@@ -3455,6 +3473,23 @@ function createFileControl(
       // and the one-level undo. A traced picture shows its own photograph in
       // the crop view; a drawing shows itself.
       ...(plateParams.length === 0 ? { onCrop: handleEditorCrop } : {}),
+      // The model's own Offset, which Thicken lines sets and which counts in
+      // what the editor calls too thin. A stencil's plates are cut, not
+      // grown, so it has none.
+      ...(offsetParam && plateParams.length === 0
+        ? {
+            modelOffset: {
+              get: () =>
+                Number(
+                  currentParameterValues[offsetParam.name] ??
+                    offsetParam.default
+                ),
+              set: (mm) => setParameterValue(offsetParam.name, mm),
+              step: Number(offsetParam.step) || 0.05,
+              max: Number(offsetParam.maximum),
+            },
+          }
+        : {}),
       ...(cropUndo ? { onUndoCrop: handleUndoCrop, cropUndoable: true } : {}),
       ...(lastTrace && inkSourceImageData && inkSourceDataUrl
         ? { cropPreviewHref: inkSourceDataUrl }
@@ -5752,7 +5787,8 @@ export function renderParameterUI(
             findLayerParams(param, parameters),
             findSilhouetteParams(param, parameters),
             findPlateParams(parameters),
-            findLaserParam(parameters)
+            findLaserParam(parameters),
+            findOffsetParam(param, parameters)
           );
           break;
 

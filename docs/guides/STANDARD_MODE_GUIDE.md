@@ -366,12 +366,17 @@ a distance in millimeters, in steps of 0.05 mm. Plus is always more ink: a
 filled shape grows on every side, a hole shrinks, and a drawn line, which is
 two rows in the list (its outline and the inside edge that is Cut out),
 grows thicker on both sides when both rows get the same plus. Minus is less
-ink. Small steps smooth a shaky hand-drawn line; 0.05 to 0.6 mm is the range
-that helps, and 0.6 suits a 0.4 mm nozzle. At 1 mm on a drawing a few
+ink. Small steps smooth a shaky hand-drawn line. A line grows by the offset
+on each side, so a line that should print 0.5 mm wide needs about half of
+what it lacks: 0.2 mm for a 0.1 mm hairline. At 1 mm on a drawing a few
 millimeters wide the lines swallow the spaces between them and the drawing
 becomes one solid shape, which is the tool doing what it says. The charm's
 own **Offset** slider, in the Design group, thickens the whole design the
-same way and steps by the same 0.05 mm.
+same way and steps by the same 0.05 mm; the Logo Plate's steps by 0.2 mm.
+**Thicken lines**, under the count of thin shapes, sets it for you: to the
+Offset that brings the thinnest line that prints up to 0.5 mm, in the
+slider's own steps. Gaps and cut-outs shrink by as much as the lines grow,
+so small details thicken too. **Undo thicken** puts the Offset back.
 
 **Reset** puts every row back: the roles as Forge first read them, every
 offset to 0, every shape on layer 1, and says so.

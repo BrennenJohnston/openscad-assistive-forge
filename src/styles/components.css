@@ -15823,6 +15823,18 @@ body.tutorial-body-locked {
   display: none;
 }
 
+.svg-prep-thin-fix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: 0 0 var(--space-xs);
+}
+
+.svg-prep-thin-fix[hidden],
+.svg-prep-thin-fix > [hidden] {
+  display: none;
+}
+
 .svg-prep-thin-mark {
   margin-left: var(--space-xs);
   font-size: var(--font-size-sm);

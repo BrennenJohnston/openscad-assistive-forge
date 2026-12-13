@@ -39,7 +39,7 @@ logo_raised = "no"; // [yes, no]
 // percentage, because it is the more specific instruction.
 logo_scale = 100; // [10:5:110]
 
-// Offset to thicken SVG lines for FDM printability (0 = off; 0.6 = recommended for 0.4mm nozzle)
+// Offset to thicken SVG lines for FDM printability: every line grows by twice this value, and gaps and cut-outs shrink by as much (0 = off; a thin line drawing needs about half of what its thinnest lines lack)
 logo_offset = 0; // [0:0.2:1.5]
 
 // Left (-) / right (+) position offset for the logo

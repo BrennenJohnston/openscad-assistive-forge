@@ -3648,8 +3648,8 @@ describe('the thin-line advisory', () => {
     const said = thinLineSentence(px(10), 700, 14);
     expect(said).toBe(
       'Thin lines: about 0.20 mm at 14 mm wide. Lines under 0.5 mm may not ' +
-        'print. Raise Offset in the Design group (0.6 suits a 0.4 mm nozzle), ' +
-        'or make the design bigger.'
+        'print. Offset in the Design group adds twice its value to every ' +
+        'line, so these need about 0.15 mm; or make the design bigger.'
     );
   });
 
@@ -3690,8 +3690,11 @@ describe('the thin-line advisory', () => {
     // a blanket offset would fatten the ones already fine.
     const said = thinLineSentence(px(3), 700, 14);
     // The dial reads "Offset"; the lever names it.
-    expect(said).toContain('Raise Offset in the Design group');
+    expect(said).toContain('Offset in the Design group adds twice its value');
     expect(said).toContain('or make the design bigger');
+    // Half of what the line lacks: 0.06 mm lacks 0.44, so about 0.22, in the
+    // Offset's 0.05 mm steps.
+    expect(said).toContain('these need about 0.25 mm');
   });
 });
 
@@ -4445,6 +4448,130 @@ describe('the too-thin shapes, and one press to leave them out', () => {
     width.dispatchEvent(new Event('input', { bubbles: true }));
     expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(true);
     expect(markOf(ws, 0)).toBe('too small to trace clearly');
+    ws.destroy();
+  });
+
+  /** A model's Offset as the host hands it over, kept in a box. */
+  function offsetHost(start = 0, { step = 0.05, max = 1.5 } = {}) {
+    const box = { mm: start, sets: [] };
+    box.modelOffset = {
+      get: () => box.mm,
+      set: (mm) => {
+        box.mm = mm;
+        box.sets.push(mm);
+      },
+      step,
+      max,
+    };
+    return box;
+  }
+  const said = (ws) =>
+    ws._root.querySelector('.svg-prep-live, [aria-live="polite"].sr-only')
+      ?.textContent;
+
+  it('Thicken lines sets the model Offset to what the thinnest line needs, says so, and Undo thicken puts it back', async () => {
+    const host = offsetHost();
+    const ws = createSvgPrepWorkspace(container);
+    // The bar is 0.14 mm at 14 mm wide: it lacks 0.36 mm, so it needs 0.18 mm
+    // on each side, which is 0.2 in 0.05 mm steps.
+    ws.open(SVG, analysisOf([BAR, SQUARE]), { modelOffset: host.modelOffset });
+    await ws.whenReady();
+    const fix = ws._root.querySelector('.svg-prep-thin-fix');
+    const thicken = ws._root.querySelector('[data-action="thicken"]');
+    const undo = ws._root.querySelector('[data-action="undo-thicken"]');
+    const notice = ws._root.querySelector('.svg-prep-thin-notice');
+    expect(fix.hidden).toBe(false);
+    expect(thicken.hidden).toBe(false);
+    expect(thicken.textContent).toBe('Thicken lines');
+    expect(undo.hidden).toBe(true);
+
+    thicken.focus();
+    thicken.click();
+    expect(host.sets).toEqual([0.2]);
+    expect(said(ws)).toBe(
+      'Offset set to 0.2 mm, so every line that prints is at least 0.5 mm thick. Each line grows on every side: small details thicken, and gaps and cut-outs shrink. Undo thicken puts Offset back to 0 mm.'
+    );
+    expect(notice.hidden).toBe(true);
+    expect(markOf(ws, 0)).toBe('too small to trace clearly');
+    expect(thicken.hidden).toBe(true);
+    expect(undo.hidden).toBe(false);
+    expect(document.activeElement).toBe(undo);
+
+    undo.click();
+    expect(host.sets).toEqual([0.2, 0]);
+    expect(said(ws)).toBe('Undone. Offset is back to 0 mm.');
+    expect(notice.hidden).toBe(false);
+    expect(markOf(ws, 0)).toBe('too thin to print, too small to trace clearly');
+    expect(undo.hidden).toBe(true);
+    expect(document.activeElement).toBe(thicken);
+    ws.destroy();
+  });
+
+  it('there is no Thicken lines until the model has said its width', async () => {
+    const host = offsetHost();
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(SVG, analysisOf([BAR, SQUARE]), {
+      modelOffset: host.modelOffset,
+      designWidthKnown: false,
+    });
+    await ws.whenReady();
+    expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(false);
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(true);
+    ws.setDesignWidthMm(10);
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(false);
+    ws.destroy();
+  });
+
+  it('with no Offset on the model there is no Thicken lines', async () => {
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(SVG, analysisOf([BAR, SQUARE]));
+    await ws.whenReady();
+    expect(ws._root.querySelector('.svg-prep-thin-notice').hidden).toBe(false);
+    expect(ws._root.querySelector('.svg-prep-thin-fix').hidden).toBe(true);
+    ws.destroy();
+  });
+
+  it('it sets the Offset in the setting’s own steps, and no further than its most', async () => {
+    const coarse = offsetHost(0, { step: 0.3 });
+    let ws = createSvgPrepWorkspace(container);
+    ws.open(SVG, analysisOf([BAR, SQUARE]), {
+      modelOffset: coarse.modelOffset,
+    });
+    await ws.whenReady();
+    ws._root.querySelector('[data-action="thicken"]').click();
+    expect(coarse.sets).toEqual([0.3]);
+    ws.destroy();
+
+    const low = offsetHost(0, { max: 0.1 });
+    ws = createSvgPrepWorkspace(container);
+    ws.open(SVG, analysisOf([BAR, BAR2, SQUARE]), {
+      modelOffset: low.modelOffset,
+    });
+    await ws.whenReady();
+    ws._root.querySelector('[data-action="thicken"]').click();
+    expect(low.sets).toEqual([0.1]);
+    expect(said(ws)).toBe(
+      'Offset set to 0.1 mm, its most. 2 lines are still thinner than 0.5 mm. Undo thicken puts Offset back to 0 mm.'
+    );
+    // At its most there is nothing more for the press to do.
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(true);
+    ws.destroy();
+  });
+
+  it('an Offset already on counts, and only for a shape that prints as ink', async () => {
+    const host = offsetHost(0.2);
+    const ws = createSvgPrepWorkspace(container);
+    const analysis = analysisOf([BAR, BAR2, SQUARE]);
+    // An Offset shrinks a cut-out, so it cannot thicken one.
+    analysis.elements[1].autoRole = 'hole';
+    ws.open(SVG, analysis, { modelOffset: host.modelOffset });
+    await ws.whenReady();
+    expect(markOf(ws, 0)).toBe('too small to trace clearly');
+    expect(markOf(ws, 1)).toBe('too thin to print, too small to trace clearly');
+    expect(ws._root.querySelector('.svg-prep-thin-notice').textContent).toBe(
+      '1 shape is thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
+    expect(ws._root.querySelector('[data-action="thicken"]').hidden).toBe(true);
     ws.destroy();
   });
 

@@ -23,9 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Separate the lines** on a charm and a Logo Plate too: each wire of a
   line drawing can go on a layer of its own. A shape drawn solid stays whole.
   **Edit a drawing or photo** has it as well, to keep or turn off each line.
+- **Thicken lines**, under the count of thin shapes on a charm or a Logo
+  Plate, sets the model's Offset to just what the thinnest line needs to
+  print; **Undo thicken** puts it back.
 
 ### Fixed
 
+- The Offset help no longer recommends 0.6 mm, which swelled a small line
+  drawing into blocks: it says the Offset adds twice its value to every line,
+  and the editor works out about how much a drawing needs.
 - The drawing editor's view switch reads **Drawing / Model**: it said Charm
   on the Logo Plate and on every other model too.
 - A line raised in the map's editor shows it: the Class menu lists the
