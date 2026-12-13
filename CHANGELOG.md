@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Edit a drawing or photo** has it as well, to keep or turn off each line.
 - **Thicken lines**, under the count of thin shapes on a charm or a Logo
   Plate, sets the model's Offset to just what the thinnest line needs to
-  print; **Undo thicken** puts it back.
+  print; **Undo thicken** puts it back. The Logo Plate's Offset now steps by
+  0.05 mm, as the charms' does, so the press sets no more than is needed.
 
 ### Fixed
 

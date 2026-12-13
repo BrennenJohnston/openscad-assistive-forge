@@ -2586,7 +2586,9 @@ describe('per-layer design companions', () => {
       const plate = modelParams('logo-plate/logo_plate.scad');
       const plateOffset = findOffsetParam(plate.logo_file, plate);
       expect(plateOffset.name).toBe('logo_offset');
-      expect(Number(plateOffset.step)).toBe(0.2);
+      // The same steps as the charms', so Thicken lines sets what is needed
+      // rather than rounding up to the next 0.2 mm.
+      expect(Number(plateOffset.step)).toBe(0.05);
     });
 
     it('is absent where there is none', () => {
