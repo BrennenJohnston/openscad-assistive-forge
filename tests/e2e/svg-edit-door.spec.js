@@ -1376,6 +1376,10 @@ test.describe('choosing rows', () => {
   }) => {
     test.setTimeout(180000)
     await openBird(page)
+    // The editor speaks its first preview in the same region once it is
+    // drawn; waiting for it means the sentence read below is the choice's.
+    const said = page.locator('.svg-prep-workspace .sr-only[aria-live]').first()
+    await expect(said).toContainText('Preview updated', { timeout: 60000 })
     await row(page, 3).focus()
     await page.keyboard.press('Space')
     await expect(chosen(page)).toHaveCount(1)
@@ -1384,12 +1388,7 @@ test.describe('choosing rows', () => {
     // belongs to options and grid rows, and an option may not hold the radios
     // and the button this row holds. Rather than change what the whole list
     // reads as, the change is announced and counted where the actions are.
-    const said = await page.evaluate(
-      () =>
-        document.querySelector('.svg-prep-workspace .sr-only[aria-live]')
-          ?.textContent
-    )
-    expect(said).toMatch(/1 of 7 shapes selected/)
+    await expect(said).toContainText(/1 of 7 shapes selected/)
   })
 
   test('a press on a control in the row is not a press on the row', async ({
