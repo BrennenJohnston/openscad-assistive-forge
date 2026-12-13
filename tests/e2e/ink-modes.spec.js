@@ -340,8 +340,13 @@ test.describe('What to keep from a picture', () => {
   test('the panel passes an accessibility scan', async ({ page }) => {
     test.setTimeout(180000);
     await openPicture(page, BLUE_FIELD);
-    // A map's lines take a class each; a charm is one piece.
-    await expect(page.getByLabel('Separate the lines')).toHaveCount(0);
+    // Here a line can only be kept or turned off, and the switch says so;
+    // the scan below takes it in.
+    const apart = page.getByLabel('Separate the lines');
+    await expect(apart).toBeChecked();
+    await expect(
+      page.locator(`#${await apart.getAttribute('aria-describedby')}`)
+    ).toContainText('so each can be kept or turned off on its own');
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -789,31 +794,37 @@ test.describe('a photograph of a printed symbol', () => {
   });
 });
 
+/**
+ * A chip, a wire that stops three pixels short of it, and a wire that
+ * crosses that one: everything but the gap touches. As PNG bytes, base64.
+ */
+function drawCircuit(page) {
+  return page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1000;
+    c.height = 800;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, 1000, 800);
+    x.fillStyle = '#000';
+    x.strokeStyle = '#000';
+    x.lineWidth = 8;
+    x.strokeRect(604, 204, 292, 392);
+    x.fillRect(100, 396, 497, 8);
+    x.fillRect(346, 100, 8, 600);
+    x.fillRect(346, 692, 400, 8);
+    x.fillRect(742, 600, 8, 100);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+}
+
 test.describe("a charm's line drawing", () => {
   test('its touching lines come apart, each for a layer of its own, and the switch keeps them together', async ({
     page,
   }) => {
     test.setTimeout(240000);
     await openCharm(page);
-    // A chip, a wire that stops three pixels short of it, and a wire that
-    // crosses that one: everything but the gap touches.
-    const picture = await page.evaluate(() => {
-      const c = document.createElement('canvas');
-      c.width = 1000;
-      c.height = 800;
-      const x = c.getContext('2d');
-      x.fillStyle = '#fff';
-      x.fillRect(0, 0, 1000, 800);
-      x.fillStyle = '#000';
-      x.strokeStyle = '#000';
-      x.lineWidth = 8;
-      x.strokeRect(604, 204, 292, 392);
-      x.fillRect(100, 396, 497, 8);
-      x.fillRect(346, 100, 8, 600);
-      x.fillRect(346, 692, 400, 8);
-      x.fillRect(742, 600, 8, 100);
-      return c.toDataURL('image/png').split(',')[1];
-    });
+    const picture = await drawCircuit(page);
     await page.locator('#param-design_file').setInputFiles({
       name: 'circuit.png',
       mimeType: 'image/png',
@@ -842,5 +853,30 @@ test.describe("a charm's line drawing", () => {
     await start.click();
     await expect(summary).toContainText(/shapes? traced/, { timeout: 120000 });
     await expect(summary).not.toContainText('Lines that touch');
+  });
+});
+
+test.describe("the image editor's line drawing", () => {
+  test('its touching lines come apart, each to keep or turn off, and the switch keeps them together', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    await page.goto('/');
+    const picture = await drawCircuit(page);
+    await openPicture(page, {
+      name: 'circuit.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(picture, 'base64'),
+    });
+    await expect(page.locator('.ink-controls-summary').first()).toContainText(
+      'Lines that touch were separated: 3 lines. 1 small gap was joined.',
+      { timeout: 120000 }
+    );
+    await expect(page.locator('.svg-prep-object')).toHaveCount(4);
+
+    const before = await summaryText(page);
+    await page.getByLabel('Separate the lines').uncheck();
+    await waitForRetrace(page, before);
+    expect(await summaryText(page)).not.toContain('Lines that touch');
   });
 });

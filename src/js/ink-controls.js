@@ -322,9 +322,10 @@ export function filamentSentence(
  *   waits for are one announcement
  * @param {Function} [deps.startLabel] - The name of that press: Start
  *   conversion before anything has run, Convert again after
- * @param {false|'class'|'layer'} [deps.separation] - Offer the switch that
- *   sets touching lines apart, named for what each line then takes: a map's
- *   class or a relief's layer
+ * @param {false|'class'|'layer'|'shape'} [deps.separation] - Offer the
+ *   switch that sets touching lines apart, named for what each line then
+ *   takes: a map's class, a relief's layer, or, in an editor that only keeps
+ *   or leaves out, a choice of its own
  * @returns {{element: HTMLElement, getSettings: Function, setSummary: Function, setBusy: Function}}
  */
 export function createInkControls({
@@ -515,11 +516,16 @@ export function createInkControls({
     'Pieces smaller than a tenth of a square millimeter at the printed size cannot print. Turn this off if the small pieces are letters.'
   );
   sliders.append(smooth.wrap, speck.wrap);
+  const eachCan = {
+    class: 'have its own class',
+    layer: 'go on its own layer',
+    shape: 'be kept or turned off on its own',
+  };
   const lines = separation
     ? makeSwitch(
         'lines',
         'Separate the lines',
-        `Lines that touch come apart, so each can ${separation === 'layer' ? 'go on its own layer' : 'have its own class'}, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.`
+        `Lines that touch come apart, so each can ${eachCan[separation] || eachCan.class}, and a line that stops just short of another is joined to it. Works in Line art. Turn this off to keep the lines as they are.`
       )
     : null;
   if (lines) {

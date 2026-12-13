@@ -273,12 +273,15 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
   // this door has no charm to size to, so the editor's default width is the
   // printed width it works at.
   let currentCamera = false;
+  // Its lines come apart by the picture's own size: the width here is the
+  // editor's default, not a print anyone chose.
   const withPicture = (settings) =>
     currentImageData
       ? {
           ...settings,
           camera: currentCamera,
           mmPerPixel: DEFAULT_DESIGN_WIDTH_MM / currentImageData.width,
+          separateAtPictureSize: true,
         }
       : settings;
   // The picture the pixels came from (for the crop view), the drawing
@@ -698,6 +701,9 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
     smooth: currentCamera,
     speckFloor: currentCamera,
     mmPerPixel: DEFAULT_DESIGN_WIDTH_MM / imageData.width,
+    // The switch below starts on, so the first trace does what it says.
+    separateLines: true,
+    separateAtPictureSize: true,
   });
 
   /**
@@ -785,6 +791,7 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
         idPrefix: 'svg-edit-ink',
         announce: say,
         purpose: 'relief',
+        separation: 'shape',
         onChange: (settings) => {
           clearTimeout(retraceTimer);
           retraceTimer = setTimeout(
