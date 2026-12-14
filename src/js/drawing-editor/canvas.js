@@ -110,7 +110,7 @@ export function regionsInside(regions, rect) {
  * @param {object} args
  * @param {HTMLElement} args.container - Where the canvas mounts
  * @param {string} args.labelId - id of the element that names the canvas
- * @param {object} [args.on] - Callbacks: onClick(key, shift, ctrl), onEmptyClick(shift),
+ * @param {object} [args.on] - Callbacks: onClick(key, shift, ctrl), onEmptyClick(shift, ctrl),
  *   onMarquee(keys, shift), onPaint(key), onRemove(key), onHighlight(key),
  *   onToggle(key), onOpenColour(key), onPan(), canMove(key) -> boolean,
  *   onPickUp(key), onMoving(key, dx, dy), onMoveEnd(key, dx, dy),
@@ -842,7 +842,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
         const key = clickedKey(event, regionKeyOf(event.target));
         if (key)
           on.onClick?.(key, event.shiftKey, event.ctrlKey || event.metaKey);
-        else on.onEmptyClick?.(event.shiftKey);
+        else on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
         return;
       }
       const keys = regionsInside(regions, {
@@ -866,7 +866,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
         setHighlight(near);
         on.onClick?.(near, event.shiftKey, event.ctrlKey || event.metaKey);
       } else {
-        on.onEmptyClick?.(event.shiftKey);
+        on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
       }
       return;
     }
@@ -890,7 +890,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       setHighlight(key);
       on.onClick?.(key, event.shiftKey, event.ctrlKey || event.metaKey);
     } else {
-      on.onEmptyClick?.(event.shiftKey);
+      on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
     }
   }
 

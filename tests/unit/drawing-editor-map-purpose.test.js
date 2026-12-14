@@ -339,7 +339,7 @@ describe('the map purpose', () => {
     ).toBe(S.mapCanvasHelp);
   });
 
-  it('tints a classed shape, names shapes under the arrow keys, and Enter on a shape focuses its Class menu', async () => {
+  it('tints a classed shape, names shapes under the arrow keys, and Enter on a shape chooses its row', async () => {
     openMap();
     await vi.waitFor(() => expect(regionPaths()).toHaveLength(3));
     choose(0, 'wall');
@@ -358,7 +358,10 @@ describe('the map purpose', () => {
     svg.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
     );
-    expect(document.activeElement).toBe(selectOf(1));
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(rows()[1].classList.contains('svg-prep-object--selected')).toBe(
+      true
+    );
   });
 
   it("paints each class by its level in the charm customizer's layer colors, a line class as a line, a shape with no class hatched, and names the four looks in a legend", async () => {
@@ -953,7 +956,7 @@ describe("a draft's class switches", () => {
     );
   });
 
-  it('keeps Area on a draft\'s switches, where the floor\'s shapes are buildings and parks', () => {
+  it("keeps Area on a draft's switches, where the floor's shapes are buildings and parks", () => {
     openDraft();
     expect(switches()[0].textContent).toBe('Area (2)');
     const opt = [...selectOf(0).options].find((o) => o.value === 'area');
@@ -1199,7 +1202,7 @@ describe('the marks: the destination and You are here', () => {
     expect(pointer(regionAt(0), 'pointerdown', 40, 40)).toBe(false);
     expect(document.activeElement).toBe(canvasSvg());
     pointer(regionAt(0), 'pointerup', 40, 40);
-    expect(document.activeElement).toBe(selectOf(0));
+    expect(document.activeElement).toBe(rows()[0]);
   });
 
   it('a click on a mark still opens its row, as on any shape', async () => {
@@ -1207,7 +1210,7 @@ describe('the marks: the destination and You are here', () => {
     pointer(regionAt(1), 'pointerdown', 180, 100);
     pointer(canvasSvg(), 'pointerup', 180, 100);
     expect(regionAt(1).getAttribute('transform')).toBeNull();
-    expect(document.activeElement).toBe(selectOf(1));
+    expect(document.activeElement).toBe(rows()[1]);
   });
 
   it('Space picks a highlighted mark up, the arrows move it 1 mm and 10 mm with Shift, Space puts it down as one undoable move, and Escape puts it back', async () => {
@@ -1675,12 +1678,41 @@ describe('choose several', () => {
       expect(several().getAttribute('aria-pressed')).toBe('true');
       expect(ticked()).toEqual([true, false, true]);
       expect(status()).toBe(`${NAMES[2]} chosen, 2 of 3.`);
-      // Ctrl again lets one go.
+      // Ctrl again lets one go; the other stays chosen.
       ctrlTap(0);
       expect(ticked()).toEqual([false, false, true]);
+      expect(several().getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('sets every chosen shape from one chosen row\'s Class menu, as one Undo step, and keeps them chosen', async () => {
+    it("lets the group go with a plain press on the picture's empty ground or the list's", async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      ctrlPointer(svg(), 'pointerdown');
+      ctrlPointer(svg(), 'pointerup');
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+      pointer(svg(), 'pointerdown', 5, 5);
+      pointer(svg(), 'pointerup', 5, 5);
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(ticked()).toEqual([undefined, undefined, undefined]);
+      expect(status()).toBe(S.chooseEnded);
+      expect(
+        rows().some((r) => r.classList.contains('svg-prep-object--selected'))
+      ).toBe(false);
+      tap(0);
+      ctrlTap(2);
+      surface
+        .querySelector('.drawing-editor-panel')
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      // One shape chosen by a plain press lets go the same way.
+      tap(1);
+      pointer(svg(), 'pointerdown', 5, 5);
+      pointer(svg(), 'pointerup', 5, 5);
+      expect(status()).toBe(S.noneChosen);
+    });
+
+    it("sets every chosen shape from one chosen row's Class menu, as one Undo step, and keeps them chosen", async () => {
       await openPicture();
       tap(0);
       ctrlTap(1);
@@ -1710,7 +1742,10 @@ describe('choose several', () => {
       tap(2);
       expect(several().getAttribute('aria-pressed')).toBe('false');
       expect(checks()).toEqual([null, null, null]);
-      expect(document.activeElement).toBe(selectOf(2));
+      expect(document.activeElement).toBe(rows()[2]);
+      expect(
+        rows().map((r) => r.classList.contains('svg-prep-object--selected'))
+      ).toEqual([false, false, true]);
     });
 
     it('ends the group with Escape, the editor still open', async () => {
@@ -1728,7 +1763,7 @@ describe('choose several', () => {
       expect(surface.hidden).toBe(false);
     });
 
-    it('takes Ctrl and Shift on the list\'s rows too', async () => {
+    it("takes Ctrl and Shift on the list's rows too", async () => {
       await openPicture();
       rowClick(0);
       rowClick(2, { ctrlKey: true });
@@ -1750,11 +1785,14 @@ describe('choose several', () => {
       key(selectOf(0), 'Escape');
       rows()[1].focus();
       key(rows()[1], ' ', { ctrlKey: true });
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      rows()[2].focus();
+      key(rows()[2], ' ', { ctrlKey: true });
       expect(several().getAttribute('aria-pressed')).toBe('true');
-      expect(ticked()).toEqual([false, true, false]);
+      expect(ticked()).toEqual([false, true, true]);
     });
 
-    it('keeps a plain press toggling in the button\'s mode, for a finger', async () => {
+    it("keeps a plain press toggling in the button's mode, for a finger", async () => {
       await openPicture();
       several().click();
       tap(0);
@@ -1835,7 +1873,8 @@ describe('Crop', () => {
 describe('a class made on the map', () => {
   const find = (selector) => surface.querySelector(selector);
   const form = () => find('.drawing-editor-new-class');
-  const rowNew = (i) => rows()[i].querySelector('.drawing-editor-row-new-class');
+  const rowNew = (i) =>
+    rows()[i].querySelector('.drawing-editor-row-new-class');
   const nameField = () => form().querySelector('input[type="text"]');
   const levels = () =>
     [...form().querySelectorAll('.drawing-editor-new-class-levels label')].map(
@@ -1847,13 +1886,12 @@ describe('a class made on the map', () => {
   };
   const undoButton = () => find('.drawing-editor-history [data-action="undo"]');
 
-  it('offers New class in each row\'s More, before Remove from list, and not in a draft', () => {
+  it("offers New class in each row's More, before Remove from list, and not in a draft", () => {
     openMap();
     const panel = rows()[0].querySelector('.svg-prep-more-panel');
-    expect([...panel.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      'New class',
-      'Remove from list',
-    ]);
+    expect(
+      [...panel.querySelectorAll('button')].map((b) => b.textContent)
+    ).toEqual(['New class', 'Remove from list']);
     expect(rowNew(0).getAttribute('aria-label')).toBe(
       'New class for Circle 1 (r=10)'
     );
@@ -1863,7 +1901,12 @@ describe('a class made on the map', () => {
     editor.open(THREE, analyzeSvg(THREE), {
       purpose: 'map',
       draft: true,
-      features: [0, 1, 2].map((i) => ({ id: `f${i}`, class: 'walkway', kind: 'line', on: true })),
+      features: [0, 1, 2].map((i) => ({
+        id: `f${i}`,
+        class: 'walkway',
+        kind: 'line',
+        on: true,
+      })),
       onApply: vi.fn(),
       onKeepOriginal: vi.fn(),
     });
@@ -1871,7 +1914,7 @@ describe('a class made on the map', () => {
     expect(find('[data-action="new-class-chosen"]').hidden).toBe(true);
   });
 
-  it('makes a class from the shape\'s own, at another level, and gives the shape it as one step for Undo', () => {
+  it("makes a class from the shape's own, at another level, and gives the shape it as one step for Undo", () => {
     openMap({ initialClasses: { 0: 'walkway', 1: 'walkway' } });
     rowNew(0).click();
     expect(form().hidden).toBe(false);
@@ -1917,7 +1960,9 @@ describe('a class made on the map', () => {
     expect(error.hidden).toBe(false);
     expect(error.textContent).toBe('Type a name for the class.');
     expect(nameField().getAttribute('aria-invalid')).toBe('true');
-    expect(nameField().getAttribute('aria-describedby').split(' ')).toContain(error.id);
+    expect(nameField().getAttribute('aria-describedby').split(' ')).toContain(
+      error.id
+    );
     // The field had focus, so the sentence is said too.
     expect(status()).toBe('Type a name for the class.');
     make('wall');
@@ -1997,7 +2042,9 @@ describe('a class made on the map', () => {
       ['Top level', false],
     ]);
     make('Raised wire');
-    expect(rows()[1].querySelector('.drawing-editor-class-select').value).toBe('own-1');
+    expect(rows()[1].querySelector('.drawing-editor-class-select').value).toBe(
+      'own-1'
+    );
     expect(status()).toBe(
       'Raised wire made: Shape as drawn on the symbol level. Circle 1 (r=10) set to Raised wire.'.replace(
         'Circle 1 (r=10)',
@@ -2020,7 +2067,7 @@ describe('a class made on the map', () => {
     }
   });
 
-  it('beside Set class, makes the class from the menu\'s and gives the chosen shapes it', async () => {
+  it("beside Set class, makes the class from the menu's and gives the chosen shapes it", async () => {
     openMap();
     find('[data-action="choose-several"]').click();
     const menu = find('.drawing-editor-choose-class');
@@ -2053,7 +2100,9 @@ describe('a class made on the map', () => {
     checks[2].click();
     menu.value = 'wall';
     newBtn.click();
-    form().querySelectorAll('.drawing-editor-new-class-levels input')[0].click();
+    form()
+      .querySelectorAll('.drawing-editor-new-class-levels input')[0]
+      .click();
     make('Low wall');
     expect([0, 1, 2].map((i) => selectOf(i).value)).toEqual([
       'own-2',
@@ -2081,9 +2130,9 @@ describe('a class made on the map', () => {
       'ignore',
     ]);
     // Side path is on no shape: it is not kept.
-    expect(result.ownClasses.map((c) => [c.key, c.name, c.level, c.base])).toEqual([
-      ['own-1', 'Main path', 2, 'walkway'],
-    ]);
+    expect(
+      result.ownClasses.map((c) => [c.key, c.name, c.level, c.base])
+    ).toEqual([['own-1', 'Main path', 2, 'walkway']]);
 
     openMap({
       initialClasses: { 0: 'own-1' },

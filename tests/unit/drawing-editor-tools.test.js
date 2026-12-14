@@ -269,7 +269,7 @@ describe('the region canvas', () => {
     expect(on.onClick).toHaveBeenLastCalledWith('a', false, true);
     pointer(canvas.svg, 'pointerdown', 150, 50);
     pointer(canvas.svg, 'pointerup', 150, 50);
-    expect(on.onEmptyClick).toHaveBeenCalledWith(false);
+    expect(on.onEmptyClick).toHaveBeenCalledWith(false, false);
   });
 
   it("a click on a shape's edge picks the shape: a dashed Off line's gaps fall through to its edge", () => {
@@ -454,7 +454,7 @@ describe('the region canvas', () => {
     expect(on.onEmptyClick).not.toHaveBeenCalled();
     pointer(canvas.svg, 'pointerdown', 300, 50);
     pointer(canvas.svg, 'pointerup', 300, 50);
-    expect(on.onEmptyClick).toHaveBeenCalledWith(false);
+    expect(on.onEmptyClick).toHaveBeenCalledWith(false, false);
     canvas.setTool('route');
     const mid = canvas.getViewBox();
     pointer(canvas.svg, 'pointerdown', 300, 50);
