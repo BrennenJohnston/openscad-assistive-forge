@@ -401,8 +401,8 @@ export const EDITOR_STRINGS = Object.freeze({
 
   // ── A class made on the map ────────────────────────────────────────────
   /**
-   * The button, in a row's More and beside Set class: a line class of the
-   * map's own, at another level, so one path stands apart unchanged.
+   * The button, in a row's More and beside Set class: a line class or Area
+   * of the map's own, at another level, so one path stands apart unchanged.
    */
   newClass: 'New class',
   /** A row's button, by its shape's name; it holds the visible words. A11Y. */
@@ -421,12 +421,12 @@ export const EDITOR_STRINGS = Object.freeze({
   newClassNameLong: (max) => `The name is longer than ${max} characters.`,
   newClassNameTaken: (name) =>
     `There is a class called ${name} already. Type another name.`,
-  /** New class on a shape that has no line class. A11Y. */
+  /** New class on a shape that is Off, a symbol or Text. A11Y. */
   newClassNeedsLine:
-    'A new class is made from a line class. Give the shape a line class first, such as Walkway.',
-  /** New class beside Set class, with no line class in its menu. A11Y. */
+    'A new class is made from Area or a line class. Give the shape one of those first, such as Area or Walkway.',
+  /** New class beside Set class, with no such class in its menu. A11Y. */
   newClassNeedsLineChosen:
-    'A new class is made from a line class. Choose one in Class for the chosen shapes first, such as Walkway.',
+    'A new class is made from Area or a line class. Choose one in Class for the chosen shapes first, such as Area or Walkway.',
   /**
    * After Make class: what the class is; the shapes it was made for are
    * said after it. A11Y.

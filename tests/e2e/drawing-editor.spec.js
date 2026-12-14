@@ -3647,4 +3647,100 @@ test.describe('a class made on the map', () => {
       { timeout: 30000 }
     );
   });
+
+  test('New class on a shape left as Area raises it as drawn: its outline alone on the symbol level, unchanged', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    });
+    await page.goto('/?example=tactile-map&type=drawing');
+    await expect(page.locator('#tactileMapPanel')).toBeVisible({
+      timeout: 60000,
+    });
+    const notNow = page.locator('#saveProjectNotNow');
+    try {
+      await notNow.waitFor({ state: 'visible', timeout: 5000 });
+      await notNow.click();
+    } catch {
+      // no prompt
+    }
+    // Two wires of a circuit, drawn as thin shapes; both start as Area.
+    const drawing =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
+      '<rect x="20" y="30" width="160" height="2"/>' +
+      '<rect x="20" y="70" width="160" height="2"/>' +
+      '</svg>';
+    await page.setInputFiles('#param-map_file', {
+      name: 'wires.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(drawing),
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: wires.svg, 2 shapes.',
+      { timeout: 30000 }
+    );
+    await goToStep(page, 3);
+    await page.locator('#tactileMapEditDrawing').click();
+    const S = '#drawingEditorSurface';
+    await expect(page.locator(`${S} .drawing-editor`).first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const selects = page.locator(`${S} .drawing-editor-class-select`);
+    await expect(selects.first()).toHaveValue('area');
+    const row = page.locator(`${S} .svg-prep-object`).first();
+    await row.locator('.svg-prep-more-btn').click();
+    // A map's shapes keep their size: no Offset box beside New class.
+    await expect(row.locator('.svg-prep-offset-input')).toBeHidden();
+    await row.locator('.drawing-editor-row-new-class').click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await expect(name).toBeFocused();
+    await name.fill('Raised wire');
+    await page.keyboard.press('Enter');
+    await expect(selects.first()).toHaveValue('own-1');
+    await expect(page.locator(`${S} .drawing-editor-status`)).toHaveText(
+      /^Raised wire made: Area on the symbol level\. .+ set to Raised wire\.$/
+    );
+
+    const before = await page.evaluate(
+      () => window.stateManager?.getState()?.parameters?.map_file?.data
+    );
+    await page.locator(`${S} .drawing-editor-apply`).click();
+    await expect(page.locator(S)).toBeHidden();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file?.data
+          ),
+        { timeout: 30000 }
+      )
+      .not.toBe(before);
+    const levels = await page.evaluate(() => {
+      const data = window.stateManager.getState().parameters.map_file.data;
+      const svg = atob(data.split(',')[1]);
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      // Each outline of a level: how tall it is.
+      const across = (id) =>
+        [...doc.querySelectorAll(`#${id} path`)]
+          .flatMap((p) => p.getAttribute('d').split(/(?=M)/))
+          .filter((ring) => ring.trim())
+          .map((ring) => {
+            const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
+              .map(Number)
+              .filter((_, i) => i % 2 === 1);
+            return (
+              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
+            );
+          });
+      return { level1: across('level1'), level2: across('level2') };
+    });
+    expect(levels.level1).toHaveLength(1);
+    expect(levels.level2).toHaveLength(1);
+    expect(levels.level2[0]).toBe(levels.level1[0]);
+  });
 });

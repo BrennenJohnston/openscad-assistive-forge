@@ -30,6 +30,7 @@ vi.mock('../../src/js/feature-flags.js', () => ({
   isEnabled: vi.fn(() => false),
 }));
 
+import { isEnabled } from '../../src/js/feature-flags.js';
 import { createDrawingEditor } from '../../src/js/drawing-editor/surface.js';
 import { clientToViewBox } from '../../src/js/drawing-editor/canvas.js';
 import { EDITOR_STRINGS as S } from '../../src/js/drawing-editor/strings.js';
@@ -1806,13 +1807,46 @@ describe('a class made on the map', () => {
     expect(selectOf(0).value).toBe('own-1');
   });
 
-  it('says a new class is made from a line class, on a shape that has none', () => {
-    openMap({ initialClasses: { 1: 'area' } });
+  it('says why under the button when the shape is Off, and makes one from Area', () => {
+    openMap({ initialClasses: { 0: 'ignore', 1: 'area' } });
     rowNew(0).click();
     expect(form().hidden).toBe(true);
     expect(status()).toBe(S.newClassNeedsLine);
+    const note = find('.drawing-editor-new-class-note');
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe(S.newClassNeedsLine);
+    expect(rowNew(0).nextElementSibling).toBe(note);
+
+    // A drawn shape starts as Area: its class raises it as drawn.
     rowNew(1).click();
-    expect(form().hidden).toBe(true);
+    expect(note.hidden).toBe(true);
+    expect(form().hidden).toBe(false);
+    expect(levels()).toEqual([
+      ['Symbol level', true],
+      ['Top level', false],
+    ]);
+    make('Raised wire');
+    expect(rows()[1].querySelector('.drawing-editor-class-select').value).toBe('own-1');
+    expect(status()).toBe(
+      'Raised wire made: Area on the symbol level. Circle 1 (r=10) set to Raised wire.'.replace(
+        'Circle 1 (r=10)',
+        rows()[1].querySelector('.svg-prep-object-name').textContent
+      )
+    );
+  });
+
+  it('hides the Offset box, which a map does not use, and gives it back to a charm', () => {
+    isEnabled.mockImplementation((flag) => flag === 'svg_path_offset');
+    try {
+      openMap();
+      const offset = () => rows()[0].querySelector('.svg-prep-offset-input');
+      expect(offset().hidden).toBe(true);
+      editor.close();
+      editor.open(THREE, analyzeSvg(THREE), { onApply: vi.fn() });
+      expect(offset().hidden).toBe(false);
+    } finally {
+      isEnabled.mockImplementation(() => false);
+    }
   });
 
   it('beside Set class, makes the class from the menu\'s and gives the chosen shapes it', async () => {

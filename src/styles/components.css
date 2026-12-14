@@ -18914,6 +18914,18 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   font-weight: 600;
 }
 
+/* Why New class did nothing, under the button pressed. */
+.drawing-editor-new-class-note {
+  flex: 1 1 100%;
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.drawing-editor-new-class-note[hidden] {
+  display: none;
+}
+
 .drawing-editor-new-class-error[hidden] {
   display: none;
 }
