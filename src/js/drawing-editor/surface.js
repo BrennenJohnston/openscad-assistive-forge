@@ -709,8 +709,6 @@ export function createDrawingEditor({
     mapLegend.appendChild(li);
   }
   mapLegend.hidden = true;
-  const chosenLegend = mapLegend.querySelector('[data-kind="chosen"]');
-  chosenLegend.hidden = true;
 
   body.append(stage, cropPanel.element, panel);
   // Two rows that never depend on state.
@@ -2860,7 +2858,6 @@ export function createDrawingEditor({
     chooseWhole.hidden = !choosing;
     chooseBar.hidden = !choosing;
     if (!choosing && newClassFor?.orig === null) closeNewClass(false);
-    chosenLegend.hidden = !choosing;
     if (choosing) root.dataset.choosing = 'true';
     else delete root.dataset.choosing;
     // Begun by Ctrl, a plain press on a row is that row alone.
@@ -3460,7 +3457,6 @@ export function createDrawingEditor({
     const chosen = workspace
       .getSelectedIndices()
       .map((live) => String(originals[live]));
-    chosenLegend.hidden = !choosing && chosen.length === 0;
     canvas.setState({ fills, selected: new Set(chosen), removed, looks, cuts });
   }
 

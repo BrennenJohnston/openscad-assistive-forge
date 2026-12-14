@@ -2538,7 +2538,7 @@ test.describe('the map purpose', () => {
 // shape opening its row's Class menu. Before the fix the stage showed the
 // relief purpose's result pane, empty for the panel's levels file.
 test.describe('the map purpose on its canvas', () => {
-  test('the door shows the drawing on the canvas; Home and ArrowRight name the shapes; a click focuses the Class menu', async ({
+  test('the door shows the drawing on the canvas; Home and ArrowRight name the shapes; a click chooses the row of the shape', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -2605,14 +2605,14 @@ test.describe('the map purpose on its canvas', () => {
     await expect(statusLine).toHaveText(/, Shape as drawn, floor level\.$/);
     expect(await statusLine.textContent()).not.toBe(first);
 
-    // A click on a shape: its row's Class menu takes the focus.
+    // A click on a shape: its row takes the focus, chosen.
     await paths.nth(1).click({ force: true });
     await expect
       .poll(() =>
         page.evaluate(() => {
           const el = document.activeElement;
-          return el?.classList.contains('drawing-editor-class-select')
-            ? el.dataset.original
+          return el?.classList.contains('svg-prep-object--selected')
+            ? el.querySelector('.drawing-editor-class-select')?.dataset.original
             : null;
         })
       )
@@ -2993,7 +2993,8 @@ test.describe('the map purpose in color', () => {
       '#drawingEditorSurface .drawing-editor-map-legend'
     );
     await expect(legend).toBeVisible();
-    await expect(legend.locator('li:not([hidden])')).toHaveCount(4);
+    // The four looks and the chosen ring, always there.
+    await expect(legend.locator('li:not([hidden])')).toHaveCount(5);
 
     // The crop view: dark ink reads on the part that stays and on the part
     // that goes, and the two parts read apart.
@@ -3631,9 +3632,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });
@@ -3733,9 +3732,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });
@@ -3819,9 +3816,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });
@@ -3922,9 +3917,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });

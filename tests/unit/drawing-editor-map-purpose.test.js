@@ -364,7 +364,7 @@ describe('the map purpose', () => {
     );
   });
 
-  it("paints each class by its level in the charm customizer's layer colors, a line class as a line, a shape with no class hatched, and names the four looks in a legend", async () => {
+  it("paints each class by its level in the charm customizer's layer colors, a line class as a line, a shape with no class hatched, and names the looks in a legend", async () => {
     openMap();
     await vi.waitFor(() => expect(regionPaths()).toHaveLength(3));
     choose(0, 'wall');
@@ -401,6 +401,8 @@ describe('the map purpose', () => {
       ['level-2', S.mapLegendSymbol],
       ['level-3', S.mapLegendTop],
       ['off', S.mapLegendOff],
+      // Always there, so the picture never moves when a shape is chosen.
+      ['chosen', S.mapLegendChosen],
     ]);
     // The stencil's legend stays away.
     expect(surface.querySelector('.drawing-editor-legend').hidden).toBe(true);
