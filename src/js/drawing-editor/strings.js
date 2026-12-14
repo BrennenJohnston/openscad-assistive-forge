@@ -390,6 +390,8 @@ export const EDITOR_STRINGS = Object.freeze({
   /** The menu of classes for the shapes chosen, and its button. A11Y. */
   chooseClass: 'Class for the chosen shapes',
   setClass: 'Set class',
+  /** Escape, while shapes are being chosen: the group let go. A11Y. */
+  chooseEnded: 'Choose several off. No shapes chosen.',
   /** Set class with nothing chosen. A11Y. */
   chooseFirst: 'Choose a shape first.',
   /** After Set class, or the Delete key. A11Y. */

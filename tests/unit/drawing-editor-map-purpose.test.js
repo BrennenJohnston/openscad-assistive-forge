@@ -1639,6 +1639,130 @@ describe('choose several', () => {
     undoButton().click();
     expect(classes()).toEqual(['ignore', 'wall', 'wall']);
   });
+
+  describe('Ctrl and a press: a group without the button', () => {
+    const ctrlPointer = (target, type) =>
+      target.dispatchEvent(
+        new Pointer(type, {
+          clientX: 10,
+          clientY: 10,
+          button: 0,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    const ctrlTap = (i) => {
+      ctrlPointer(regionAt(i), 'pointerdown');
+      ctrlPointer(regionAt(i), 'pointerup');
+    };
+    const rowClick = (i, init = {}) =>
+      rows()[i].dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, ...init })
+      );
+
+    async function openPicture() {
+      openMap({ initialClasses: { 0: 'area', 1: 'area', 2: 'area' } });
+      await vi.waitFor(() => expect(regionAt(2)).not.toBeNull());
+      svg().getBoundingClientRect = () => BOX;
+    }
+
+    it('starts Choose several with the shape pressed before and the one Ctrl-pressed', async () => {
+      await openPicture();
+      tap(0);
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      ctrlTap(2);
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+      expect(ticked()).toEqual([true, false, true]);
+      expect(status()).toBe(`${NAMES[2]} chosen, 2 of 3.`);
+      // Ctrl again lets one go.
+      ctrlTap(0);
+      expect(ticked()).toEqual([false, false, true]);
+    });
+
+    it('sets every chosen shape from one chosen row\'s Class menu, as one Undo step, and keeps them chosen', async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      ctrlTap(2);
+      selectOf(1).value = 'area-symbol';
+      selectOf(1).dispatchEvent(new Event('change', { bubbles: true }));
+      expect(classes()).toEqual(['area-symbol', 'area-symbol', 'area-symbol']);
+      expect(ticked()).toEqual([true, true, true]);
+      undoButton().click();
+      expect(classes()).toEqual(['area', 'area', 'area']);
+    });
+
+    it('changes only its own shape from a row that is not chosen', async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      selectOf(2).value = 'area-top';
+      selectOf(2).dispatchEvent(new Event('change', { bubbles: true }));
+      expect(classes()).toEqual(['area', 'area', 'area-top']);
+      expect(ticked()).toEqual([true, true, false]);
+    });
+
+    it('ends the group with a plain press on a shape, which goes to its row as before', async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      tap(2);
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(checks()).toEqual([null, null, null]);
+      expect(document.activeElement).toBe(selectOf(2));
+    });
+
+    it('ends the group with Escape, the editor still open', async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      key(selectOf(0), 'Escape');
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(surface.hidden).toBe(false);
+      expect(status()).toBe(S.chooseEnded);
+      // The button's own mode ends the same way.
+      several().click();
+      key(several(), 'Escape');
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(surface.hidden).toBe(false);
+    });
+
+    it('takes Ctrl and Shift on the list\'s rows too', async () => {
+      await openPicture();
+      rowClick(0);
+      rowClick(2, { ctrlKey: true });
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+      expect(ticked()).toEqual([true, false, true]);
+      // A plain press on a row ends a group Ctrl began, that row picked.
+      rowClick(1);
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(
+        [...surface.querySelectorAll('.sr-only[aria-live]')].map(
+          (region) => region.textContent
+        )
+      ).toContain('1 of 3 shapes selected.');
+      rowClick(0);
+      rowClick(2, { shiftKey: true });
+      expect(ticked()).toEqual([true, true, true]);
+      expect(status()).toBe('3 of 3 shapes chosen.');
+      // Ctrl and Space on a focused row, from the keyboard.
+      key(selectOf(0), 'Escape');
+      rows()[1].focus();
+      key(rows()[1], ' ', { ctrlKey: true });
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+      expect(ticked()).toEqual([false, true, false]);
+    });
+
+    it('keeps a plain press toggling in the button\'s mode, for a finger', async () => {
+      await openPicture();
+      several().click();
+      tap(0);
+      tap(2);
+      expect(ticked()).toEqual([true, false, true]);
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+    });
+  });
 });
 
 describe('Crop', () => {

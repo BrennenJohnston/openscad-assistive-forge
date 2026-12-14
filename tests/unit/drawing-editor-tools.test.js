@@ -256,10 +256,17 @@ describe('the region canvas', () => {
     const a = canvas.svg.querySelector('[data-region="a"]');
     pointer(a, 'pointerdown', 10, 50);
     pointer(a, 'pointerup', 10, 50);
-    expect(on.onClick).toHaveBeenCalledWith('a', false);
+    expect(on.onClick).toHaveBeenCalledWith('a', false, false);
     pointer(a, 'pointerdown', 10, 50, { shiftKey: true });
     pointer(a, 'pointerup', 10, 50, { shiftKey: true });
-    expect(on.onClick).toHaveBeenLastCalledWith('a', true);
+    expect(on.onClick).toHaveBeenLastCalledWith('a', true, false);
+    // Ctrl, or Cmd on a Mac, is passed on as well.
+    pointer(a, 'pointerdown', 10, 50, { ctrlKey: true });
+    pointer(a, 'pointerup', 10, 50, { ctrlKey: true });
+    expect(on.onClick).toHaveBeenLastCalledWith('a', false, true);
+    pointer(a, 'pointerdown', 10, 50, { metaKey: true });
+    pointer(a, 'pointerup', 10, 50, { metaKey: true });
+    expect(on.onClick).toHaveBeenLastCalledWith('a', false, true);
     pointer(canvas.svg, 'pointerdown', 150, 50);
     pointer(canvas.svg, 'pointerup', 150, 50);
     expect(on.onEmptyClick).toHaveBeenCalledWith(false);
@@ -272,7 +279,7 @@ describe('the region canvas', () => {
     );
     pointer(edgeA, 'pointerdown', 10, 50);
     pointer(edgeA, 'pointerup', 10, 50);
-    expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+    expect(on.onClick).toHaveBeenLastCalledWith('a', false, false);
     pointer(edgeA, 'pointerover', 10, 50);
     expect(
       canvas.svg
@@ -304,15 +311,15 @@ describe('the region canvas', () => {
     it('picks the line from the open ground a few pixels away, and no farther', () => {
       canvas.setState({ looks: LOOKS });
       click(region('b'), 104, 50);
-      expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+      expect(on.onClick).toHaveBeenLastCalledWith('a', false, false);
       click(canvas.svg, 104, 50, { shiftKey: true });
-      expect(on.onClick).toHaveBeenLastCalledWith('a', true);
+      expect(on.onClick).toHaveBeenLastCalledWith('a', true, false);
       on.onClick.mockClear();
       click(canvas.svg, 110, 50);
       expect(on.onClick).not.toHaveBeenCalled();
       expect(on.onEmptyClick).toHaveBeenCalledTimes(1);
       click(region('b'), 110, 50);
-      expect(on.onClick).toHaveBeenLastCalledWith('b', false);
+      expect(on.onClick).toHaveBeenLastCalledWith('b', false, false);
     });
 
     it('reaches farther for a finger', () => {
@@ -328,13 +335,13 @@ describe('the region canvas', () => {
         Object.defineProperty(event, 'pointerType', { value: 'touch' });
         target.dispatchEvent(event);
       }
-      expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+      expect(on.onClick).toHaveBeenLastCalledWith('a', false, false);
     });
 
     it('never takes a click from a shape that is there, nor for a canvas without looks', () => {
       canvas.setState({ looks: { a: 'level-1-area', b: 'off-area' } });
       click(region('b'), 104, 50);
-      expect(on.onClick).toHaveBeenLastCalledWith('b', false);
+      expect(on.onClick).toHaveBeenLastCalledWith('b', false, false);
       canvas.setState({});
       click(canvas.svg, 104, 50);
       expect(on.onEmptyClick).toHaveBeenCalledTimes(1);
@@ -461,7 +468,7 @@ describe('the region canvas', () => {
     pointer(canvas.svg, 'pointermove', 60, 50);
     pointer(a, 'pointerup', 60, 50);
     expect(canvas.getViewBox()).toEqual(vb);
-    expect(on.onClick).toHaveBeenLastCalledWith('a', false);
+    expect(on.onClick).toHaveBeenLastCalledWith('a', false, false);
   });
 
   it('Shift with an arrow pans a tenth of the view in Select, the bare arrow walks the shapes, in Hand the bare arrow pans too, and panBy moves the view by a fraction', () => {
