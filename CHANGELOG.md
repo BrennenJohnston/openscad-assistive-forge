@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New class**, in the editor of a map from your drawing, raises one path
+  without changing its shape: a line class of your own at another level,
+  under a name the key prints. The map warns when it feels the same as
+  another class on it.
+
 ## [5.12.0] - 2026-12-13
 
 ### Added

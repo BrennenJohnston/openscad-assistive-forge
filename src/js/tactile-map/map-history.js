@@ -45,7 +45,13 @@ const FIELDS = [
 ];
 
 /** What the editor changes on the drawing held, which stays one object. */
-const DRAWING_FIELDS = ['shapes', 'regions', 'classes', 'asDrawn'];
+const DRAWING_FIELDS = [
+  'shapes',
+  'regions',
+  'classes',
+  'ownClasses',
+  'asDrawn',
+];
 
 /**
  * The map as it stands, for a step of the history to keep.

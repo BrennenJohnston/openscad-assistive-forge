@@ -3536,3 +3536,115 @@ test.describe('the picture holds still when the messages bar comes and goes', ()
     expect(back.picture[1] + back.picture[3]).toBeLessThanOrEqual(barTop + 0.5);
   });
 });
+
+test.describe('a class made on the map', () => {
+  test("New class in a row's More raises that path alone: the levels file has it a level up, the same width, and the map warns of a class that feels the same", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    });
+    await page.goto('/?example=tactile-map&type=drawing');
+    await expect(page.locator('#tactileMapPanel')).toBeVisible({
+      timeout: 60000,
+    });
+    const notNow = page.locator('#saveProjectNotNow');
+    try {
+      await notNow.waitFor({ state: 'visible', timeout: 5000 });
+      await notNow.click();
+    } catch {
+      // no prompt
+    }
+    // Three paths across a room and a short island between two of them.
+    const drawing =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="300mm" viewBox="0 0 400 300">' +
+      '<rect x="20" y="60" width="360" height="3"/>' +
+      '<rect x="20" y="150" width="360" height="3"/>' +
+      '<rect x="20" y="240" width="360" height="3"/>' +
+      '<rect x="180" y="100" width="40" height="3"/>' +
+      '</svg>';
+    await page.setInputFiles('#param-map_file', {
+      name: 'room.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(drawing),
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: room.svg, 4 shapes.',
+      { timeout: 30000 }
+    );
+    await goToStep(page, 3);
+    await page.locator('#tactileMapEditDrawing').click();
+    const S = '#drawingEditorSurface';
+    await expect(page.locator(`${S} .drawing-editor`).first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const selects = page.locator(`${S} .drawing-editor-class-select`);
+    for (const i of [0, 1, 2]) await selects.nth(i).selectOption('walkway');
+    await selects.nth(3).selectOption('traffic-island');
+
+    const row = page.locator(`${S} .svg-prep-object`).first();
+    await row.locator('.svg-prep-more-btn').click();
+    const newClass = row.locator('.drawing-editor-row-new-class');
+    await expect(newClass).toHaveAccessibleName(/^New class for /);
+    await newClass.click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await expect(name).toBeFocused();
+    await expect(
+      page.getByRole('radio', { name: /^Symbol level/ })
+    ).toBeChecked();
+    await name.fill('Main path');
+    await page.keyboard.press('Enter');
+    await expect(selects.first()).toHaveValue('own-1');
+    await expect(selects.first()).toBeFocused();
+    await expect(page.locator(`${S} .drawing-editor-status`)).toHaveText(
+      /^Main path made: Walkway on the symbol level\. .+ set to Main path\.$/
+    );
+
+    const before = await page.evaluate(
+      () => window.stateManager?.getState()?.parameters?.map_file?.data
+    );
+    await page.locator(`${S} .drawing-editor-apply`).click();
+    await expect(page.locator(S)).toBeHidden();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file?.data
+          ),
+        { timeout: 30000 }
+      )
+      .not.toBe(before);
+    const levels = await page.evaluate(() => {
+      const data = window.stateManager.getState().parameters.map_file.data;
+      const svg = atob(data.split(',')[1]);
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      // Each outline of a level (a path may hold several): how tall it is.
+      const across = (id) =>
+        [...doc.querySelectorAll(`#${id} path`)]
+          .flatMap((p) => p.getAttribute('d').split(/(?=M)/))
+          .filter((ring) => ring.trim())
+          .map((ring) => {
+            const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
+              .map(Number)
+              .filter((_, i) => i % 2 === 1);
+            return (
+              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
+            );
+          });
+      return { level1: across('level1'), level2: across('level2') };
+    });
+    // Two walkways on the floor; Main path and the island a level up, Main
+    // path as wide as a walkway.
+    expect(levels.level1).toHaveLength(2);
+    expect(levels.level2).toHaveLength(2);
+    expect(levels.level2).toContain(levels.level1[0]);
+    await expect(page.locator('#tactileMapWarnings')).toContainText(
+      'Main path and Traffic island feel the same to a finger',
+      { timeout: 30000 }
+    );
+  });
+});

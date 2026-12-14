@@ -21,6 +21,7 @@
 
 import { ringsToPathData } from '../ring-geometry.js';
 import { featureNames } from './feature-names.js';
+import { ownClassesOf } from './map-classes.js';
 import { LETTER_SPACING } from './key-layout.js';
 import { numberedName } from './map-numbers.js';
 import { wedgeDots } from './identifiers.js';
@@ -161,7 +162,7 @@ function placeOf(f) {
  */
 export function paperTexts(plan) {
   const list = plan.features || [];
-  const names = featureNames(list);
+  const names = featureNames(list, { own: ownClassesOf(plan) });
   const out = [];
   list.forEach((f, i) => {
     if (f.on === false || !f.name) return;

@@ -89,6 +89,7 @@ import {
 } from '../../src/js/tactile-map/symbol-library.js';
 import { EDITOR_STRINGS } from '../../src/js/drawing-editor/strings.js';
 import { analyzeSvg } from '../../src/js/svg-preparer.js';
+import { makeOwnClass } from '../../src/js/tactile-map/map-classes.js';
 import { ringsFromPathData } from '../../src/js/ring-geometry.js';
 import { svgToDataUrl, dataUrlToText } from '../../src/js/svg-text-encoding.js';
 
@@ -2038,6 +2039,35 @@ describe('the drawing door', () => {
     expect(opens[1].svg).toBe(DRAWING);
     expect(opens[1].options.initialClasses).toEqual({ 0: 'wall', 1: 'area' });
     expect(dataUrlToText(svgToDataUrl(levels.svg))).toBe(levels.svg);
+  });
+
+  it('makes the plan with a class the map made, and opens the editor with it again', async () => {
+    mountWithDoor();
+    await vi.waitFor(() => expect(files.length).toBeGreaterThan(0), SETTLE);
+    holdDrawing();
+    click('tactileMapEditDrawing');
+    await vi.waitFor(() => expect(opens.length).toBe(1), SETTLE);
+    // The bar as a wall one level down: a Fence.
+    const fence = makeOwnClass([], { base: 'wall', level: 2, name: 'Fence' });
+    const before = files.length;
+    opens[0].options.onApply({
+      regions: regionsOf(DRAWING, { 0: fence.key, 1: 'area' }),
+      svg: DRAWING,
+      ownClasses: [fence],
+    });
+    await vi.waitFor(
+      () => expect(files.length).toBeGreaterThan(before),
+      SETTLE
+    );
+    const last = files[files.length - 1];
+    expect(last.fileName).toBe('levels_whole.svg');
+    expect(last.svg).toMatch(/<g id="level2">\s*<path/);
+    expect(last.svg).not.toMatch(/<g id="level3">\s*<path/);
+
+    click('tactileMapEditDrawing');
+    await vi.waitFor(() => expect(opens.length).toBe(2), SETTLE);
+    expect(opens[1].options.initialClasses).toEqual({ 0: 'own-1', 1: 'area' });
+    expect(opens[1].options.ownClasses).toEqual([fence]);
   });
 
   describe('the door through the steps of a map from a drawing', () => {

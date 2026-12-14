@@ -21,6 +21,7 @@
 import { ringsToPathData, union } from '../ring-geometry.js';
 import { activeLibrary } from './symbol-library.js';
 import { featureNames } from './feature-names.js';
+import { ownClassesOf } from './map-classes.js';
 import { numberedName } from './map-numbers.js';
 import {
   BUILTIN_SYMBOLS,
@@ -94,7 +95,7 @@ export function drawingFromPlan(plan, settings = {}, { order = null } = {}) {
   const w = plan.size.w;
   const h = plan.size.h;
   const all = plan.features || [];
-  const names = featureNames(all);
+  const names = featureNames(all, { own: ownClassesOf(plan) });
   const rows = order || all.map((_, i) => i);
   const paths = rows.map((i) => {
     const f = all[i];

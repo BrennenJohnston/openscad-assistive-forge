@@ -46,7 +46,14 @@ import {
   activeLibrary,
   librarySymbolsFor,
 } from './symbol-library.js';
-import { levelsByClass, mapClass } from './map-classes.js';
+import {
+  formTwins,
+  levelsByClass,
+  mapClass,
+  ownClassesOf,
+  sameFormSentence,
+  withOwnRows,
+} from './map-classes.js';
 import { featureNames, placeFinder } from './feature-names.js';
 
 /** How lines are stroked (the plan allowed offsetRing first; see above). */
@@ -743,8 +750,11 @@ function spotWord(features) {
 export function buildLevelRings(plan, settings = {}) {
   const s = { ...DEFAULT_SETTINGS, ...settings };
   const list = plan.features || [];
-  names = new Map(featureNames(list).map((name, i) => [list[i].id, name]));
-  const classes = s.classes || LEVELS_BY_CLASS;
+  const own = ownClassesOf(plan);
+  names = new Map(
+    featureNames(list, { own }).map((name, i) => [list[i].id, name])
+  );
+  const classes = withOwnRows(s.classes || LEVELS_BY_CLASS, own);
   const symbols = symbolMap(s.symbols || activeLibrary());
   const w = plan.size.w;
   const h = plan.size.h;
@@ -1054,6 +1064,20 @@ export function buildLevelRings(plan, settings = {}) {
     rings[key] = groupRings[key].length ? union(groupRings[key]) : [];
     ringsPerLevel[key] = rings[key].length;
     for (const r of rings[key]) segments += r.length;
+  }
+
+  // A class made on the map can feel like another one on it.
+  const onKeys = list.filter((f) => f.on !== false).map((f) => f.class);
+  for (const [a, b] of formTwins(onKeys, own)) {
+    const ids = list
+      .filter((f) => f.on !== false && (f.class === a || f.class === b))
+      .map((f) => f.id);
+    warn(
+      'same-form',
+      null,
+      sameFormSentence(mapClass(a, own), mapClass(b, own)),
+      { featureIds: ids }
+    );
   }
 
   return {

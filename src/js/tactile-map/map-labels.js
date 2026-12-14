@@ -24,7 +24,7 @@
  */
 import { centroid } from '../ring-geometry.js';
 import { keyFor, labelCells, LABEL_CELLS } from './map-key.js';
-import { mapClass } from './map-classes.js';
+import { mapClass, ownClassesOf } from './map-classes.js';
 import {
   numberedName,
   numberedThings,
@@ -491,7 +491,10 @@ export function labelPlan(plan, settings = {}) {
         text: OVER_LINE_SENTENCE(
           row.name,
           row.number,
-          spot.over.map((line) => mapClass(line.class)?.name || line.class)
+          spot.over.map(
+            (line) =>
+              mapClass(line.class, ownClassesOf(plan))?.name || line.class
+          )
         ),
       });
     }

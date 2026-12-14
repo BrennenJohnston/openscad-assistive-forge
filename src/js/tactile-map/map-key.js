@@ -15,7 +15,7 @@
  *
  * @license GPL-3.0-or-later
  */
-import { MAP_CLASSES, mapClass } from './map-classes.js';
+import { mapClass, ownClassesOf, withOwnRows } from './map-classes.js';
 import { featureNames } from './feature-names.js';
 import { numberedThings } from './map-numbers.js';
 import {
@@ -158,7 +158,8 @@ export function labelCells(text) {
  */
 export function keyFor(plan, settings = {}) {
   const s = { ...DEFAULT_SETTINGS, ...settings };
-  const classes = s.classes || {};
+  const own = ownClassesOf(plan);
+  const classes = withOwnRows(s.classes || {}, own);
   const symbols = symbolMap(s.symbols || activeLibrary());
   const basicShapes = symbolMap(BUILT_IN_SYMBOLS);
   const otherSet = Object.values(symbols).some(
@@ -166,9 +167,11 @@ export function keyFor(plan, settings = {}) {
   );
   const all = plan?.features || [];
   const on = all.filter((f) => f.on !== false);
-  const className = (key) =>
-    MAP_CLASSES.find((c) => c.key === key)?.name || key;
+  const className = (key) => mapClass(key, own)?.name || key;
+  // A made class sorts just after the class it was made from.
   const rank = (order, key) => {
+    const made = own.find((c) => c.key === key);
+    if (made) return rank(order, made.base) + 0.5;
     const i = order.indexOf(key);
     return i < 0 ? order.length : i;
   };
@@ -243,7 +246,7 @@ export function keyFor(plan, settings = {}) {
         style,
         widthMm,
         level,
-        shape: `${lineShape(style, widthMm, level, mapClass(f.class))}${pause}`,
+        shape: `${lineShape(style, widthMm, level, mapClass(f.class, own))}${pause}`,
       });
     }
   }
@@ -266,7 +269,7 @@ export function keyFor(plan, settings = {}) {
 
   // The named things, in number order, by their plain names: each has its
   // own number, so the editor's "(2)" for a repeated name is left out.
-  const names = featureNames(all, { counted: false });
+  const names = featureNames(all, { counted: false, own });
   const saidById = new Map(all.map((f, i) => [f.id, names[i]]));
   const numbers = numberedThings(plan).map((f, i) => ({
     number: i + 1,

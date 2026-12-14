@@ -130,6 +130,9 @@ ask for it.
 | The thin-line advisory reads as a sentence with a real millimeter number in it, not as a warning symbol alone | ☐ | |
 | On a charm, **Thicken lines** says "Offset set to" a number, what grows and shrinks, that Undo thicken puts it back, and any count of shapes still thin, as one sentence said once (the count is not said again on its own); focus is then on **Undo thicken** | ☐ | |
 | Choose a shape (Space) in the first seconds after the editor opens: "1 of N shapes selected." is heard whole and is not followed by "Preview updated"; a role change alone is still followed by "Preview updated" | ☐ | |
+| On a map from a drawing, a Walkway row's **More** then **New class** reads "New class for" the row's name, "button, collapsed"; Enter lands on "Name, edit" with "The key prints this name. Up to 40 characters." and the group "New class from Walkway" | ☐ | |
+| Make class with no name: "Type a name for the class." once, the field read as invalid; typing a name and Enter says "Main path made: Walkway on the symbol level." and the row's set sentence as one message, with focus on the row's Class menu reading "Main path, symbol level" | ☐ | |
+| Escape in the New class form closes it and lands back on **New class** ("collapsed"); the editor stays open | ☐ | |
 | Choosing a photo says "Looks like a photo. Crop first to the part you want." with the cost sentence after it, and both "Start conversion" and "Crop first" are buttons; "Crop first" reads "Crop first, before converting the picture" | ☐ | |
 | The two switches under the modes read as switches named "Smooth the picture first" and "Leave out specks under 0.1 mm²", each with its help sentence as its description, and a change says "Smooth the picture first: on." (or off) once | ☐ | |
 | After a camera picture converts, the summary says the size it was worked at ("Worked at 413 px wide, the size a 10.3 mm design can use.") and how many specks were left out, once, with the count | ☐ | |

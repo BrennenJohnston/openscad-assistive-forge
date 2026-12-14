@@ -62,7 +62,14 @@ import { createCommandStack } from './undo.js';
 import { createRegionCanvas, TOOLS } from './canvas.js';
 import { centerInScroller, NAVIGATION_TOOLS } from './navigation.js';
 import { createFootWatch } from './messages-bar-foot.js';
-import { MAP_CLASSES, classesAbove } from '../tactile-map/map-classes.js';
+import {
+  MAP_CLASSES,
+  OWN_NAME_MAX,
+  checkOwnClass,
+  classesAbove,
+  makeOwnClass,
+  mapClass,
+} from '../tactile-map/map-classes.js';
 import { cutsOf, markHoles, piecesOf } from '../tactile-map/shape-holes.js';
 import { fitRoute, routeLengthM } from '../tactile-map/route.js';
 
@@ -994,9 +1001,75 @@ export function createDrawingEditor({
     'btn btn-primary drawing-editor-set-class',
     'set-class'
   );
+  const chooseNewClassBtn = button(
+    S.newClass,
+    'btn btn-secondary drawing-editor-new-class-btn',
+    'new-class-chosen'
+  );
   chooseWhole.append(chooseAllBtn, chooseNoneBtn);
   chooseBlock.append(chooseBtn, chooseWhole);
-  chooseBar.append(chooseCount, chooseClassLabel, chooseClass, setClassBtn);
+  chooseBar.append(
+    chooseCount,
+    chooseClassLabel,
+    chooseClass,
+    setClassBtn,
+    chooseNewClassBtn
+  );
+
+  // New class: one form, put beside the button that opened it, in a row's
+  // More or under the bar.
+  const newClassForm = document.createElement('form');
+  newClassForm.className = 'drawing-editor-new-class';
+  newClassForm.id = `${canvasLabelId}-new-class`;
+  newClassForm.hidden = true;
+  newClassForm.noValidate = true;
+  const newClassSet = document.createElement('fieldset');
+  const newClassLegend = document.createElement('legend');
+  const newClassNameId = `${canvasLabelId}-new-class-name`;
+  const newClassNameLabel = document.createElement('label');
+  newClassNameLabel.htmlFor = newClassNameId;
+  newClassNameLabel.textContent = S.newClassName;
+  const newClassName = document.createElement('input');
+  newClassName.type = 'text';
+  newClassName.id = newClassNameId;
+  newClassName.maxLength = OWN_NAME_MAX;
+  newClassName.autocomplete = 'off';
+  const newClassHint = document.createElement('p');
+  newClassHint.id = `${newClassNameId}-hint`;
+  newClassHint.className = 'drawing-editor-new-class-hint';
+  newClassHint.textContent = S.newClassNameHint(OWN_NAME_MAX);
+  const newClassError = document.createElement('p');
+  newClassError.id = `${newClassNameId}-error`;
+  newClassError.className = 'drawing-editor-new-class-error';
+  newClassError.hidden = true;
+  newClassName.setAttribute('aria-describedby', newClassHint.id);
+  const newClassLevels = document.createElement('fieldset');
+  newClassLevels.className = 'drawing-editor-new-class-levels';
+  const newClassLevelsLegend = document.createElement('legend');
+  newClassLevelsLegend.textContent = S.newClassLevel;
+  newClassLevels.append(newClassLevelsLegend);
+  const makeClassBtn = document.createElement('button');
+  makeClassBtn.type = 'submit';
+  makeClassBtn.className = 'btn btn-primary';
+  makeClassBtn.textContent = S.makeClass;
+  const cancelClassBtn = button(
+    S.cancelClass,
+    'btn btn-secondary',
+    'cancel-new-class'
+  );
+  const newClassActions = document.createElement('div');
+  newClassActions.className = 'drawing-editor-new-class-actions';
+  newClassActions.append(makeClassBtn, cancelClassBtn);
+  newClassSet.append(
+    newClassLegend,
+    newClassNameLabel,
+    newClassName,
+    newClassHint,
+    newClassError,
+    newClassLevels,
+    newClassActions
+  );
+  newClassForm.append(newClassSet);
   const shapesBlock = document.createElement('div');
   shapesBlock.className = 'drawing-editor-shapes';
   refs.bulkTools.insertBefore(
@@ -1010,6 +1083,7 @@ export function createDrawingEditor({
     mapGroups,
     chooseBlock,
     chooseBar,
+    newClassForm,
     classHeading,
     refs.objects
   );
@@ -1119,6 +1193,9 @@ export function createDrawingEditor({
   // ORIGINAL index (the numbering the workspace's roles travel in, the only
   // one that survives a delete), and the elements the drawing was read into.
   const mapClasses = new Map();
+  /** The classes made on this map (makeOwnClass), in the order made. */
+  let ownClasses = [];
+  const classRow = (key) => mapClass(key, ownClasses);
   let mapElements = [];
   /** The rings of a drawing: each one's shape, and the ring it is inside. */
   let mapRings = [];
@@ -1352,6 +1429,7 @@ export function createDrawingEditor({
       // Escape shuts. Without this, one press with a menu open left the
       // editor entirely - a long way further than anybody meant to go.
       onEscape: () => {
+        if (closeNewClass(true)) return;
         if (cropPanel.isOpen()) {
           cropPanel.cancel();
           return;
@@ -1408,6 +1486,7 @@ export function createDrawingEditor({
       openedSentence,
       initialPlan: savedPlan,
       initialClasses: savedClasses = null,
+      ownClasses: savedOwn = null,
       draft = false,
       startInCropView = false,
       pictureHref = null,
@@ -1517,6 +1596,11 @@ export function createDrawingEditor({
         mapCuts = [];
         mapPieces = [];
         mapClasses.clear();
+        closeNewClass(false);
+        ownClasses = Array.isArray(savedOwn)
+          ? savedOwn.map((c) => ({ ...c }))
+          : [];
+        chooseNewClassBtn.hidden = isDraft;
         markMoves.clear();
         route = [];
         routePrev.clear();
@@ -2376,9 +2460,7 @@ export function createDrawingEditor({
   }
 
   const className = (key) =>
-    isDraft && key === 'ignore'
-      ? S.offOption
-      : MAP_CLASSES.find((c) => c.key === key)?.name || key;
+    isDraft && key === 'ignore' ? S.offOption : classRow(key)?.name || key;
 
   /** A level's word, as the legend under the picture names it. */
   const LEVEL_WORDS = {
@@ -2386,8 +2468,7 @@ export function createDrawingEditor({
     2: S.mapLegendSymbol,
     3: S.mapLegendTop,
   };
-  const levelOf = (key) =>
-    MAP_CLASSES.find((c) => c.key === key)?.level ?? null;
+  const levelOf = (key) => classRow(key)?.level ?? null;
 
   /**
    * The classes as a person chooses among them, in the Class menu and the
@@ -2400,11 +2481,13 @@ export function createDrawingEditor({
     const collator = new Intl.Collator(
       document.documentElement.lang || undefined
     );
-    const named = MAP_CLASSES.filter((c) => c.key !== 'ignore').sort(
-      (a, b) =>
-        a.level - b.level ||
-        collator.compare(className(a.key), className(b.key))
-    );
+    const named = [...MAP_CLASSES, ...ownClasses]
+      .filter((c) => c.key !== 'ignore')
+      .sort(
+        (a, b) =>
+          a.level - b.level ||
+          collator.compare(className(a.key), className(b.key))
+      );
     return [...MAP_CLASSES.filter((c) => c.key === 'ignore'), ...named];
   }
 
@@ -2428,7 +2511,7 @@ export function createDrawingEditor({
     for (const [index, key] of Object.entries(saved)) {
       const i = Number(index);
       if (!Number.isInteger(i) || key === 'ignore') continue;
-      if (MAP_CLASSES.some((c) => c.key === key)) mapClasses.set(i, key);
+      if (classRow(key)) mapClasses.set(i, key);
     }
   }
 
@@ -2476,8 +2559,10 @@ export function createDrawingEditor({
     const level = levelOf(next);
     if (level === null || befores.length === 0) return null;
     if (!befores.every((b) => b && levelOf(b) === level)) return null;
-    const kind = MAP_CLASSES.find((c) => c.key === next).kind;
-    const above = classesAbove(level, kind).map((c) => className(c.key));
+    const kind = classRow(next).kind;
+    const above = classesAbove(level, kind, ownClasses).map((c) =>
+      className(c.key)
+    );
     const word = LEVEL_WORDS[level];
     return n === 1
       ? S.sameHeight(className(next), word, above)
@@ -2486,6 +2571,8 @@ export function createDrawingEditor({
 
   /** The Class menu on every row that lacks one, the role switches hidden. */
   function ensureClassSelects() {
+    // A redrawn list took the form away with its row.
+    if (!newClassForm.isConnected) closeNewClass(false);
     const originals = originalIndices();
     refs.objects.querySelectorAll('.svg-prep-object').forEach((item) => {
       const live = parseInt(item.dataset.index, 10);
@@ -2511,6 +2598,7 @@ export function createDrawingEditor({
       select.dataset.original = String(orig);
       select.setAttribute('aria-label', S.classFor(rowNameOf(item, live)));
       select.value = mapClasses.get(orig) || 'ignore';
+      if (!isDraft) ensureRowNewClass(item, select, live);
     });
     ensureChooseChecks();
     paintMapCanvas();
@@ -2518,10 +2606,33 @@ export function createDrawingEditor({
     filterMapRows();
   }
 
+  /** New class in a row's More, before Remove from list. */
+  function ensureRowNewClass(item, select, live) {
+    const panel = item.querySelector('.svg-prep-more-panel');
+    if (!panel) return;
+    let make = panel.querySelector('.drawing-editor-row-new-class');
+    if (!make) {
+      make = button(
+        S.newClass,
+        'btn btn-secondary drawing-editor-row-new-class',
+        'new-class'
+      );
+      make.setAttribute('aria-expanded', 'false');
+      make.setAttribute('aria-controls', newClassForm.id);
+      make.addEventListener('click', () => {
+        const at = parseInt(select.dataset.original, 10);
+        openNewClass(make, { key: mapClasses.get(at) || 'ignore', orig: at });
+      });
+      panel.insertBefore(make, panel.querySelector('.svg-prep-object-delete'));
+    }
+    make.setAttribute('aria-label', S.newClassFor(rowNameOf(item, live)));
+  }
+
   function removeClassSelects() {
+    closeNewClass(false);
     refs.objects
       .querySelectorAll(
-        '.drawing-editor-class-select, .drawing-editor-choose-check'
+        '.drawing-editor-class-select, .drawing-editor-choose-check, .drawing-editor-row-new-class'
       )
       .forEach((el) => el.remove());
     refs.objects.querySelectorAll('.svg-prep-role-group').forEach((group) => {
@@ -2683,6 +2794,7 @@ export function createDrawingEditor({
     chooseBtn.setAttribute('aria-pressed', String(choosing));
     chooseWhole.hidden = !choosing;
     chooseBar.hidden = !choosing;
+    if (!choosing && newClassFor?.orig === null) closeNewClass(false);
     chosenLegend.hidden = !choosing;
     if (choosing) root.dataset.choosing = 'true';
     else delete root.dataset.choosing;
@@ -2798,7 +2910,14 @@ export function createDrawingEditor({
   }
 
   /** One class for these shapes: one step for Undo, and one sentence. */
-  function setClasses(origs, cls) {
+  /**
+   * @param {number[]} origs
+   * @param {string} cls
+   * @param {{lead?: string, focus?: HTMLElement|null}} [options] - A
+   *   sentence said before this one, in the same message, and the control
+   *   focus moves to before it is said, so the two are heard whole
+   */
+  function setClasses(origs, cls, { lead = '', focus = null } = {}) {
     const one = origs.length === 1 ? nameOfOriginal(origs[0]) : null;
     const name = className(cls);
     const changing = origs.filter(
@@ -2825,8 +2944,9 @@ export function createDrawingEditor({
     const done = one
       ? `${S.labelSetClass(one, name)}.`
       : S.shapesSet(origs.length, name);
-    if (!same) say(done);
-    else say(one ? `${done} ${same}` : same);
+    const said = !same ? done : one ? `${done} ${same}` : same;
+    focus?.focus();
+    say(lead ? `${lead} ${said}` : said);
   }
 
   /** Delete or Backspace in the list: the shapes it reaches, turned off. */
@@ -2856,6 +2976,165 @@ export function createDrawingEditor({
     workspace.setSelectedIndices([]);
     sayChosen();
   });
+  // ── New class ───────────────────────────────────────────────────────────
+
+  /** While the form is open: its opener, the class it makes from, and the
+   * shape it is for (null for the chosen shapes). */
+  let newClassFor = null;
+
+  /** The line class a new class copies: a made class's own, or itself. */
+  function lineBaseOf(key) {
+    const row = classRow(key);
+    if (!row || row.kind !== 'line') return null;
+    return row.base || row.key;
+  }
+
+  const classSelectOf = (orig) =>
+    refs.objects.querySelector(
+      `.drawing-editor-class-select[data-original="${orig}"]`
+    );
+
+  function openNewClass(opener, { key, orig = null }) {
+    const base = lineBaseOf(key);
+    if (!base) {
+      say(orig === null ? S.newClassNeedsLineChosen : S.newClassNeedsLine);
+      return;
+    }
+    if (newClassFor) closeNewClass(false);
+    const from = classRow(base);
+    newClassFor = { opener, base, orig };
+    newClassLegend.textContent = S.newClassFrom(className(base));
+    newClassName.value = '';
+    showNewClassError('');
+    newClassLevels.querySelectorAll('label').forEach((l) => l.remove());
+    // The other two levels: the class's own would be its form twice.
+    const levels = [1, 2, 3].filter((n) => n !== from.level);
+    const first = levels.find((n) => n > from.level) ?? levels.at(-1);
+    for (const n of levels) {
+      const label = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `${newClassNameId}-level`;
+      radio.value = String(n);
+      radio.checked = n === first;
+      label.append(radio, document.createTextNode(levelHeading(n)));
+      newClassLevels.append(label);
+    }
+    if (orig === null) chooseBar.after(newClassForm);
+    else opener.after(newClassForm);
+    newClassForm.hidden = false;
+    opener.setAttribute('aria-expanded', 'true');
+    newClassName.focus();
+  }
+
+  /**
+   * Close the form; true when it was open. It goes back under the bar, as
+   * a row it stood in is redrawn with the list.
+   */
+  function closeNewClass(returnFocus) {
+    if (!newClassFor) return false;
+    const { opener } = newClassFor;
+    newClassFor = null;
+    newClassForm.hidden = true;
+    chooseBar.after(newClassForm);
+    opener.setAttribute('aria-expanded', 'false');
+    if (returnFocus && opener.isConnected) opener.focus();
+    return true;
+  }
+
+  function showNewClassError(code, name = '') {
+    const text = {
+      'name-empty': S.newClassNameEmpty,
+      'name-long': S.newClassNameLong(OWN_NAME_MAX),
+      'name-taken': S.newClassNameTaken(name.trim()),
+    }[code];
+    newClassError.hidden = !text;
+    newClassError.textContent = text || '';
+    if (text) {
+      newClassName.setAttribute('aria-invalid', 'true');
+      newClassName.setAttribute(
+        'aria-describedby',
+        `${newClassHint.id} ${newClassError.id}`
+      );
+    } else {
+      newClassName.removeAttribute('aria-invalid');
+      newClassName.setAttribute('aria-describedby', newClassHint.id);
+    }
+    if (!text) return;
+    // Focus coming to the field reads the error with it; a field that
+    // already has focus says it.
+    if (document.activeElement === newClassName) say(text);
+    else newClassName.focus();
+  }
+
+  /** Every Class menu again, with the made classes, each at its value. */
+  function refillClassMenus() {
+    refs.objects
+      .querySelectorAll('.drawing-editor-class-select')
+      .forEach((select) => {
+        fillClassOptions(select);
+        const at = parseInt(select.dataset.original, 10);
+        select.value = mapClasses.get(at) || 'ignore';
+      });
+    const was = chooseClass.value;
+    fillClassOptions(chooseClass);
+    chooseClass.value = was;
+  }
+
+  function makeNewClass() {
+    if (!newClassFor) return;
+    const level = Number(newClassLevels.querySelector('input:checked')?.value);
+    const made = { base: newClassFor.base, level, name: newClassName.value };
+    const code = checkOwnClass(ownClasses, made);
+    if (code) {
+      showNewClassError(code, made.name);
+      return;
+    }
+    const own = makeOwnClass(ownClasses, made);
+    ownClasses = [...ownClasses, own];
+    refillClassMenus();
+    const { orig } = newClassFor;
+    closeNewClass(false);
+    const lead = S.classMade(
+      own.name,
+      className(own.base),
+      LEVEL_WORDS[own.level]
+    );
+    if (orig !== null) {
+      setClasses([orig], own.key, { lead, focus: classSelectOf(orig) });
+      return;
+    }
+    chooseClass.value = own.key;
+    const chosen = workspace.getSelectedIndices();
+    if (chosen.length === 0) {
+      chooseClass.focus();
+      say(`${lead} ${S.classMadeChooseShapes}`);
+      return;
+    }
+    const originals = originalIndices();
+    setClasses(
+      chosen.map((live) => originals[live]),
+      own.key,
+      { lead, focus: chooseClass }
+    );
+    workspace.setSelectedIndices([]);
+  }
+
+  newClassForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    makeNewClass();
+  });
+  cancelClassBtn.addEventListener('click', () => closeNewClass(true));
+  // A name being typed is no longer the one that was wrong.
+  newClassName.addEventListener('input', () => {
+    if (!newClassError.hidden) showNewClassError('');
+  });
+  chooseNewClassBtn.setAttribute('aria-expanded', 'false');
+  chooseNewClassBtn.setAttribute('aria-controls', newClassForm.id);
+  chooseNewClassBtn.addEventListener('click', () =>
+    openNewClass(chooseNewClassBtn, { key: chooseClass.value })
+  );
+
   setClassBtn.addEventListener('click', () => {
     const chosen = workspace.getSelectedIndices();
     if (chosen.length === 0) {
@@ -2948,8 +3227,7 @@ export function createDrawingEditor({
     paintMapCanvas();
   }
 
-  const classDef = (i) =>
-    MAP_CLASSES.find((c) => c.key === mapClasses.get(i)) || null;
+  const classDef = (i) => classRow(mapClasses.get(i));
 
   /**
    * The holes the map will have, with the classes as they stand: the shapes
@@ -3320,7 +3598,13 @@ export function createDrawingEditor({
       ? S.draftApplied(n, regions.length - n)
       : S.mapApplied(n, regions.length - n);
     status.textContent = sentence;
-    finish('onApply', { regions, svg: currentSvg });
+    // The made classes a shape still carries go with the map.
+    const carried = new Set(regions.map((r) => r.class));
+    finish('onApply', {
+      regions,
+      svg: currentSvg,
+      ownClasses: ownClasses.filter((c) => carried.has(c.key)),
+    });
     // Said by the host's announcer under a source of its own, after the
     // close: the app redraws the preview as the editor goes and says so in
     // the announcer's default slot, where a sentence with no source is
@@ -3976,6 +4260,12 @@ export function createDrawingEditor({
       // event. Without this, one Escape would shut a row's menu in the trap and
       // then close the whole editor here.
       if (event.defaultPrevented) return;
+      // The New class form is the innermost thing open where it is.
+      if (closeNewClass(true)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       // The crop view is the innermost thing open.
       if (cropPanel.isOpen()) {
         event.preventDefault();

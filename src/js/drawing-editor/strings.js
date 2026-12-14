@@ -399,6 +399,43 @@ export const EDITOR_STRINGS = Object.freeze({
   /** After Undo takes it back. A11Y. */
   shapesReverted: (n) => `${count(n, 'shape', 'shapes')} back as they were.`,
 
+  // ── A class made on the map ────────────────────────────────────────────
+  /**
+   * The button, in a row's More and beside Set class: a line class of the
+   * map's own, at another level, so one path stands apart unchanged.
+   */
+  newClass: 'New class',
+  /** A row's button, by its shape's name; it holds the visible words. A11Y. */
+  newClassFor: (name) => `New class for ${name}`,
+  /** The form's name, from the class it is made from. A11Y. */
+  newClassFrom: (base) => `New class from ${base}`,
+  newClassName: 'Name',
+  /** Under the name field. A11Y. */
+  newClassNameHint: (max) =>
+    `The key prints this name. Up to ${max} characters.`,
+  newClassLevel: 'Level',
+  makeClass: 'Make class',
+  cancelClass: 'Cancel',
+  /** What is wrong with the name. A11Y. */
+  newClassNameEmpty: 'Type a name for the class.',
+  newClassNameLong: (max) => `The name is longer than ${max} characters.`,
+  newClassNameTaken: (name) =>
+    `There is a class called ${name} already. Type another name.`,
+  /** New class on a shape that has no line class. A11Y. */
+  newClassNeedsLine:
+    'A new class is made from a line class. Give the shape a line class first, such as Walkway.',
+  /** New class beside Set class, with no line class in its menu. A11Y. */
+  newClassNeedsLineChosen:
+    'A new class is made from a line class. Choose one in Class for the chosen shapes first, such as Walkway.',
+  /**
+   * After Make class: what the class is; the shapes it was made for are
+   * said after it. A11Y.
+   */
+  classMade: (name, base, level) =>
+    `${name} made: ${base} on the ${level.toLowerCase()}.`,
+  /** After Make class with no shape chosen. A11Y. */
+  classMadeChooseShapes: 'Choose shapes, then Set class.',
+
   // ── The marks: the destination and You are here ────────────────────────
   /** The button that puts You are here at the middle of the view. */
   placeHere: 'Place You are here',

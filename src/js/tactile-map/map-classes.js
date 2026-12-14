@@ -384,12 +384,149 @@ export const MAP_CLASSES = Object.freeze([
 export const MAP_CLASS_KEYS = Object.freeze(MAP_CLASSES.map((c) => c.key));
 
 /**
- * One class by its key, or null.
+ * One class by its key, or null: the table's, or one the map made.
  * @param {string} key
+ * @param {MapClass[]} [own] - The classes made on this map
  * @returns {MapClass|null}
  */
-export function mapClass(key) {
-  return MAP_CLASSES.find((c) => c.key === key) || null;
+export function mapClass(key, own = []) {
+  return (
+    MAP_CLASSES.find((c) => c.key === key) ||
+    own.find((c) => c.key === key) ||
+    null
+  );
+}
+
+/** The longest name a made class may have: it is printed on the key. */
+export const OWN_NAME_MAX = 40;
+
+/**
+ * What is wrong with a class a person is making, as a code the editor puts
+ * into words, or '' when nothing is. A made class is a line class of the
+ * table at another level under a name of its own: the same level would be
+ * the same form under two names, and a name another class has would make
+ * two key rows read alike.
+ *
+ * @param {MapClass[]} own - The classes already made on this map
+ * @param {{base: string, level: number, name: string}} made
+ * @returns {''|'base'|'name-empty'|'name-long'|'name-taken'|'level-same'|'level-range'}
+ */
+export function checkOwnClass(own, { base, level, name }) {
+  const from = MAP_CLASSES.find((c) => c.key === base);
+  if (!from || from.kind !== 'line') return 'base';
+  const words = String(name ?? '').trim();
+  if (!words) return 'name-empty';
+  if (words.length > OWN_NAME_MAX) return 'name-long';
+  const lower = words.toLowerCase();
+  if ([...MAP_CLASSES, ...own].some((c) => c.name.toLowerCase() === lower)) {
+    return 'name-taken';
+  }
+  if (!Number.isInteger(level) || level < 1 || level > 3) return 'level-range';
+  if (level === from.level) return 'level-same';
+  return '';
+}
+
+/**
+ * A class made on this map from a line class of the table: its width, style
+ * and dashes, at the level and under the name the person chose. Checked
+ * first with checkOwnClass; numbered in the order made.
+ *
+ * @param {MapClass[]} own - The classes already made on this map
+ * @param {{base: string, level: number, name: string}} made
+ * @returns {MapClass & {base: string}}
+ */
+export function makeOwnClass(own, { base, level, name }) {
+  const from = mapClass(base);
+  const taken = own.map((c) => Number(/^own-(\d+)$/.exec(c.key)?.[1]) || 0);
+  const row = {
+    key: `own-${Math.max(0, ...taken) + 1}`,
+    name: String(name).trim(),
+    kind: 'line',
+    level,
+    widthMm: from.widthMm,
+    style: from.style,
+    base,
+    source: `made on this map from ${from.name}`,
+  };
+  if (from.dashMm !== undefined) row.dashMm = from.dashMm;
+  if (from.dashGapMm !== undefined) row.dashGapMm = from.dashGapMm;
+  return row;
+}
+
+/**
+ * The classes a plan made (a drawing map's own), or none.
+ * @param {object} plan
+ * @returns {MapClass[]}
+ */
+export function ownClassesOf(plan) {
+  return Array.isArray(plan?.ownClasses) ? plan.ownClasses : [];
+}
+
+/**
+ * The levels builder's class table with a map's made classes in it: each
+ * reads as the class it was made from does under the symbol set in use,
+ * at its own level, so a set that draws walkways another way draws a
+ * raised walkway that way too.
+ *
+ * @param {Record<string, object>} classes - The builder's table
+ * @param {MapClass[]} own
+ * @returns {Record<string, object>}
+ */
+export function withOwnRows(classes, own) {
+  if (!own.length) return classes;
+  const out = { ...classes };
+  for (const c of own) {
+    if (classes[c.base]) out[c.key] = { ...classes[c.base], level: c.level };
+  }
+  return out;
+}
+
+/** A line style as the same-form warning says it. */
+const STYLE_WORDS = Object.freeze({
+  solid: 'solid',
+  dotted: 'dotted',
+  dashed: 'dashed',
+  double: 'double',
+  ticks: 'ticked',
+  chevrons: 'chevroned',
+  bars: 'barred',
+  beads: 'beaded',
+});
+
+/**
+ * The warning for two classes on one map that feel the same (formTwins).
+ * @param {MapClass} a
+ * @param {MapClass} b
+ * @returns {string}
+ */
+export function sameFormSentence(a, b) {
+  const style = STYLE_WORDS[a.style] || a.style;
+  return `${a.name} and ${b.name} feel the same to a finger: both are a ${style} ${a.widthMm} mm line on level ${a.level}. Put one of them on another level, or use one class for both.`;
+}
+
+/**
+ * The pairs of classes on a map that a finger cannot tell apart: the same
+ * kind, level, width, style and dashes under two names. A made class can
+ * come out so (Walkway raised to level 2 is Traffic island's form); the map
+ * says so when both are on it.
+ *
+ * @param {string[]} keys - The classes the map's shapes carry
+ * @param {MapClass[]} [own]
+ * @returns {Array<[string, string]>}
+ */
+export function formTwins(keys, own = []) {
+  const form = (c) =>
+    [c.kind, c.level, c.widthMm, c.style, c.dashMm, c.dashGapMm].join('|');
+  const rows = [...new Set(keys)]
+    .map((k) => mapClass(k, own))
+    .filter((c) => c && c.kind === 'line');
+  const out = [];
+  rows.forEach((a, i) => {
+    for (const b of rows.slice(i + 1)) {
+      if (form(a) === form(b)) out.push([a.key, b.key]);
+    }
+  });
+  return out;
 }
 
 /**
@@ -400,12 +537,15 @@ export function mapClass(key) {
  *
  * @param {number} level - 1 to 3
  * @param {string} kind - 'line', 'area' or 'point'
+ * @param {MapClass[]} [own] - The classes made on this map
  * @returns {MapClass[]}
  */
-export function classesAbove(level, kind) {
+export function classesAbove(level, kind, own = []) {
   const out = [];
+  // A class made on this map first: it was made to raise a shape.
+  const all = [...own, ...MAP_CLASSES];
   for (let n = level + 1; n <= 3; n++) {
-    const c = MAP_CLASSES.find((m) => m.kind === kind && m.level === n);
+    const c = all.find((m) => m.kind === kind && m.level === n);
     if (c) out.push(c);
   }
   return out;
@@ -419,11 +559,12 @@ export function classesAbove(level, kind) {
  * its counters the holes the plan keeps; a typed word (the plan's text
  * kind) is drawn by the tile itself and reads no class.
  *
+ * @param {MapClass[]} [own] - The classes made on this map, read the same way
  * @returns {Record<string, {kind: string, level?: number, width?: number, style?: string, symbol?: string, dashMm?: number, dashGapMm?: number}>}
  */
-export function levelsByClass() {
+export function levelsByClass(own = []) {
   const out = {};
-  for (const c of MAP_CLASSES) {
+  for (const c of [...MAP_CLASSES, ...own]) {
     const row = { kind: c.kind };
     if (c.level !== undefined) row.level = c.level;
     if (c.widthMm !== undefined) row.width = c.widthMm;
