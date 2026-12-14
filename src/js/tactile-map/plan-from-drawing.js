@@ -1160,5 +1160,7 @@ export function planFromRegions({
   const carried = new Set(plan.features.map((f) => f.class));
   const ownCarried = own.filter((c) => carried.has(c.key));
   if (ownCarried.length) plan.ownClasses = ownCarried;
+  // A key names the floor's shapes as drawn, not as OpenStreetMap's Area.
+  plan.meta.drawn = true;
   return { plan, warnings, scale: { unitsPerMm } };
 }

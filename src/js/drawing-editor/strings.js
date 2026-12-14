@@ -390,6 +390,13 @@ export const EDITOR_STRINGS = Object.freeze({
   /** The menu of classes for the shapes chosen, and its button. A11Y. */
   chooseClass: 'Class for the chosen shapes',
   setClass: 'Set class',
+  /**
+   * Escape, or a press on empty ground, while several shapes are chosen:
+   * the group let go. A11Y.
+   */
+  chooseEnded: 'Choose several off. No shapes chosen.',
+  /** A press on empty ground with one shape chosen: let go. A11Y. */
+  noneChosen: 'No shapes chosen.',
   /** Set class with nothing chosen. A11Y. */
   chooseFirst: 'Choose a shape first.',
   /** After Set class, or the Delete key. A11Y. */
@@ -423,10 +430,10 @@ export const EDITOR_STRINGS = Object.freeze({
     `There is a class called ${name} already. Type another name.`,
   /** New class on a shape that is Off, a symbol or Text. A11Y. */
   newClassNeedsLine:
-    'A new class is made from Area or a line class. Give the shape one of those first, such as Area or Walkway.',
+    'A new class is made from Shape as drawn or a line class. Give the shape one of those first, such as Shape as drawn or Walkway.',
   /** New class beside Set class, with no such class in its menu. A11Y. */
   newClassNeedsLineChosen:
-    'A new class is made from Area or a line class. Choose one in Class for the chosen shapes first, such as Area or Walkway.',
+    'A new class is made from Shape as drawn or a line class. Choose one in Class for the chosen shapes first, such as Shape as drawn or Walkway.',
   /**
    * After Make class: what the class is; the shapes it was made for are
    * said after it. A11Y.

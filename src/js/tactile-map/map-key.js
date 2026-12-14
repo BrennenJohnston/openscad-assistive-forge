@@ -15,7 +15,12 @@
  *
  * @license GPL-3.0-or-later
  */
-import { mapClass, ownClassesOf, withOwnRows } from './map-classes.js';
+import {
+  asDrawnKeyName,
+  mapClass,
+  ownClassesOf,
+  withOwnRows,
+} from './map-classes.js';
 import { featureNames } from './feature-names.js';
 import { numberedThings } from './map-numbers.js';
 import {
@@ -68,7 +73,7 @@ const LINE_ORDER = [
   'track',
   'wall',
 ];
-const AREA_ORDER = ['area'];
+const AREA_ORDER = ['area', 'area-symbol', 'area-top'];
 
 /** How a built-in symbol feels, in words; a loaded set's name otherwise. */
 const SHAPE_WORDS = Object.freeze({
@@ -167,7 +172,9 @@ export function keyFor(plan, settings = {}) {
   );
   const all = plan?.features || [];
   const on = all.filter((f) => f.on !== false);
-  const className = (key) => mapClass(key, own)?.name || key;
+  const className = (key) =>
+    asDrawnKeyName(key, Boolean(plan.meta?.drawn)) ??
+    (mapClass(key, own)?.name || key);
   // A made class sorts just after the class it was made from.
   const rank = (order, key) => {
     const made = own.find((c) => c.key === key);

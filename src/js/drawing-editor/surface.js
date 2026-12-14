@@ -68,6 +68,8 @@ import {
   canMakeFrom,
   checkOwnClass,
   classesAbove,
+  isAsDrawn,
+  menuClassName,
   makeOwnClass,
   mapClass,
 } from '../tactile-map/map-classes.js';
@@ -707,8 +709,6 @@ export function createDrawingEditor({
     mapLegend.appendChild(li);
   }
   mapLegend.hidden = true;
-  const chosenLegend = mapLegend.querySelector('[data-kind="chosen"]');
-  chosenLegend.hidden = true;
 
   body.append(stage, cropPanel.element, panel);
   // Two rows that never depend on state.
@@ -1110,9 +1110,9 @@ export function createDrawingEditor({
       // In the map purpose a shape has no paint: a click, Enter or a double
       // click goes to its row's Class menu, or, while several are being
       // chosen, adds the shape or lets it go.
-      onClick: (key, shift) => {
+      onClick: (key, shift, ctrl) => {
         if (purpose === 'map') {
-          pressMapShape(key);
+          pressMapShape(key, { ctrl });
           return;
         }
         if (shift) toggleSelected(key);
@@ -1120,8 +1120,11 @@ export function createDrawingEditor({
         announceSelection();
         revealStencilRow(key);
       },
-      onEmptyClick: (shift) => {
-        if (purpose === 'map') return;
+      onEmptyClick: (shift, ctrl) => {
+        if (purpose === 'map') {
+          if (!shift && !ctrl) clearMapChoice();
+          return;
+        }
         if (shift || selected.size === 0) return;
         setSelection(new Set());
         announceSelection();
@@ -1213,6 +1216,11 @@ export function createDrawingEditor({
   let isDraft = false;
   /** Whether Choose several is pressed. */
   let choosing = false;
+  // Whether Ctrl or Shift began the choosing rather than the button: then a
+  // plain press is one shape again and ends the group, as in any list.
+  let choosingByKey = false;
+  // The editor setting the list's choice itself, not a press on a row.
+  let settingChoice = false;
   // The route under the Walk this tool: the shapes picked, in walking order,
   // with their points (from the host's features), and the class each had
   // before, for Clear route.
@@ -1575,6 +1583,13 @@ export function createDrawingEditor({
         },
         // The list's selection is what Choose several chooses.
         onSelectionChange: (rows, { say: aloud, row }) => {
+          if (settingChoice) {
+            syncChosen();
+            return true;
+          }
+          if (purpose === 'map' && !(choosing && !choosingByKey)) {
+            return mapSelectionChanged(rows, aloud, row);
+          }
           if (!choosing) return false;
           syncChosen();
           if (aloud) sayChosen(row);
@@ -2465,7 +2480,24 @@ export function createDrawingEditor({
   }
 
   const className = (key) =>
+    isDraft && key === 'ignore'
+      ? S.offOption
+      : classRow(key)
+        ? menuClassName(key, ownClasses)
+        : key;
+  // A draft's switches gather its features: the floor's are buildings and
+  // parks, so they keep the table's name, Area.
+  const groupName = (key) =>
     isDraft && key === 'ignore' ? S.offOption : classRow(key)?.name || key;
+  /**
+   * A class as a sentence names it: Shape as drawn with its level, since
+   * three classes share the name.
+   */
+  const saidName = (key) =>
+    isAsDrawn(key)
+      ? S.classAtLevel(className(key), LEVEL_WORDS[classRow(key).level])
+      : className(key);
+  const choiceName = (c) => saidName(c.key);
 
   /** A level's word, as the legend under the picture names it. */
   const LEVEL_WORDS = {
@@ -2491,6 +2523,8 @@ export function createDrawingEditor({
       .sort(
         (a, b) =>
           a.level - b.level ||
+          // The plain raise first in each level: the shape as it is.
+          Number(isAsDrawn(b.key)) - Number(isAsDrawn(a.key)) ||
           collator.compare(className(a.key), className(b.key))
       );
     return [...MAP_CLASSES.filter((c) => c.key === 'ignore'), ...named];
@@ -2565,9 +2599,7 @@ export function createDrawingEditor({
     if (level === null || befores.length === 0) return null;
     if (!befores.every((b) => b && levelOf(b) === level)) return null;
     const kind = classRow(next).kind;
-    const above = classesAbove(level, kind, ownClasses).map((c) =>
-      className(c.key)
-    );
+    const above = classesAbove(level, kind, ownClasses).map(choiceName);
     const word = LEVEL_WORDS[level];
     return n === 1
       ? S.sameHeight(className(next), word, above)
@@ -2593,7 +2625,17 @@ export function createDrawingEditor({
         fillClassOptions(select);
         select.addEventListener('change', () => {
           const at = parseInt(select.dataset.original, 10);
-          if (Number.isInteger(at)) setClass(at, select.value);
+          if (!Number.isInteger(at)) return;
+          // A chosen row's menu sets the whole group, which stays chosen.
+          const originals = originalIndices();
+          const group = workspace
+            .getSelectedIndices()
+            .map((live) => originals[live]);
+          if (group.length > 1 && group.includes(at)) {
+            setClasses(group, select.value, { focus: select });
+          } else {
+            setClass(at, select.value);
+          }
         });
         // Where the role switches stand: before them, at the row's trailing
         // edge, ahead of the row's More.
@@ -2711,7 +2753,7 @@ export function createDrawingEditor({
       const key = button.dataset.mapClass;
       const shapes = originals.filter((o) => featureClass(o) === key);
       const on = shapes.filter((o) => mapClasses.has(o)).length;
-      button.textContent = S.mapGroupSwitch(className(key), shapes.length);
+      button.textContent = S.mapGroupSwitch(groupName(key), shapes.length);
       button.setAttribute(
         'aria-pressed',
         String(shapes.length > 0 && on === shapes.length)
@@ -2762,7 +2804,7 @@ export function createDrawingEditor({
     const changing = shapes.filter((o) => mapClasses.has(o) !== turnOn);
     if (changing.length === 0) return;
     const before = new Map(changing.map((o) => [o, mapClasses.get(o)]));
-    const name = className(key);
+    const name = groupName(key);
     const write = (pick) => {
       writeClasses(changing, pick);
       filterMapRows();
@@ -2805,17 +2847,21 @@ export function createDrawingEditor({
       ? refs.objects.querySelector(`.svg-prep-object[data-index="${live}"]`)
       : null;
 
-  /** Choose several on or off; either way the choice starts empty. */
-  function setChoosing(on) {
+  /**
+   * Choose several on or off; either way the choice starts empty, or with
+   * the rows given, when Ctrl or Shift began it.
+   */
+  function setChoosing(on, { byKey = false, keep = [] } = {}) {
     choosing = on === true;
+    choosingByKey = choosing && byKey;
     chooseBtn.setAttribute('aria-pressed', String(choosing));
     chooseWhole.hidden = !choosing;
     chooseBar.hidden = !choosing;
     if (!choosing && newClassFor?.orig === null) closeNewClass(false);
-    chosenLegend.hidden = !choosing;
     if (choosing) root.dataset.choosing = 'true';
     else delete root.dataset.choosing;
-    workspace.setRowsToggle(choosing);
+    // Begun by Ctrl, a plain press on a row is that row alone.
+    workspace.setRowsToggle(choosing && !choosingByKey);
     if (purpose !== 'map') return;
     toolButtons.get('marquee').hidden = !choosing;
     if (choosing && canvas.isCarrying()) canvas.putBack();
@@ -2824,9 +2870,67 @@ export function createDrawingEditor({
     if (help) {
       help.textContent = choosing ? S.reliefPictureHelp : S.mapCanvasHelp;
     }
-    workspace.setSelectedIndices([]);
+    settingChoice = true;
+    try {
+      workspace.setSelectedIndices(choosing ? keep : []);
+    } finally {
+      settingChoice = false;
+    }
     ensureChooseChecks();
     syncChosen();
+  }
+
+  /** The list's choice set by the editor itself, not by a press. */
+  function setChoiceQuietly(lives) {
+    settingChoice = true;
+    try {
+      workspace.setSelectedIndices(lives);
+    } finally {
+      settingChoice = false;
+    }
+  }
+
+  /**
+   * The selection, outside the button's Choose several: two or more shapes
+   * are a group, chosen and counted as Choose several chooses; one or none
+   * is the list as ever. Returns whether the sentence was said here.
+   */
+  function mapSelectionChanged(rows, aloud, row) {
+    // A plain press (no row toggled) on one shape, or the last one let go,
+    // ends a group; Ctrl letting go of all but one keeps it.
+    const ends = rows.length === 0 || (rows.length === 1 && row === null);
+    if (choosingByKey && !ends) {
+      syncChosen();
+      if (aloud) sayChosen(row);
+      return true;
+    }
+    if (!choosing && rows.length > 1) {
+      setChoosing(true, { byKey: true, keep: rows });
+      if (aloud) sayChosen(row);
+      return true;
+    }
+    if (choosingByKey) {
+      setChoosing(false);
+      setChoiceQuietly(rows);
+    }
+    paintMapCanvas();
+    return false;
+  }
+
+  /**
+   * A plain press on empty ground, on the picture or in the list: nothing
+   * chosen, as in any program. The button's Choose several keeps its
+   * shapes, since a finger misses.
+   */
+  function clearMapChoice() {
+    if (choosing && !choosingByKey) return;
+    const had = workspace.getSelectedIndices().length;
+    if (had === 0) return;
+    const group = choosingByKey;
+    if (group) setChoosing(false);
+    else setChoiceQuietly([]);
+    paintMapCanvas();
+    say(group ? S.chooseEnded : S.noneChosen);
   }
 
   /** A checkbox leading every row while several are being chosen. */
@@ -2891,13 +2995,9 @@ export function createDrawingEditor({
   }
 
   /** A shape pressed on the picture, with the mouse, a finger or Enter. */
-  function pressMapShape(key) {
+  function pressMapShape(key, { ctrl = false } = {}) {
     if (canvas.getTool() === 'route') {
       routePick(key);
-      return;
-    }
-    if (!choosing) {
-      focusMapRow(key);
       return;
     }
     const live = originalIndices().indexOf(Number(key));
@@ -2908,8 +3008,17 @@ export function createDrawingEditor({
       showSelect.value = 'all';
       filterMapRows();
     }
-    if (!panel.hidden) centerInScroller(item, panel);
-    workspace.chooseRow(live, { toggle: true });
+    // The button's Choose several, or Ctrl: the shape joins or leaves.
+    if (ctrl || (choosing && !choosingByKey)) {
+      if (!panel.hidden) centerInScroller(item, panel);
+      workspace.chooseRow(live, { toggle: true });
+      return;
+    }
+    // A plain press: this shape alone, its row in hand.
+    workspace.chooseRow(live, { announce: false });
+    canvas.setHighlight(key);
+    revealRow(item);
+    item.focus({ preventScroll: true });
   }
 
   /** The shapes inside the marquee, of those the list shows, chosen as well. */
@@ -2936,7 +3045,7 @@ export function createDrawingEditor({
    */
   function setClasses(origs, cls, { lead = '', focus = null } = {}) {
     const one = origs.length === 1 ? nameOfOriginal(origs[0]) : null;
-    const name = className(cls);
+    const name = saidName(cls);
     const changing = origs.filter(
       (o) => (mapClasses.get(o) || 'ignore') !== cls
     );
@@ -2949,7 +3058,7 @@ export function createDrawingEditor({
         do: () => writeClasses(changing, () => cls),
         undo: () => writeClasses(changing, (o) => before.get(o)),
         undoSentence: one
-          ? S.classReverted(one, className(before.get(origs[0]) || 'ignore'))
+          ? S.classReverted(one, saidName(before.get(origs[0]) || 'ignore'))
           : S.shapesReverted(changing.length),
       });
     }
@@ -3164,6 +3273,21 @@ export function createDrawingEditor({
     openNewClass(chooseNewClassBtn, { key: chooseClass.value })
   );
 
+  // A plain press on the editor's empty ground lets the chosen shapes go;
+  // the picture says the same through onEmptyClick.
+  root.addEventListener('click', (event) => {
+    if (purpose !== 'map') return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      event.target.closest(
+        '.svg-prep-object, .drawing-editor-canvas-svg, button, select, input, textarea, label, summary, a, fieldset, form, dialog'
+      )
+    ) {
+      return;
+    }
+    clearMapChoice();
+  });
+
   setClassBtn.addEventListener('click', () => {
     const chosen = workspace.getSelectedIndices();
     if (chosen.length === 0) {
@@ -3330,9 +3454,9 @@ export function createDrawingEditor({
       }
     });
     const originals = originalIndices();
-    const chosen = choosing
-      ? workspace.getSelectedIndices().map((live) => String(originals[live]))
-      : [];
+    const chosen = workspace
+      .getSelectedIndices()
+      .map((live) => String(originals[live]));
     canvas.setState({ fills, selected: new Set(chosen), removed, looks, cuts });
   }
 
@@ -3365,11 +3489,11 @@ export function createDrawingEditor({
     const name = nameOfOriginal(orig);
     const cls = mapClasses.get(orig);
     const sentence = cls
-      ? S.mapHighlighting(name, className(cls))
+      ? S.mapHighlighting(name, saidName(cls))
       : S.mapHighlightingUnclassed(name);
-    const chosen =
-      choosing &&
-      workspace.getSelectedIndices().includes(originalIndices().indexOf(orig));
+    const chosen = workspace
+      .getSelectedIndices()
+      .includes(originalIndices().indexOf(orig));
     status.textContent = chosen ? S.mapHighlightingChosen(sentence) : sentence;
   }
 
@@ -3392,10 +3516,10 @@ export function createDrawingEditor({
       paintMapCanvas();
     };
     stack.run({
-      label: S.labelSetClass(name, className(next)),
+      label: S.labelSetClass(name, saidName(next)),
       do: () => write(next),
       undo: () => write(before),
-      undoSentence: S.classReverted(name, className(before)),
+      undoSentence: S.classReverted(name, saidName(before)),
     });
     // The menu speaks its own new value; this only when that value leaves
     // the shape where it was, which a person raising it would not see.
@@ -4293,6 +4417,16 @@ export function createDrawingEditor({
       if (closeNewClass(true)) {
         event.preventDefault();
         event.stopPropagation();
+        return;
+      }
+      // A group being chosen ends before the editor does.
+      if (purpose === 'map' && choosing && !cropPanel.isOpen()) {
+        event.preventDefault();
+        event.stopPropagation();
+        const lost = !root.contains(document.activeElement);
+        setChoosing(false);
+        if (lost || !document.activeElement?.isConnected) chooseBtn.focus();
+        say(S.chooseEnded);
         return;
       }
       // The crop view is the innermost thing open.
