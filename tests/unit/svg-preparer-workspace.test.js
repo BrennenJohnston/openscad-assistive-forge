@@ -4554,12 +4554,57 @@ describe('the too-thin shapes, and one press to leave them out', () => {
 
     undo.click();
     expect(host.sets).toEqual([0.2, 0]);
-    expect(said(ws)).toBe('Undone. Offset is back to 0 mm.');
+    // One press, one sentence: the count the notice now shows is said with
+    // it, and the notice keeps quiet for this change.
+    expect(said(ws)).toBe(
+      'Undone. Offset is back to 0 mm. 1 shape is thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
     expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toBe(
+      '1 shape is thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
+    expect(notice.getAttribute('aria-live')).toBe('off');
     expect(markOf(ws, 0)).toBe('too thin to print, too small to trace clearly');
     expect(undo.hidden).toBe(true);
     expect(document.activeElement).toBe(thicken);
     ws.destroy();
+  });
+
+  it('a thin cut-out left after the press is said with its sentence', async () => {
+    const host = offsetHost();
+    const ws = createSvgPrepWorkspace(container);
+    const analysis = analysisOf([BAR, BAR2, SQUARE]);
+    analysis.elements[1].autoRole = 'hole';
+    ws.open(SVG, analysis, { modelOffset: host.modelOffset });
+    await ws.whenReady();
+    ws._root.querySelector('[data-action="thicken"]').click();
+    expect(said(ws)).toBe(
+      'Offset set to 0.2 mm, so every line that prints is at least 0.5 mm thick. Each line grows on every side: small details thicken, and gaps and cut-outs shrink. Undo thicken puts Offset back to 0 mm. 1 shape is thinner than 0.5 mm at 14 mm wide and may not print.'
+    );
+    ws.destroy();
+  });
+
+  it('a press keeps the thin notice quiet only for its own change', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const host = offsetHost();
+      const ws = createSvgPrepWorkspace(container);
+      ws.open(SVG, analysisOf([BAR, SQUARE]), {
+        modelOffset: host.modelOffset,
+      });
+      await ws.whenReady();
+      const notice = ws._root.querySelector('.svg-prep-thin-notice');
+      expect(notice.getAttribute('aria-live')).toBe('polite');
+      ws._root.querySelector('[data-action="thicken"]').click();
+      ws._root.querySelector('[data-action="undo-thicken"]').click();
+      expect(notice.getAttribute('aria-live')).toBe('off');
+      vi.advanceTimersByTime(1500);
+      // A change from anything else (a width typed) is the notice's to say.
+      expect(notice.getAttribute('aria-live')).toBe('polite');
+      ws.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('there is no Thicken lines until the model has said its width', async () => {

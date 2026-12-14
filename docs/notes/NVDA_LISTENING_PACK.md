@@ -128,7 +128,7 @@ ask for it.
 | Letting it finish says "Converted: N shapes" once; a one-shape picture says "1 shape", not "1 shapes" | ☐ | |
 | When a credit line came off, that is said once with the count, and "Undo" is the next control after the sentence | ☐ | |
 | The thin-line advisory reads as a sentence with a real millimeter number in it, not as a warning symbol alone | ☐ | |
-| On a charm, **Thicken lines** says "Offset set to" a number, what grows and shrinks, and that Undo thicken puts it back, once; focus is then on **Undo thicken** | ☐ | |
+| On a charm, **Thicken lines** says "Offset set to" a number, what grows and shrinks, that Undo thicken puts it back, and any count of shapes still thin, as one sentence said once (the count is not said again on its own); focus is then on **Undo thicken** | ☐ | |
 | Choose a shape (Space) in the first seconds after the editor opens: "1 of N shapes selected." is heard whole and is not followed by "Preview updated"; a role change alone is still followed by "Preview updated" | ☐ | |
 | Choosing a photo says "Looks like a photo. Crop first to the part you want." with the cost sentence after it, and both "Start conversion" and "Crop first" are buttons; "Crop first" reads "Crop first, before converting the picture" | ☐ | |
 | The two switches under the modes read as switches named "Smooth the picture first" and "Leave out specks under 0.1 mm²", each with its help sentence as its description, and a change says "Smooth the picture first: on." (or off) once | ☐ | |

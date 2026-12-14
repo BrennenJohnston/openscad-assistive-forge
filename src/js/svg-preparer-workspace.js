@@ -3815,13 +3815,14 @@ export function createSvgPrepWorkspace(containerEl) {
     modelOffset().set(plan.to);
     lastThicken = plan;
     refreshThinMarks();
-    updateThinNotice();
+    const notice = updateThinNotice({ quiet: true });
     const floor = thinFloorMm();
     const left = thinRows().filter((i) => roles[i] === 'foreground').length;
     const back = `Undo thicken puts Offset back to ${offsetWords(plan.from)}.`;
+    // At its most the sentence counts what is left itself.
     liveRegion.textContent =
       left === 0
-        ? `Offset set to ${offsetWords(plan.to)}, so every line that prints is at least ${floor} mm thick. Each line grows on every side: small details thicken, and gaps and cut-outs shrink. ${back}`
+        ? `Offset set to ${offsetWords(plan.to)}, so every line that prints is at least ${floor} mm thick. Each line grows on every side: small details thicken, and gaps and cut-outs shrink. ${back}${notice ? ` ${notice}` : ''}`
         : `Offset set to ${offsetWords(plan.to)}, its most. ${left === 1 ? '1 line is' : `${left} lines are`} still thinner than ${floor} mm. ${back}`;
     if (hadFocus) refs.undoThickenBtn.focus();
   }
@@ -3834,8 +3835,8 @@ export function createSvgPrepWorkspace(containerEl) {
     modelOffset()?.set(from);
     lastThicken = null;
     refreshThinMarks();
-    updateThinNotice();
-    liveRegion.textContent = `Undone. Offset is back to ${offsetWords(from)}.`;
+    const notice = updateThinNotice({ quiet: true });
+    liveRegion.textContent = `Undone. Offset is back to ${offsetWords(from)}.${notice ? ` ${notice}` : ''}`;
     if (hadFocus && !refs.thickenBtn.hidden) refs.thickenBtn.focus();
   }
 
@@ -3886,13 +3887,22 @@ export function createSvgPrepWorkspace(containerEl) {
     });
   }
 
-  function updateThinNotice() {
+  /**
+   * The count of thin shapes, shown and, as a status region, said when it
+   * changes. A press that says the count in its own sentence passes quiet:
+   * the region is silent for that change alone, so the press is one
+   * sentence, not two.
+   * @param {{quiet?: boolean}} [options]
+   * @returns {string} The words shown, or '' when nothing is thin
+   */
+  function updateThinNotice({ quiet = false } = {}) {
     updateThinFix();
+    if (quiet) quietThinNotice();
     const n = thinRows().length;
     if (n === 0) {
       refs.thinNotice.hidden = true;
       refs.thinNotice.textContent = '';
-      return;
+      return '';
     }
     const floor = thinFloorMm();
     const at = `${+currentDesignWidthMm().toFixed(1)} mm wide`;
@@ -3905,6 +3915,20 @@ export function createSvgPrepWorkspace(containerEl) {
       refs.thinNotice.textContent = words;
     }
     refs.thinNotice.hidden = false;
+    return words;
+  }
+
+  // Long enough for the browser to have passed the change by as silent;
+  // after it, the notice speaks for anything else that changes it.
+  const THIN_NOTICE_QUIET_MS = 1000;
+  let thinNoticeQuietTimer = null;
+  function quietThinNotice() {
+    refs.thinNotice.setAttribute('aria-live', 'off');
+    clearTimeout(thinNoticeQuietTimer);
+    thinNoticeQuietTimer = setTimeout(() => {
+      thinNoticeQuietTimer = null;
+      refs.thinNotice.setAttribute('aria-live', 'polite');
+    }, THIN_NOTICE_QUIET_MS);
   }
 
   /** One press: every row under the floor to Off, through applyRole. */
@@ -4606,6 +4630,9 @@ export function createSvgPrepWorkspace(containerEl) {
     lastIgnore = null;
     lastThicken = null;
     refs.undoIgnoreBtn.disabled = true;
+    clearTimeout(thinNoticeQuietTimer);
+    thinNoticeQuietTimer = null;
+    refs.thinNotice.setAttribute('aria-live', 'polite');
     refs.thinNotice.hidden = true;
     refs.thinNotice.textContent = '';
     refs.thinFix.hidden = true;
