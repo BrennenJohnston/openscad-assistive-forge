@@ -423,10 +423,10 @@ export const EDITOR_STRINGS = Object.freeze({
     `There is a class called ${name} already. Type another name.`,
   /** New class on a shape that is Off, a symbol or Text. A11Y. */
   newClassNeedsLine:
-    'A new class is made from Area or a line class. Give the shape one of those first, such as Area or Walkway.',
+    'A new class is made from Shape as drawn or a line class. Give the shape one of those first, such as Shape as drawn or Walkway.',
   /** New class beside Set class, with no such class in its menu. A11Y. */
   newClassNeedsLineChosen:
-    'A new class is made from Area or a line class. Choose one in Class for the chosen shapes first, such as Area or Walkway.',
+    'A new class is made from Shape as drawn or a line class. Choose one in Class for the chosen shapes first, such as Shape as drawn or Walkway.',
   /**
    * After Make class: what the class is; the shapes it was made for are
    * said after it. A11Y.

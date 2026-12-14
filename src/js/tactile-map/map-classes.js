@@ -201,6 +201,22 @@ export const MAP_CLASSES = Object.freeze([
     ],
   },
   {
+    key: 'area-symbol',
+    name: 'Shape as drawn',
+    kind: 'area',
+    level: 2,
+    source:
+      'the owner, 2026-12-15: a shape raised as it is to the symbol level, its outline unchanged',
+  },
+  {
+    key: 'area-top',
+    name: 'Shape as drawn',
+    kind: 'area',
+    level: 3,
+    source:
+      'the owner, 2026-12-15: a shape raised as it is to the top level, its outline unchanged',
+  },
+  {
     key: 'turnstile',
     name: 'Turnstile',
     kind: 'point',
@@ -408,7 +424,44 @@ export const OWN_NAME_MAX = 40;
  * @returns {boolean}
  */
 export function canMakeFrom(c) {
-  return Boolean(c) && (c.kind === 'line' || c.key === 'area');
+  return Boolean(c) && (c.kind === 'line' || isAsDrawn(c.key));
+}
+
+/** The classes that keep a shape as drawn, one a level, floor first. */
+export const AS_DRAWN = Object.freeze(['area', 'area-symbol', 'area-top']);
+
+/** Whether a class keeps a shape as drawn and sets only its level. */
+export function isAsDrawn(key) {
+  return AS_DRAWN.includes(key);
+}
+
+/**
+ * A class's name in the Class menu. The floor's Area, the class buildings
+ * and parks take on a map from OpenStreetMap, reads there as what it does
+ * to a drawn shape, like the two above it.
+ * @param {string} key
+ * @param {MapClass[]} [own]
+ * @returns {string}
+ */
+export function menuClassName(key, own = []) {
+  if (isAsDrawn(key)) return 'Shape as drawn';
+  return mapClass(key, own)?.name || key;
+}
+
+/** The level words of the Class menu, for a key row that names its level. */
+const MENU_LEVEL_WORDS = Object.freeze({ 1: 'floor', 2: 'symbol', 3: 'top' });
+
+/**
+ * A Shape as drawn row's name in a map's key: its level said, since the
+ * three share a name. On a map from OpenStreetMap the floor's is Area.
+ * @param {string} key
+ * @param {boolean} drawn - The map was made from a drawing
+ * @returns {string|null} null for any other class
+ */
+export function asDrawnKeyName(key, drawn) {
+  if (!isAsDrawn(key)) return null;
+  if (key === 'area' && !drawn) return mapClass(key).name;
+  return `Shape as drawn, ${MENU_LEVEL_WORDS[mapClass(key).level]} level`;
 }
 
 /**

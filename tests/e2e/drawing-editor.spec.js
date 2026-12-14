@@ -2599,10 +2599,10 @@ test.describe('the map purpose on its canvas', () => {
     const statusLine = page.locator(
       '#drawingEditorSurface .drawing-editor-status'
     );
-    await expect(statusLine).toHaveText(/, Area\.$/);
+    await expect(statusLine).toHaveText(/, Shape as drawn, floor level\.$/);
     const first = await statusLine.textContent();
     await page.keyboard.press('ArrowRight');
-    await expect(statusLine).toHaveText(/, Area\.$/);
+    await expect(statusLine).toHaveText(/, Shape as drawn, floor level\.$/);
     expect(await statusLine.textContent()).not.toBe(first);
 
     // A click on a shape: its row's Class menu takes the focus.
@@ -3703,8 +3703,94 @@ test.describe('a class made on the map', () => {
     await page.keyboard.press('Enter');
     await expect(selects.first()).toHaveValue('own-1');
     await expect(page.locator(`${S} .drawing-editor-status`)).toHaveText(
-      /^Raised wire made: Area on the symbol level\. .+ set to Raised wire\.$/
+      /^Raised wire made: Shape as drawn on the symbol level\. .+ set to Raised wire\.$/
     );
+
+    const before = await page.evaluate(
+      () => window.stateManager?.getState()?.parameters?.map_file?.data
+    );
+    await page.locator(`${S} .drawing-editor-apply`).click();
+    await expect(page.locator(S)).toBeHidden();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file?.data
+          ),
+        { timeout: 30000 }
+      )
+      .not.toBe(before);
+    const levels = await page.evaluate(() => {
+      const data = window.stateManager.getState().parameters.map_file.data;
+      const svg = atob(data.split(',')[1]);
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      // Each outline of a level: how tall it is.
+      const across = (id) =>
+        [...doc.querySelectorAll(`#${id} path`)]
+          .flatMap((p) => p.getAttribute('d').split(/(?=M)/))
+          .filter((ring) => ring.trim())
+          .map((ring) => {
+            const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
+              .map(Number)
+              .filter((_, i) => i % 2 === 1);
+            return (
+              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
+            );
+          });
+      return { level1: across('level1'), level2: across('level2') };
+    });
+    expect(levels.level1).toHaveLength(1);
+    expect(levels.level2).toHaveLength(1);
+    expect(levels.level2[0]).toBe(levels.level1[0]);
+  });
+
+  test('Shape as drawn, symbol level, chosen in the Class menu raises one wire as it is', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    });
+    await page.goto('/?example=tactile-map&type=drawing');
+    await expect(page.locator('#tactileMapPanel')).toBeVisible({
+      timeout: 60000,
+    });
+    const notNow = page.locator('#saveProjectNotNow');
+    try {
+      await notNow.waitFor({ state: 'visible', timeout: 5000 });
+      await notNow.click();
+    } catch {
+      // no prompt
+    }
+    // Two wires of a circuit, drawn as thin shapes; both start as Area.
+    const drawing =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
+      '<rect x="20" y="30" width="160" height="2"/>' +
+      '<rect x="20" y="70" width="160" height="2"/>' +
+      '</svg>';
+    await page.setInputFiles('#param-map_file', {
+      name: 'wires.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(drawing),
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: wires.svg, 2 shapes.',
+      { timeout: 30000 }
+    );
+    await goToStep(page, 3);
+    await page.locator('#tactileMapEditDrawing').click();
+    const S = '#drawingEditorSurface';
+    await expect(page.locator(`${S} .drawing-editor`).first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const selects = page.locator(`${S} .drawing-editor-class-select`);
+    await expect(selects.first()).toHaveValue('area');
+    const option = selects.first().locator('option[value="area-symbol"]');
+    await expect(option).toHaveText('Shape as drawn, symbol level');
+    await selects.first().selectOption('area-symbol');
 
     const before = await page.evaluate(
       () => window.stateManager?.getState()?.parameters?.map_file?.data
