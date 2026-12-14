@@ -318,9 +318,12 @@ export function applyDetail(features, { switches, scale, mmPerM }) {
         // A street drawn as one line is a path: the way's, or every one.
         return !!f.street && (sw.sidewalks === 'all' || !!f.way);
       default:
-        // A route, a steep run, words, channels: not the levels' to switch.
+        // A route, a steep run, a shape raised as drawn, words, channels:
+        // a person's own choice, not the levels' to switch.
         return f.class === 'route' ||
           f.class === 'steep' ||
+          f.class === 'area-symbol' ||
+          f.class === 'area-top' ||
           f.kind === 'text' ||
           f.kind === 'channel'
           ? f.on !== false

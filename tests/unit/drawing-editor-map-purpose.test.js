@@ -51,6 +51,7 @@ const CHOOSING_ORDER = [
   'shoreline',
   'track',
   'walkway',
+  'area-symbol',
   'crossing',
   'curb-ramp',
   'destination',
@@ -70,6 +71,7 @@ const CHOOSING_ORDER = [
   'transit-stop',
   'turnstile',
   'you-are-here',
+  'area-top',
   'wall',
 ];
 
@@ -132,7 +134,7 @@ afterEach(() => {
 });
 
 describe('the class table', () => {
-  it('lists the twenty-seven classes and Ignore last, each with a kind, a name and a source', () => {
+  it('lists the twenty-nine classes and Ignore last, each with a kind, a name and a source', () => {
     expect(MAP_CLASS_KEYS).toEqual([
       'wall',
       'curb',
@@ -146,6 +148,8 @@ describe('the class table', () => {
       'steep',
       'traffic-island',
       'area',
+      'area-symbol',
+      'area-top',
       'turnstile',
       'stairs',
       'escalator',
@@ -195,6 +199,8 @@ describe('the class table', () => {
       'Steep sidewalk',
       'Traffic island',
       'Area',
+      'Shape as drawn',
+      'Shape as drawn',
       'Turnstile',
       'Stairs',
       'Escalator',
@@ -922,7 +928,36 @@ describe("a draft's class switches", () => {
     expect(optionText('walkway')).toBe('Walkway, floor level');
     expect(optionText('route')).toBe('Route, symbol level');
     expect(optionText('wall')).toBe('Wall, top level');
-    expect([...groups[2].children].map((o) => o.value)).toEqual(['wall']);
+    expect([...groups[2].children].map((o) => o.value)).toEqual([
+      'area-top',
+      'wall',
+    ]);
+  });
+
+  it('offers Shape as drawn first under each level, and names its level in the same-height sentence', () => {
+    openMap({ initialClasses: { 0: 'walkway' } });
+    const groups = [...selectOf(0).querySelectorAll('optgroup')];
+    expect(
+      groups.map((g) => [g.children[0].value, g.children[0].textContent])
+    ).toEqual([
+      ['area', 'Shape as drawn, floor level'],
+      ['area-symbol', 'Shape as drawn, symbol level'],
+      ['area-top', 'Shape as drawn, top level'],
+    ]);
+    // A walkway made a shape as drawn stays on the floor: the sentence names
+    // the two that raise it, each with its level, as the menu does.
+    selectOf(0).value = 'area';
+    selectOf(0).dispatchEvent(new Event('change', { bubbles: true }));
+    expect(status()).toBe(
+      'Shape as drawn is on the floor level, the same height as before. To raise it, choose a class on a higher level, such as Shape as drawn, symbol level or Shape as drawn, top level.'
+    );
+  });
+
+  it('keeps Area on a draft\'s switches, where the floor\'s shapes are buildings and parks', () => {
+    openDraft();
+    expect(switches()[0].textContent).toBe('Area (2)');
+    const opt = [...selectOf(0).options].find((o) => o.value === 'area');
+    expect(opt.textContent).toBe('Shape as drawn, floor level');
   });
 
   it('says a level the model does not print, and gives the word alone without heights', () => {
@@ -1438,7 +1473,7 @@ describe('choose several', () => {
     expect(undoButton().disabled).toBe(true);
     checks()[1].click();
     setClass('area');
-    expect(status()).toBe(`${NAMES[1]} set to Area.`);
+    expect(status()).toBe(`${NAMES[1]} set to Shape as drawn.`);
     undoButton().click();
     expect(status()).toBe(S.classReverted(NAMES[1], 'Ignore'));
   });
@@ -1828,7 +1863,7 @@ describe('a class made on the map', () => {
     make('Raised wire');
     expect(rows()[1].querySelector('.drawing-editor-class-select').value).toBe('own-1');
     expect(status()).toBe(
-      'Raised wire made: Area on the symbol level. Circle 1 (r=10) set to Raised wire.'.replace(
+      'Raised wire made: Shape as drawn on the symbol level. Circle 1 (r=10) set to Raised wire.'.replace(
         'Circle 1 (r=10)',
         rows()[1].querySelector('.svg-prep-object-name').textContent
       )

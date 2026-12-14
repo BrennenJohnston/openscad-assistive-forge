@@ -68,6 +68,8 @@ import {
   canMakeFrom,
   checkOwnClass,
   classesAbove,
+  isAsDrawn,
+  menuClassName,
   makeOwnClass,
   mapClass,
 } from '../tactile-map/map-classes.js';
@@ -2465,7 +2467,20 @@ export function createDrawingEditor({
   }
 
   const className = (key) =>
+    isDraft && key === 'ignore'
+      ? S.offOption
+      : classRow(key)
+        ? menuClassName(key, ownClasses)
+        : key;
+  // A draft's switches gather its features: the floor's are buildings and
+  // parks, so they keep the table's name, Area.
+  const groupName = (key) =>
     isDraft && key === 'ignore' ? S.offOption : classRow(key)?.name || key;
+  /** A class as the menu offers it; Shape as drawn says its level. */
+  const choiceName = (c) =>
+    isAsDrawn(c.key)
+      ? S.classAtLevel(className(c.key), LEVEL_WORDS[c.level])
+      : className(c.key);
 
   /** A level's word, as the legend under the picture names it. */
   const LEVEL_WORDS = {
@@ -2491,6 +2506,8 @@ export function createDrawingEditor({
       .sort(
         (a, b) =>
           a.level - b.level ||
+          // The plain raise first in each level: the shape as it is.
+          Number(isAsDrawn(b.key)) - Number(isAsDrawn(a.key)) ||
           collator.compare(className(a.key), className(b.key))
       );
     return [...MAP_CLASSES.filter((c) => c.key === 'ignore'), ...named];
@@ -2565,9 +2582,7 @@ export function createDrawingEditor({
     if (level === null || befores.length === 0) return null;
     if (!befores.every((b) => b && levelOf(b) === level)) return null;
     const kind = classRow(next).kind;
-    const above = classesAbove(level, kind, ownClasses).map((c) =>
-      className(c.key)
-    );
+    const above = classesAbove(level, kind, ownClasses).map(choiceName);
     const word = LEVEL_WORDS[level];
     return n === 1
       ? S.sameHeight(className(next), word, above)
@@ -2711,7 +2726,7 @@ export function createDrawingEditor({
       const key = button.dataset.mapClass;
       const shapes = originals.filter((o) => featureClass(o) === key);
       const on = shapes.filter((o) => mapClasses.has(o)).length;
-      button.textContent = S.mapGroupSwitch(className(key), shapes.length);
+      button.textContent = S.mapGroupSwitch(groupName(key), shapes.length);
       button.setAttribute(
         'aria-pressed',
         String(shapes.length > 0 && on === shapes.length)
@@ -2762,7 +2777,7 @@ export function createDrawingEditor({
     const changing = shapes.filter((o) => mapClasses.has(o) !== turnOn);
     if (changing.length === 0) return;
     const before = new Map(changing.map((o) => [o, mapClasses.get(o)]));
-    const name = className(key);
+    const name = groupName(key);
     const write = (pick) => {
       writeClasses(changing, pick);
       filterMapRows();
