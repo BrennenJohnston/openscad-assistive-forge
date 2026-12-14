@@ -63,8 +63,8 @@ describe('a class made on the map', () => {
     expect(check({ level: 4, name: 'Side path' })).toBe('level-range');
   });
 
-  it('is made only from a line class of the table', () => {
-    expect(checkOwnClass([], { base: 'area', level: 2, name: 'Park' })).toBe('base');
+  it('is made only from a line class of the table or Area', () => {
+    expect(checkOwnClass([], { base: 'area', level: 2, name: 'Park' })).toBe('');
     expect(checkOwnClass([], { base: 'stairs', level: 3, name: 'Steps' })).toBe('base');
     expect(checkOwnClass([], { base: 'nothing', level: 2, name: 'X' })).toBe('base');
   });
@@ -184,5 +184,55 @@ describe('a map that carries a class it made', () => {
         (w) => w.code === 'same-form'
       )
     ).toBe(false);
+  });
+});
+
+// A drawing's lines start as Area, the shape as drawn; a class made from
+// Area raises that shape as drawn, one level up.
+describe('a class made from Area', () => {
+  it('is an area at the chosen level, with no line width or style', () => {
+    expect(checkOwnClass([], { base: 'area', level: 2, name: 'Raised wire' })).toBe('');
+    expect(checkOwnClass([], { base: 'area', level: 1, name: 'Raised wire' })).toBe('level-same');
+    // Text keeps its letters by a rule of its own; it is not a base.
+    expect(checkOwnClass([], { base: 'text', level: 3, name: 'Big words' })).toBe('base');
+    const own = makeOwnClass([], { base: 'area', level: 2, name: 'Raised wire' });
+    expect(own).toMatchObject({ key: 'own-1', kind: 'area', level: 2, base: 'area' });
+    expect(own).not.toHaveProperty('widthMm');
+    expect(own).not.toHaveProperty('style');
+    expect(levelsByClass([own])['own-1']).toEqual({ kind: 'area', level: 2 });
+  });
+
+  it('raises the area to its level, outline unchanged, with a key row and a sample at that level', () => {
+    const own = makeOwnClass([], { base: 'area', level: 2, name: 'Raised wire' });
+    const ring = (y) => [
+      [10, y],
+      [90, y],
+      [90, y + 2],
+      [10, y + 2],
+    ];
+    const plan = emptyPlan(100, 100);
+    plan.ownClasses = [own];
+    plan.features.push(
+      { id: 'a', class: 'area', kind: 'area', ring: ring(20), on: true },
+      { id: 'b', class: 'own-1', kind: 'area', ring: ring(60), on: true }
+    );
+    const { rings } = buildLevelRings(plan);
+    expect(rings.level1).toHaveLength(1);
+    expect(rings.level2).toHaveLength(1);
+    const ys = rings.level2[0].map((p) => p.y);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([60, 62]);
+
+    const areas = keyFor(plan).entries.filter((e) => e.kind === 'area');
+    expect(areas.map((e) => [e.name, e.level])).toEqual([
+      ['Area', 1],
+      ['Raised wire', 2],
+    ]);
+    const samples = keyPieces(keyFor(plan), {
+      style: 'raised',
+      braille: estimateBraille,
+    })
+      .flatMap((piece) => piece.plan.features)
+      .filter((f) => f.kind === 'area' && f.id.startsWith('key-sample'));
+    expect(samples.map((f) => featureLevel(f, {})).sort()).toEqual([1, 2]);
   });
 });

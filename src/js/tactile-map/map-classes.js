@@ -401,11 +401,22 @@ export function mapClass(key, own = []) {
 export const OWN_NAME_MAX = 40;
 
 /**
+ * Whether a class of the table can be made into one of the map's own: a
+ * line, or the plain Area a drawn shape starts as. Text keeps its letters
+ * by a rule of its own and a symbol is drawn, not the shape, so neither is.
+ * @param {MapClass|undefined|null} c
+ * @returns {boolean}
+ */
+export function canMakeFrom(c) {
+  return Boolean(c) && (c.kind === 'line' || c.key === 'area');
+}
+
+/**
  * What is wrong with a class a person is making, as a code the editor puts
- * into words, or '' when nothing is. A made class is a line class of the
- * table at another level under a name of its own: the same level would be
- * the same form under two names, and a name another class has would make
- * two key rows read alike.
+ * into words, or '' when nothing is. A made class is a line class or Area
+ * at another level under a name of its own: the same level would be the
+ * same form under two names, and a name another class has would make two
+ * key rows read alike.
  *
  * @param {MapClass[]} own - The classes already made on this map
  * @param {{base: string, level: number, name: string}} made
@@ -413,7 +424,7 @@ export const OWN_NAME_MAX = 40;
  */
 export function checkOwnClass(own, { base, level, name }) {
   const from = MAP_CLASSES.find((c) => c.key === base);
-  if (!from || from.kind !== 'line') return 'base';
+  if (!canMakeFrom(from)) return 'base';
   const words = String(name ?? '').trim();
   if (!words) return 'name-empty';
   if (words.length > OWN_NAME_MAX) return 'name-long';
@@ -427,8 +438,9 @@ export function checkOwnClass(own, { base, level, name }) {
 }
 
 /**
- * A class made on this map from a line class of the table: its width, style
- * and dashes, at the level and under the name the person chose. Checked
+ * A class made on this map from a line class of the table or Area: its
+ * kind, and a line's width, style and dashes, at the level and under the
+ * name the person chose. Checked
  * first with checkOwnClass; numbered in the order made.
  *
  * @param {MapClass[]} own - The classes already made on this map
@@ -441,13 +453,13 @@ export function makeOwnClass(own, { base, level, name }) {
   const row = {
     key: `own-${Math.max(0, ...taken) + 1}`,
     name: String(name).trim(),
-    kind: 'line',
+    kind: from.kind,
     level,
-    widthMm: from.widthMm,
-    style: from.style,
     base,
     source: `made on this map from ${from.name}`,
   };
+  if (from.widthMm !== undefined) row.widthMm = from.widthMm;
+  if (from.style !== undefined) row.style = from.style;
   if (from.dashMm !== undefined) row.dashMm = from.dashMm;
   if (from.dashGapMm !== undefined) row.dashGapMm = from.dashGapMm;
   return row;

@@ -65,6 +65,7 @@ import { createFootWatch } from './messages-bar-foot.js';
 import {
   MAP_CLASSES,
   OWN_NAME_MAX,
+  canMakeFrom,
   checkOwnClass,
   classesAbove,
   makeOwnClass,
@@ -1070,6 +1071,9 @@ export function createDrawingEditor({
     newClassActions
   );
   newClassForm.append(newClassSet);
+  const newClassNote = document.createElement('p');
+  newClassNote.className = 'drawing-editor-new-class-note';
+  newClassNote.hidden = true;
   const shapesBlock = document.createElement('div');
   shapesBlock.className = 'drawing-editor-shapes';
   refs.bulkTools.insertBefore(
@@ -1084,6 +1088,7 @@ export function createDrawingEditor({
     chooseBlock,
     chooseBar,
     newClassForm,
+    newClassNote,
     classHeading,
     refs.objects
   );
@@ -2573,6 +2578,7 @@ export function createDrawingEditor({
   function ensureClassSelects() {
     // A redrawn list took the form away with its row.
     if (!newClassForm.isConnected) closeNewClass(false);
+    if (!newClassNote.isConnected) showNewClassNote(null, null);
     const originals = originalIndices();
     refs.objects.querySelectorAll('.svg-prep-object').forEach((item) => {
       const live = parseInt(item.dataset.index, 10);
@@ -2599,6 +2605,9 @@ export function createDrawingEditor({
       select.setAttribute('aria-label', S.classFor(rowNameOf(item, live)));
       select.value = mapClasses.get(orig) || 'ignore';
       if (!isDraft) ensureRowNewClass(item, select, live);
+      // The Offset grows a charm's shapes; a map's shapes keep their size.
+      const offset = item.querySelector('.svg-prep-offset-input');
+      if (offset) offset.hidden = true;
     });
     ensureChooseChecks();
     paintMapCanvas();
@@ -2630,6 +2639,12 @@ export function createDrawingEditor({
 
   function removeClassSelects() {
     closeNewClass(false);
+    showNewClassNote(null, null);
+    refs.objects
+      .querySelectorAll('.svg-prep-offset-input')
+      .forEach((offset) => {
+        offset.hidden = false;
+      });
     refs.objects
       .querySelectorAll(
         '.drawing-editor-class-select, .drawing-editor-choose-check, .drawing-editor-row-new-class'
@@ -2642,6 +2657,8 @@ export function createDrawingEditor({
 
   /** Every menu to the class its shape has now; focus stays where it is. */
   function syncClassSelects() {
+    // A class changed: why New class did nothing may no longer hold.
+    if (!newClassNote.hidden) showNewClassNote(null, null);
     refs.objects
       .querySelectorAll('.drawing-editor-class-select')
       .forEach((select) => {
@@ -2982,11 +2999,19 @@ export function createDrawingEditor({
    * shape it is for (null for the chosen shapes). */
   let newClassFor = null;
 
-  /** The line class a new class copies: a made class's own, or itself. */
-  function lineBaseOf(key) {
+  /** The class a new class copies: a made class's own, or itself. */
+  function baseOf(key) {
     const row = classRow(key);
-    if (!row || row.kind !== 'line') return null;
-    return row.base || row.key;
+    const base = row?.base || row?.key;
+    return canMakeFrom(classRow(base)) ? base : null;
+  }
+
+  /** Why New class did nothing, under the button pressed; null hides it. */
+  function showNewClassNote(opener, text) {
+    newClassNote.textContent = text || '';
+    newClassNote.hidden = !text;
+    if (text) opener.after(newClassNote);
+    else newClassForm.after(newClassNote);
   }
 
   const classSelectOf = (orig) =>
@@ -2995,11 +3020,15 @@ export function createDrawingEditor({
     );
 
   function openNewClass(opener, { key, orig = null }) {
-    const base = lineBaseOf(key);
+    const base = baseOf(key);
     if (!base) {
-      say(orig === null ? S.newClassNeedsLineChosen : S.newClassNeedsLine);
+      const why =
+        orig === null ? S.newClassNeedsLineChosen : S.newClassNeedsLine;
+      showNewClassNote(opener, why);
+      say(why);
       return;
     }
+    showNewClassNote(opener, null);
     if (newClassFor) closeNewClass(false);
     const from = classRow(base);
     newClassFor = { opener, base, orig };

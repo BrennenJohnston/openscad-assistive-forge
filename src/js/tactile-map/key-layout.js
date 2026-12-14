@@ -199,6 +199,7 @@ function sampleOf(entry, id, [cx, cy]) {
     id,
     class: cls,
     kind: 'area',
+    level: entry.level,
     ring: [
       [cx - 7, cy - 4.5],
       [cx + 7, cy - 4.5],

@@ -106,9 +106,11 @@ Lettering and other marks under 15 mm stay whole, and so does a shape drawn soli
 
 ### A class of your own
 
-A path can stand apart from the others without a change to its shape or its line: give it a class of your own, a line class at another level under a name you choose. In the editor, open the path's **More** and press **New class**. With **Choose several** pressed, **New class** beside **Set class** does the same for the class in its menu and the shapes chosen. Type a name of up to 40 characters, choose the level, and press **Make class**.
+A path can stand apart from the others without a change to its shape or its line: give it a class of your own, its class at another level under a name you choose. A crossing wire that should feel different where it meets the others, or one route raised above the rest, is what this is for. In the editor, open the path's **More** and press **New class**. With **Choose several** pressed, **New class** beside **Set class** does the same for the class in its menu and the shapes chosen. Type a name of up to 40 characters, choose the level, and press **Make class**.
 
-The new class has the width and style of the line class it is made from, Walkway or any other, at the level you chose. The path takes it at once, and one Undo takes that back. The class joins every **Class** menu under its level, so other shapes can have it too, and the key prints it as a row of its own under its name, after the class it was made from.
+A new class is made from **Area**, the class every shape of a drawing starts with, or from a line class. Made from Area, the path keeps the shape it was drawn with and is raised to the level you chose: a wire on the floor level at 1.0 mm stands at 1.8 mm on the symbol level. Made from a line class, Walkway or any other, it keeps that class's width and style. A shape set to Ignore, a symbol or Text has nothing to raise this way, and the line under **New class** says so.
+
+The path takes the new class at once, and one Undo takes that back. The class joins every **Class** menu under its level, so other shapes can have it too, and the key prints it as a row of its own under its name, after the class it was made from.
 
 A name another class has is refused, and the level the class came from is not offered, since that would be one line under two names. A class you make can still feel like another on the same map: Walkway at the symbol level is the same plain 1.5 mm line as Traffic island, and when both are on the map, [the warnings](#the-warnings) say so. The classes you make belong to this drawing's map; one that no shape has when you press **Apply classes** is not kept. New class is in a drawing's editor, not in a draft's.
 

@@ -264,6 +264,7 @@ export function keyFor(plan, settings = {}) {
     kind: 'area',
     classes: [c],
     name: className(c),
+    level: classes[c]?.level ?? 1,
     shape: `a raised area, ${LEVEL_WORDS[classes[c]?.level] || 'low'}`,
   }));
 
