@@ -454,6 +454,57 @@ export function makeOwnClass(own, { base, level, name }) {
 }
 
 /**
+ * The classes a plan made (a drawing map's own), or none.
+ * @param {object} plan
+ * @returns {MapClass[]}
+ */
+export function ownClassesOf(plan) {
+  return Array.isArray(plan?.ownClasses) ? plan.ownClasses : [];
+}
+
+/**
+ * The levels builder's class table with a map's made classes in it: each
+ * reads as the class it was made from does under the symbol set in use,
+ * at its own level, so a set that draws walkways another way draws a
+ * raised walkway that way too.
+ *
+ * @param {Record<string, object>} classes - The builder's table
+ * @param {MapClass[]} own
+ * @returns {Record<string, object>}
+ */
+export function withOwnRows(classes, own) {
+  if (!own.length) return classes;
+  const out = { ...classes };
+  for (const c of own) {
+    if (classes[c.base]) out[c.key] = { ...classes[c.base], level: c.level };
+  }
+  return out;
+}
+
+/** A line style as the same-form warning says it. */
+const STYLE_WORDS = Object.freeze({
+  solid: 'solid',
+  dotted: 'dotted',
+  dashed: 'dashed',
+  double: 'double',
+  ticks: 'ticked',
+  chevrons: 'chevroned',
+  bars: 'barred',
+  beads: 'beaded',
+});
+
+/**
+ * The warning for two classes on one map that feel the same (formTwins).
+ * @param {MapClass} a
+ * @param {MapClass} b
+ * @returns {string}
+ */
+export function sameFormSentence(a, b) {
+  const style = STYLE_WORDS[a.style] || a.style;
+  return `${a.name} and ${b.name} feel the same to a finger: both are a ${style} ${a.widthMm} mm line on level ${a.level}. Put one of them on another level, or use one class for both.`;
+}
+
+/**
  * The pairs of classes on a map that a finger cannot tell apart: the same
  * kind, level, width, style and dashes under two names. A made class can
  * come out so (Walkway raised to level 2 is Traffic island's form); the map

@@ -189,6 +189,9 @@ function sampleOf(entry, id, [cx, cy]) {
       ],
       style: entry.style,
       width: entry.widthMm,
+      // At the map's own level: a key plate's plan does not carry the
+      // classes the map made, and the sample must match the map.
+      level: entry.level,
       on: true,
     };
   }

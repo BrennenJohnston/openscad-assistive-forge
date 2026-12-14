@@ -907,6 +907,8 @@ const MADE_NAME =
  * @param {{w: number, h: number}} [args.leastMm] - The smallest map made: a
  *   drawing under it stands in the middle of one that size, at its own scale
  * @param {string} [args.title]
+ * @param {Array<object>} [args.own] - The classes made on this map
+ *   (makeOwnClass), which a region may carry like the table's
  * @returns {{plan: object, warnings: Array<{code: string, featureId: string, regionKey: string, text: string}>, scale: {unitsPerMm: number}}}
  */
 export function planFromRegions({
@@ -918,6 +920,7 @@ export function planFromRegions({
   mapHeightMm = null,
   leastMm = null,
   title = '',
+  own = [],
 } = {}) {
   const classOf = (region) =>
     classes?.[region.key] ??
@@ -930,7 +933,7 @@ export function planFromRegions({
   const entries = [];
   for (const region of regions) {
     const cls = classOf(region);
-    const def = mapClass(cls);
+    const def = mapClass(cls, own);
     const kind = def ? def.kind : 'ignore';
     for (const ring of region.rings || []) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
@@ -1114,7 +1117,7 @@ export function planFromRegions({
   }
 
   for (const [cls, list] of points) {
-    const def = mapClass(cls);
+    const def = mapClass(cls, own);
     const groups = def?.eachShape
       ? list.map((_, i) => [i])
       : clusterWithin(
@@ -1153,5 +1156,9 @@ export function planFromRegions({
   );
 
   void areaOf;
+  // The classes this map made travel with it, the ones its shapes carry.
+  const carried = new Set(plan.features.map((f) => f.class));
+  const ownCarried = own.filter((c) => carried.has(c.key));
+  if (ownCarried.length) plan.ownClasses = ownCarried;
   return { plan, warnings, scale: { unitsPerMm } };
 }

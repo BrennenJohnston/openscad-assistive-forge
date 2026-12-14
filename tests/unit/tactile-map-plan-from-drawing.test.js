@@ -32,6 +32,7 @@ import {
   withRealWidth,
 } from '../../src/js/tactile-map/plan-from-drawing.js';
 import { validatePlan } from '../../src/js/tactile-map/plan.js';
+import { makeOwnClass } from '../../src/js/tactile-map/map-classes.js';
 import { buildLevelRings } from '../../src/js/tactile-map/levels-svg.js';
 import { BUILT_IN_SYMBOLS } from '../../src/js/tactile-map/symbol-library.js';
 
@@ -345,6 +346,16 @@ describe('a plan from a drawing', () => {
     expect(b.minY).toBeGreaterThanOrEqual(1.5);
     expect(b.maxY).toBeLessThanOrEqual(2.5);
     expect(validatePlan(plan).ok).toBe(true);
+  });
+
+  it('keeps a bar given a class made on the map as a line of that class', () => {
+    const own = makeOwnClass([], { base: 'walkway', level: 2, name: 'Main path' });
+    const { plan } = build(DRAWING, { 0: own.key }, { own: [own] });
+    expect(plan.features).toHaveLength(1);
+    expect(plan.features[0]).toMatchObject({ kind: 'line', class: 'own-1' });
+    expect(validatePlan(plan).ok).toBe(true);
+    // A class the map does not have is no class: the shape stays off.
+    expect(build(DRAWING, { 0: own.key }).plan.features).toHaveLength(0);
   });
 
   it('turns a 20 x 20 square classed area into one area', () => {

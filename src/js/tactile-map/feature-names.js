@@ -13,10 +13,9 @@
  *
  * @license GPL-3.0-or-later
  */
-import { MAP_CLASSES } from './map-classes.js';
+import { mapClass } from './map-classes.js';
 
-const classWord = (key) =>
-  MAP_CLASSES.find((c) => c.key === key)?.name || 'Shape';
+const classWord = (key, own) => mapClass(key, own)?.name || 'Shape';
 
 /** A stop's number as said: "99604;99605" is "99604 and 99605". */
 const refWords = (ref) =>
@@ -128,10 +127,11 @@ export function placeFinder(features = []) {
  * names, for a reader who tells repeats apart by their numbers.
  *
  * @param {object[]} features - a plan's features
- * @param {{ counted?: boolean }} [options]
+ * @param {{ counted?: boolean, own?: object[] }} [options] - `own`: the
+ *   classes the map made (ownClassesOf), named like the table's
  * @returns {string[]}
  */
-export function featureNames(features = [], { counted = true } = {}) {
+export function featureNames(features = [], { counted = true, own = [] } = {}) {
   const nearestName = placeFinder(features);
   const bases = features.map((f) => {
     const what = whatWord(f);
@@ -141,7 +141,7 @@ export function featureNames(features = [], { counted = true } = {}) {
         : f.name;
     }
     if (what && f.ref) return what;
-    const word = what || classWord(f.class);
+    const word = what || classWord(f.class, own);
     const at = anchorOf(f);
     const near = at ? nearestName(at) : null;
     return near ? `${word} near ${near}` : word;
