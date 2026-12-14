@@ -3125,6 +3125,10 @@ export function createDrawingEditor({
     makeNewClass();
   });
   cancelClassBtn.addEventListener('click', () => closeNewClass(true));
+  // A name being typed is no longer the one that was wrong.
+  newClassName.addEventListener('input', () => {
+    if (!newClassError.hidden) showNewClassError('');
+  });
   chooseNewClassBtn.setAttribute('aria-expanded', 'false');
   chooseNewClassBtn.setAttribute('aria-controls', newClassForm.id);
   chooseNewClassBtn.addEventListener('click', () =>

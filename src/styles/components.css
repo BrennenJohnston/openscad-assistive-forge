@@ -18876,7 +18876,7 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 
 .drawing-editor-new-class > fieldset > label {
   display: block;
-  margin-top: var(--space-xs);
+  margin: var(--space-xs) 0 var(--space-2xs);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
 }

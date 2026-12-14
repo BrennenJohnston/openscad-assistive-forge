@@ -1752,6 +1752,11 @@ describe('a class made on the map', () => {
     expect(error.textContent).toBe(
       'There is a class called wall already. Type another name.'
     );
+    // Typing again takes the error away until the next try.
+    nameField().value = 'wall2';
+    nameField().dispatchEvent(new Event('input', { bubbles: true }));
+    expect(error.hidden).toBe(true);
+    expect(nameField().hasAttribute('aria-invalid')).toBe(false);
     expect(form().hidden).toBe(false);
     expect(selectOf(0).value).toBe('walkway');
     make('Main path');
