@@ -2476,11 +2476,15 @@ export function createDrawingEditor({
   // parks, so they keep the table's name, Area.
   const groupName = (key) =>
     isDraft && key === 'ignore' ? S.offOption : classRow(key)?.name || key;
-  /** A class as the menu offers it; Shape as drawn says its level. */
-  const choiceName = (c) =>
-    isAsDrawn(c.key)
-      ? S.classAtLevel(className(c.key), LEVEL_WORDS[c.level])
-      : className(c.key);
+  /**
+   * A class as a sentence names it: Shape as drawn with its level, since
+   * three classes share the name.
+   */
+  const saidName = (key) =>
+    isAsDrawn(key)
+      ? S.classAtLevel(className(key), LEVEL_WORDS[classRow(key).level])
+      : className(key);
+  const choiceName = (c) => saidName(c.key);
 
   /** A level's word, as the legend under the picture names it. */
   const LEVEL_WORDS = {
@@ -2951,7 +2955,7 @@ export function createDrawingEditor({
    */
   function setClasses(origs, cls, { lead = '', focus = null } = {}) {
     const one = origs.length === 1 ? nameOfOriginal(origs[0]) : null;
-    const name = className(cls);
+    const name = saidName(cls);
     const changing = origs.filter(
       (o) => (mapClasses.get(o) || 'ignore') !== cls
     );
@@ -2964,7 +2968,7 @@ export function createDrawingEditor({
         do: () => writeClasses(changing, () => cls),
         undo: () => writeClasses(changing, (o) => before.get(o)),
         undoSentence: one
-          ? S.classReverted(one, className(before.get(origs[0]) || 'ignore'))
+          ? S.classReverted(one, saidName(before.get(origs[0]) || 'ignore'))
           : S.shapesReverted(changing.length),
       });
     }
@@ -3380,7 +3384,7 @@ export function createDrawingEditor({
     const name = nameOfOriginal(orig);
     const cls = mapClasses.get(orig);
     const sentence = cls
-      ? S.mapHighlighting(name, className(cls))
+      ? S.mapHighlighting(name, saidName(cls))
       : S.mapHighlightingUnclassed(name);
     const chosen =
       choosing &&
@@ -3407,10 +3411,10 @@ export function createDrawingEditor({
       paintMapCanvas();
     };
     stack.run({
-      label: S.labelSetClass(name, className(next)),
+      label: S.labelSetClass(name, saidName(next)),
       do: () => write(next),
       undo: () => write(before),
-      undoSentence: S.classReverted(name, className(before)),
+      undoSentence: S.classReverted(name, saidName(before)),
     });
     // The menu speaks its own new value; this only when that value leaves
     // the shape where it was, which a person raising it would not see.

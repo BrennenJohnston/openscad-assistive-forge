@@ -1400,6 +1400,18 @@ describe('choose several', () => {
     several().click();
   }
 
+  it('names the level of Shape as drawn when it sets shapes, since three share the name', async () => {
+    await openChoosing();
+    checks()[0].click();
+    checks()[2].click();
+    setClass('area-symbol');
+    expect(status()).toMatch(/Shape as drawn, symbol level\.$/);
+    undoButton().click();
+    checks()[1].click();
+    setClass('area-top');
+    expect(status()).toBe(`${NAMES[1]} set to Shape as drawn, top level.`);
+  });
+
   it('shows a checkbox on each row, the count, All, None, the classes and Set class while it is pressed, and none of them otherwise', () => {
     openMap();
     expect(several().textContent).toBe('Choose several');
@@ -1473,7 +1485,7 @@ describe('choose several', () => {
     expect(undoButton().disabled).toBe(true);
     checks()[1].click();
     setClass('area');
-    expect(status()).toBe(`${NAMES[1]} set to Shape as drawn.`);
+    expect(status()).toBe(`${NAMES[1]} set to Shape as drawn, floor level.`);
     undoButton().click();
     expect(status()).toBe(S.classReverted(NAMES[1], 'Ignore'));
   });
