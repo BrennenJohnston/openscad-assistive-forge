@@ -1657,3 +1657,238 @@ describe('Crop', () => {
     await vi.waitFor(() => expect(status()).toBe(S.cropNothing));
   });
 });
+
+// A class of the map's own: a line class at another level under a name,
+// so one path stands apart without its shape changing.
+describe('a class made on the map', () => {
+  const find = (selector) => surface.querySelector(selector);
+  const form = () => find('.drawing-editor-new-class');
+  const rowNew = (i) => rows()[i].querySelector('.drawing-editor-row-new-class');
+  const nameField = () => form().querySelector('input[type="text"]');
+  const levels = () =>
+    [...form().querySelectorAll('.drawing-editor-new-class-levels label')].map(
+      (l) => [l.textContent, l.querySelector('input').checked]
+    );
+  const make = (name) => {
+    nameField().value = name;
+    form().requestSubmit();
+  };
+  const undoButton = () => find('.drawing-editor-history [data-action="undo"]');
+
+  it('offers New class in each row\'s More, before Remove from list, and not in a draft', () => {
+    openMap();
+    const panel = rows()[0].querySelector('.svg-prep-more-panel');
+    expect([...panel.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'New class',
+      'Remove from list',
+    ]);
+    expect(rowNew(0).getAttribute('aria-label')).toBe(
+      'New class for Circle 1 (r=10)'
+    );
+    expect(rowNew(0).getAttribute('aria-expanded')).toBe('false');
+    expect(rowNew(0).getAttribute('aria-controls')).toBe(form().id);
+
+    editor.open(THREE, analyzeSvg(THREE), {
+      purpose: 'map',
+      draft: true,
+      features: [0, 1, 2].map((i) => ({ id: `f${i}`, class: 'walkway', kind: 'line', on: true })),
+      onApply: vi.fn(),
+      onKeepOriginal: vi.fn(),
+    });
+    expect(rowNew(0)).toBeNull();
+    expect(find('[data-action="new-class-chosen"]').hidden).toBe(true);
+  });
+
+  it('makes a class from the shape\'s own, at another level, and gives the shape it as one step for Undo', () => {
+    openMap({ initialClasses: { 0: 'walkway', 1: 'walkway' } });
+    rowNew(0).click();
+    expect(form().hidden).toBe(false);
+    expect(rowNew(0).getAttribute('aria-expanded')).toBe('true');
+    // Under the button, in the row's More.
+    expect(rowNew(0).nextElementSibling).toBe(form());
+    expect(form().querySelector('legend').textContent).toBe(
+      'New class from Walkway'
+    );
+    expect(document.activeElement).toBe(nameField());
+    expect(nameField().maxLength).toBe(40);
+    // Walkway's own level is not offered: it would be its form twice.
+    expect(levels()).toEqual([
+      ['Symbol level', true],
+      ['Top level', false],
+    ]);
+
+    make('Main path');
+    expect(form().hidden).toBe(true);
+    expect(rowNew(0).getAttribute('aria-expanded')).toBe('false');
+    expect(selectOf(0).value).toBe('own-1');
+    expect(selectOf(1).value).toBe('walkway');
+    expect(status()).toBe(
+      'Main path made: Walkway on the symbol level. Circle 1 (r=10) set to Main path.'
+    );
+    expect(document.activeElement).toBe(selectOf(0));
+    // Every menu has it, under the symbol level, A to Z there.
+    for (const select of [selectOf(1), find('.drawing-editor-choose-class')]) {
+      const option = select.querySelector('option[value="own-1"]');
+      expect(option.textContent).toBe('Main path, symbol level');
+      expect(option.parentElement.dataset.level).toBe('2');
+    }
+
+    undoButton().click();
+    expect(selectOf(0).value).toBe('walkway');
+  });
+
+  it('says what is wrong with the name at the field, and keeps the form open', () => {
+    openMap({ initialClasses: { 0: 'walkway' } });
+    rowNew(0).click();
+    make('   ');
+    const error = form().querySelector('.drawing-editor-new-class-error');
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toBe('Type a name for the class.');
+    expect(nameField().getAttribute('aria-invalid')).toBe('true');
+    expect(nameField().getAttribute('aria-describedby').split(' ')).toContain(error.id);
+    // The field had focus, so the sentence is said too.
+    expect(status()).toBe('Type a name for the class.');
+    make('wall');
+    expect(error.textContent).toBe(
+      'There is a class called wall already. Type another name.'
+    );
+    expect(form().hidden).toBe(false);
+    expect(selectOf(0).value).toBe('walkway');
+    make('Main path');
+    expect(selectOf(0).value).toBe('own-1');
+    // A second open starts clean.
+    rowNew(0).click();
+    expect(error.hidden).toBe(true);
+    expect(nameField().hasAttribute('aria-invalid')).toBe(false);
+    // From a made class: its own class, Walkway, is the one copied.
+    expect(form().querySelector('legend').textContent).toBe(
+      'New class from Walkway'
+    );
+  });
+
+  it('closes on Cancel and on Escape, focus back on its button, and makes nothing', () => {
+    openMap({ initialClasses: { 0: 'walkway' } });
+    rowNew(0).click();
+    nameField().value = 'Main path';
+    form().querySelector('[data-action="cancel-new-class"]').click();
+    expect(form().hidden).toBe(true);
+    expect(document.activeElement).toBe(rowNew(0));
+    rowNew(0).click();
+    const press = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    nameField().dispatchEvent(press);
+    expect(form().hidden).toBe(true);
+    expect(document.activeElement).toBe(rowNew(0));
+    // The editor stays open: the press closed the innermost thing only.
+    expect(surface.hidden).toBe(false);
+    expect(selectOf(0).querySelector('option[value="own-1"]')).toBeNull();
+  });
+
+  it('comes back under the bar when the list is drawn again while it is open', async () => {
+    openMap({ initialClasses: { 0: 'walkway' } });
+    rowNew(0).click();
+    rows()[2].querySelector('.svg-prep-object-delete').click();
+    expect(rows()).toHaveLength(2);
+    // The rows' controls are put back as the list is redrawn.
+    await vi.waitFor(() => expect(form()).not.toBeNull());
+    expect(form().hidden).toBe(true);
+    expect(find('.drawing-editor-choose-bar').nextElementSibling).toBe(form());
+    rowNew(0).click();
+    make('Main path');
+    expect(selectOf(0).value).toBe('own-1');
+  });
+
+  it('says a new class is made from a line class, on a shape that has none', () => {
+    openMap({ initialClasses: { 1: 'area' } });
+    rowNew(0).click();
+    expect(form().hidden).toBe(true);
+    expect(status()).toBe(S.newClassNeedsLine);
+    rowNew(1).click();
+    expect(form().hidden).toBe(true);
+  });
+
+  it('beside Set class, makes the class from the menu\'s and gives the chosen shapes it', async () => {
+    openMap();
+    find('[data-action="choose-several"]').click();
+    const menu = find('.drawing-editor-choose-class');
+    const newBtn = find('[data-action="new-class-chosen"]');
+    expect(newBtn.textContent).toBe('New class');
+    menu.value = 'ignore';
+    newBtn.click();
+    expect(form().hidden).toBe(true);
+    expect(status()).toBe(S.newClassNeedsLineChosen);
+
+    menu.value = 'wall';
+    newBtn.click();
+    expect(find('.drawing-editor-choose-bar').nextElementSibling).toBe(form());
+    expect(levels()).toEqual([
+      ['Floor level', false],
+      ['Symbol level', true],
+    ]);
+    // None chosen yet: the class is made and waits in the menu.
+    make('Fence');
+    expect(menu.value).toBe('own-1');
+    expect(status()).toBe(
+      'Fence made: Wall on the symbol level. Choose shapes, then Set class.'
+    );
+    expect(document.activeElement).toBe(menu);
+
+    const checks = rows().map((r) =>
+      r.querySelector('.drawing-editor-choose-check input')
+    );
+    checks[0].click();
+    checks[2].click();
+    menu.value = 'wall';
+    newBtn.click();
+    form().querySelectorAll('.drawing-editor-new-class-levels input')[0].click();
+    make('Low wall');
+    expect([0, 1, 2].map((i) => selectOf(i).value)).toEqual([
+      'own-2',
+      'ignore',
+      'own-2',
+    ]);
+    expect(status()).toBe(
+      'Low wall made: Wall on the floor level. 2 shapes set to Low wall.'
+    );
+  });
+
+  it('hands back on Apply the made classes a shape carries, and opens with them again', async () => {
+    openMap({ initialClasses: { 0: 'walkway', 1: 'walkway' } });
+    rowNew(0).click();
+    make('Main path');
+    rowNew(1).click();
+    make('Side path');
+    choose(1, 'walkway');
+    applyButton().click();
+    await vi.waitFor(() => expect(onApply).toHaveBeenCalled());
+    const result = onApply.mock.calls[0][0];
+    expect(result.regions.map((r) => r.class)).toEqual([
+      'own-1',
+      'walkway',
+      'ignore',
+    ]);
+    // Side path is on no shape: it is not kept.
+    expect(result.ownClasses.map((c) => [c.key, c.name, c.level, c.base])).toEqual([
+      ['own-1', 'Main path', 2, 'walkway'],
+    ]);
+
+    openMap({
+      initialClasses: { 0: 'own-1' },
+      ownClasses: result.ownClasses,
+    });
+    expect(selectOf(0).value).toBe('own-1');
+    expect(selectOf(0).selectedOptions[0].textContent).toBe(
+      'Main path, symbol level'
+    );
+    // The next one made after it is numbered after it.
+    rowNew(1).click();
+    expect(form().hidden).toBe(true);
+    choose(1, 'curb');
+    rowNew(1).click();
+    make('Fence');
+    expect(selectOf(1).value).toBe('own-2');
+  });
+});

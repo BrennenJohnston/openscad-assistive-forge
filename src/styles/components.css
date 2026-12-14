@@ -18832,6 +18832,131 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   outline-offset: 2px;
 }
 
+/* New class: the button in a row's More and beside Set class, and the one
+   form both open, under the button that opened it. */
+.drawing-editor-row-new-class,
+.drawing-editor-new-class-btn,
+.drawing-editor-new-class .btn {
+  min-height: var(--size-touch-target);
+  min-width: var(--size-touch-target);
+}
+
+.drawing-editor-new-class-btn[aria-expanded='true'],
+.drawing-editor-row-new-class[aria-expanded='true'] {
+  background: var(--color-hover-bg);
+  border-color: var(--color-accent);
+}
+
+.drawing-editor-new-class {
+  flex: 1 1 100%;
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-bg-secondary);
+}
+
+.drawing-editor-new-class[hidden] {
+  display: none;
+}
+
+.drawing-editor-new-class fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.drawing-editor-new-class > fieldset > legend {
+  padding: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.drawing-editor-new-class > fieldset > label {
+  display: block;
+  margin-top: var(--space-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.drawing-editor-new-class input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-touch-target);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.drawing-editor-new-class input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.drawing-editor-new-class input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.drawing-editor-new-class-hint,
+.drawing-editor-new-class-error {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.drawing-editor-new-class-error {
+  color: var(--color-error-text);
+  font-weight: 600;
+}
+
+.drawing-editor-new-class-error[hidden] {
+  display: none;
+}
+
+.drawing-editor-new-class .drawing-editor-new-class-levels {
+  margin-top: var(--space-xs);
+}
+
+.drawing-editor-new-class-levels legend {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+/* Each level a 44 px target around its radio. */
+.drawing-editor-new-class-levels label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--size-touch-target);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.drawing-editor-new-class-levels input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.drawing-editor-new-class-levels input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.drawing-editor-new-class-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
 .drawing-editor-class-heading {
   margin: 0 0 var(--space-xs);
   font-size: var(--font-size-sm);

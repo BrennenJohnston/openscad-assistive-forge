@@ -93,6 +93,7 @@ import {
   settingsForSet,
 } from './levels-svg.js';
 import { keyFor, keySentence, keyText } from './map-key.js';
+import { ownClassesOf } from './map-classes.js';
 import { numberNamed, withoutNumbers } from './map-numbers.js';
 import { keyLabel, keyPieces, keyRows, KEY_LETTER_MM } from './key-layout.js';
 import { join3mf, joinStl, layKeyOnBeds } from './key-beds.js';
@@ -2312,6 +2313,7 @@ class MapPanel {
         purpose: 'map',
         sourceName: shown.name,
         initialClasses: shown.classes,
+        ownClasses: shown.ownClasses || [],
         levelTops: this.levelTops(),
         designWidthMm: this.widthOf(shown),
         designWidthKnown: true,
@@ -2365,6 +2367,9 @@ class MapPanel {
     if (!this.drawing) return;
     this.drawing.regions = regions;
     this.drawing.classes = classesOf(regions);
+    this.drawing.ownClasses = Array.isArray(result?.ownClasses)
+      ? result.ownClasses
+      : [];
     this.drawing.asDrawn = false;
     this.source = 'drawing';
     this.rebuildFromDrawing();
@@ -2379,6 +2384,7 @@ class MapPanel {
       this.drawingWidthMm > 0 ? this.drawingWidthMm : this.plan.size.w;
     const { plan, warnings } = planFromRegions({
       regions: drawing.regions,
+      own: drawing.ownClasses || [],
       box: drawing.box,
       scale: scaleFromWidth(drawing.box, widthMm),
       mapWidthMm: widthMm,
@@ -4111,6 +4117,8 @@ class MapPanel {
         ? ADDRESS_STRINGS.routeName(route.from, route.to)
         : ADDRESS_STRINGS.draftName(place),
       initialClasses,
+      // A drawing map's own classes, named as it named them.
+      ownClasses: ownClassesOf(opened),
       levelTops: this.levelTops(),
       features: rows,
       mmPerM: opened.meta?.geo?.mmPerM ?? null,

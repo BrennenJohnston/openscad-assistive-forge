@@ -52,6 +52,17 @@ describe('what a step keeps of the map', () => {
     expect(map.drawing.asDrawn).toBe(true);
   });
 
+  it("takes back a class the map made, with the classes that used it", () => {
+    const fence = { key: 'own-1', name: 'Fence', kind: 'line', level: 2 };
+    const map = panel();
+    const kept = takeWork(map);
+    map.drawing.classes = { 0: 'own-1' };
+    map.drawing.ownClasses = [fence];
+    putWork(map, kept);
+    expect(map.drawing.classes).toBeUndefined();
+    expect(map.drawing.ownClasses).toBeUndefined();
+  });
+
   it('is not changed by what the panel does after it went back', () => {
     const map = panel();
     const kept = takeWork(map);
