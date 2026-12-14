@@ -2599,10 +2599,10 @@ test.describe('the map purpose on its canvas', () => {
     const statusLine = page.locator(
       '#drawingEditorSurface .drawing-editor-status'
     );
-    await expect(statusLine).toHaveText(/, Area\.$/);
+    await expect(statusLine).toHaveText(/, Shape as drawn\.$/);
     const first = await statusLine.textContent();
     await page.keyboard.press('ArrowRight');
-    await expect(statusLine).toHaveText(/, Area\.$/);
+    await expect(statusLine).toHaveText(/, Shape as drawn\.$/);
     expect(await statusLine.textContent()).not.toBe(first);
 
     // A click on a shape: its row's Class menu takes the focus.
