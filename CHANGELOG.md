@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.12.0] - 2026-12-13
+
 ### Added
 
 - A charm's or a Logo Plate's drawing editor gives each shape one menu: its
