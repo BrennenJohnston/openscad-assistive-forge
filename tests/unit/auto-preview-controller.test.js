@@ -834,6 +834,39 @@ describe('AutoPreviewController', () => {
     })
   })
 
+  describe('a full render after its files or libraries change', () => {
+    const params = { width: 20 }
+
+    beforeEach(async () => {
+      renderController.renderFull = vi.fn().mockResolvedValue({
+        stl: new ArrayBuffer(16),
+        stats: { triangles: 42 },
+        format: 'stl'
+      })
+      await controller.renderFull(params)
+      expect(controller.getCurrentFullSTL(params)).not.toBeNull()
+    })
+
+    it('is no longer offered once a project file changes', () => {
+      controller.setProjectFiles(new Map([['part.scad', 'sphere(2);']]), 'main.scad')
+      expect(controller.getCurrentFullSTL(params)).toBeNull()
+      expect(controller.needsFullRender(params)).toBe(true)
+    })
+
+    it('is no longer offered once the libraries change', () => {
+      controller.setEnabledLibraries([{ id: 'BOSL2', path: '/libraries/BOSL2' }])
+      expect(controller.getCurrentFullSTL(params)).toBeNull()
+      expect(controller.needsFullRender(params)).toBe(true)
+    })
+
+    it('is rendered again, not served from the old cache, on the next Generate', async () => {
+      controller.setProjectFiles(new Map([['part.scad', 'sphere(2);']]), 'main.scad')
+      const result = await controller.renderFull(params)
+      expect(result.cached).not.toBe(true)
+      expect(renderController.renderFull).toHaveBeenCalledTimes(2)
+    })
+  })
+
   describe('Full Render Preview Updates', () => {
     it('preserves an existing color preview during STL generate', async () => {
       const params = { width: 20 }
