@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shape as drawn**, the first choice under each level of a map's Class
   menu, raises a shape just as it is to the floor, symbol or top level.
 
+### Fixed
+
+- Save no longer says a project was saved when the browser could not store
+  it, and a first save that could not store a large project's files keeps no
+  half-saved copy. Typing done while a save works stays marked unsaved.
+
 ## [5.12.0] - 2026-12-13
 
 ### Added

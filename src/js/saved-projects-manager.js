@@ -436,7 +436,17 @@ async function saveToIndexedDB(project) {
           const objectStore = transaction.objectStore(STORE_NAME);
           const request = objectStore.put(project);
 
-          request.onsuccess = () => resolve();
+          // Stored only once the transaction commits: a quota abort can
+          // come after the request itself has succeeded.
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () =>
+            reject(transaction.error || request.error);
+          transaction.onabort = () =>
+            reject(
+              transaction.error ||
+                request.error ||
+                new Error('The browser stopped the write before it was stored')
+            );
           request.onerror = () => reject(request.error);
         } catch (error) {
           db = null;
@@ -472,7 +482,17 @@ async function deleteFromIndexedDB(id) {
           const objectStore = transaction.objectStore(STORE_NAME);
           const request = objectStore.delete(id);
 
-          request.onsuccess = () => resolve();
+          // Stored only once the transaction commits: a quota abort can
+          // come after the request itself has succeeded.
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () =>
+            reject(transaction.error || request.error);
+          transaction.onabort = () =>
+            reject(
+              transaction.error ||
+                request.error ||
+                new Error('The browser stopped the write before it was stored')
+            );
           request.onerror = () => reject(request.error);
         } catch (error) {
           db = null;
@@ -749,6 +769,30 @@ export async function listSavedProjects() {
 }
 
 /**
+ * Remove what a failed first save wrote: its record and any file batches
+ * that landed before the failure. The save is already reported as failed;
+ * a cleanup that fails too is logged.
+ * @param {string} id
+ */
+async function discardPartialSave(id) {
+  try {
+    await deleteFromIndexedDB(id);
+  } catch (error) {
+    console.error(
+      '[Saved Projects] Could not remove a partly saved project:',
+      error
+    );
+  }
+  const files = await deleteAllProjectFiles(id);
+  if (files && files.success === false) {
+    console.error(
+      "[Saved Projects] Could not remove a partly saved project's files:",
+      files.error
+    );
+  }
+}
+
+/**
  * Save a new project
  * @param {Object} options - Project details
  * @param {string} options.name - Display name
@@ -759,7 +803,8 @@ export async function listSavedProjects() {
  * @param {Object} [options.projectFiles] - Optional: zip files map
  * @param {string} [options.notes] - Optional: user notes
  * @param {string} [options.folderId] - Optional: parent folder ID (null = root)
- * @returns {Promise<{success: boolean, id?: string, error?: string}>}
+ * @returns {Promise<{success: boolean, id?: string, error?: string, reported?: boolean}>}
+ *   `reported` is true when the failure was already shown to the person.
  */
 export async function saveProject({
   name,
@@ -885,7 +930,11 @@ export async function saveProject({
             projectName: project.name,
             error: indexedDbError,
           });
-          return { success: false, error: indexedDbError.message };
+          return {
+            success: false,
+            error: indexedDbError.message,
+            reported: true,
+          };
         }
         console.error(
           '[Saved Projects] IndexedDB save failed:',
@@ -897,13 +946,16 @@ export async function saveProject({
           useBatchedStorage ||
           projectForLS.projectFiles !== project.projectFiles;
         if (contentLost) {
-          // The LS copy is metadata-only (batched or stripped contents never
-          // reach LS) — the user must know their files were not saved.
-          reportPersistenceFailure({
-            op: 'saveProject',
-            projectName: project.name,
-            error: indexedDbError,
-          });
+          // Batched or stripped contents never reach localStorage, so the
+          // save failed: keep nothing, or a record would open without its
+          // files. The caller says so.
+          await discardPartialSave(project.id);
+          return {
+            success: false,
+            error:
+              indexedDbError?.message ||
+              'The project files could not be stored',
+          };
         }
         const projects = getFromLocalStorage();
         projects.push(projectForLS);
@@ -1221,8 +1273,12 @@ export async function updateProject({
       };
     }
 
+    // Without IndexedDB, localStorage is the store, not a mirror: it keeps
+    // the whole record, and its failure is the update's.
+    const localStorageIsTheStore = !(storageType === 'indexeddb' && db);
+
     // Save updated project with dual-write
-    if (storageType === 'indexeddb' && db) {
+    if (!localStorageIsTheStore) {
       try {
         if (filesForBatchedStore !== null) {
           await deleteAllProjectFiles(id);
@@ -1240,13 +1296,16 @@ export async function updateProject({
         return {
           success: false,
           error: indexedDbError.message || 'Failed to persist project update',
+          reported: true,
         };
       }
     }
 
     // Also update localStorage (dual-write)
     const lsProjects = getFromLocalStorage();
-    const lsRecord = stripLargeProjectFilesForLS(record);
+    const lsRecord = localStorageIsTheStore
+      ? record
+      : stripLargeProjectFilesForLS(record);
     const index = lsProjects.findIndex((p) => p.id === id);
     if (index >= 0) {
       lsProjects[index] = lsRecord;
@@ -1256,8 +1315,16 @@ export async function updateProject({
     try {
       saveToLocalStorage(lsProjects);
     } catch (lsError) {
+      if (localStorageIsTheStore) {
+        reportPersistenceFailure({
+          op: 'updateProject',
+          projectName: record.name,
+          error: lsError,
+        });
+        return { success: false, error: lsError.message, reported: true };
+      }
       console.warn(
-        '[Saved Projects] localStorage update failed:',
+        '[Saved Projects] localStorage mirror update failed:',
         lsError.message
       );
     }
