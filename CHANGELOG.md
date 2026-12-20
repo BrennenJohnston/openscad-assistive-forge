@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Download and File > Export no longer hand over a file made before an edit
+  in the code editor, a change to one of the project's files, or a library
+  switched on or off. Those changes now ask for Generate again.
 - A tactile map no longer uses map data that an Overpass server stopped
   partway through its time or memory limit. The pull asks the next server,
   then waits and tries again, as when a server does not answer.
