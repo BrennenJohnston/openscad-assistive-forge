@@ -657,13 +657,26 @@ class BraillePanel {
     const field = this.refs.fieldInput;
     if (!field) return;
 
+    // A layout still waiting on the text just typed would start during this
+    // pass's wait, read the editor as it stands and take this pass's turn.
+    // This pass lays out the same text and runs the layout when it is done.
+    // The editor is left alone until the new braille is ready, so a failure
+    // or a newer change keeps what is in it.
+    clearTimeout(this.debounceTimer);
+    try {
+      await this.fillBrailleFieldRows(field);
+    } catch (error) {
+      this.scheduleLayout(0);
+      throw error;
+    }
+  }
+
+  /** @param {HTMLTextAreaElement} field The braille editor */
+  async fillBrailleFieldRows(field) {
     const seq = ++this.layoutSeq;
     let rows;
 
     if (this.mode === 'sign') {
-      // Clear first so the editor does not divert this pass down the
-      // verbatim path and refill itself from its own contents.
-      field.value = '';
       const { layout } = await this.buildSignLayout();
       if (seq !== this.layoutSeq) return;
       rows = layout.brailleRows;
