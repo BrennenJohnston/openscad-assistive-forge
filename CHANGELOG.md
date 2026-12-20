@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Download and File > Export no longer hand over a file made before an edit
+  in the code editor, a change to one of the project's files, or a library
+  switched on or off. Those changes now ask for Generate again.
 - After the site updates, opening a tool in a project that was already open
   no longer reloads the page and loses work. The update banner appears
   instead, and you choose when to refresh.

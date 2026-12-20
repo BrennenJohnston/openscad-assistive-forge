@@ -1397,3 +1397,73 @@ describe('URL fragment discipline', () => {
     })
   })
 })
+
+describe('render inputs revision', () => {
+  let state
+
+  beforeEach(() => {
+    state = new StateManager({
+      uploadedFile: { name: 'a.scad', content: 'cube(1);' },
+      projectFiles: null,
+      mainFilePath: 'a.scad',
+      parameters: { w: 1 },
+      defaults: { w: 1 },
+    })
+  })
+
+  it('goes up when the source changes', () => {
+    const before = state.getRenderInputsRevision()
+    state.setState({ uploadedFile: { name: 'a.scad', content: 'cube(2);' } })
+    expect(state.getRenderInputsRevision()).toBeGreaterThan(before)
+  })
+
+  it('goes up when another file opens under a new name', () => {
+    const before = state.getRenderInputsRevision()
+    state.setState({ uploadedFile: { name: 'b.scad', content: 'cube(1);' } })
+    expect(state.getRenderInputsRevision()).toBeGreaterThan(before)
+  })
+
+  it('stays when the same source is written again', () => {
+    const before = state.getRenderInputsRevision()
+    state.setState({ uploadedFile: { name: 'a.scad', content: 'cube(1);' } })
+    expect(state.getRenderInputsRevision()).toBe(before)
+  })
+
+  it('goes up whenever the project files are written, even the same map changed in place', () => {
+    const files = new Map([['part.scad', 'sphere(1);']])
+    state.setState({ projectFiles: files })
+    const before = state.getRenderInputsRevision()
+    files.set('part.scad', 'sphere(2);')
+    state.setState({ projectFiles: files })
+    expect(state.getRenderInputsRevision()).toBeGreaterThan(before)
+  })
+
+  it('goes up when the main file changes, and stays when it is written unchanged', () => {
+    const before = state.getRenderInputsRevision()
+    state.setState({ mainFilePath: 'a.scad' })
+    expect(state.getRenderInputsRevision()).toBe(before)
+    state.setState({ mainFilePath: 'b.scad' })
+    expect(state.getRenderInputsRevision()).toBeGreaterThan(before)
+  })
+
+  it('stays when only parameters or other fields change', () => {
+    const before = state.getRenderInputsRevision()
+    state.setState({ parameters: { w: 2 } })
+    state.setState({ outputFormat: 'obj', stl: null, generatedOutput: null })
+    expect(state.getRenderInputsRevision()).toBe(before)
+  })
+
+  it('goes up when told the libraries changed', () => {
+    const before = state.getRenderInputsRevision()
+    state.noteRenderInputsChanged()
+    expect(state.getRenderInputsRevision()).toBeGreaterThan(before)
+  })
+
+  it('is not part of the state, so it never reaches history, the link or the draft', () => {
+    state.setState({ uploadedFile: { name: 'a.scad', content: 'cube(3);' } })
+    expect(Object.values(state.getState())).not.toContain(
+      state.getRenderInputsRevision()
+    )
+    expect(Object.keys(state.getState()).some((k) => /revision/i.test(k))).toBe(false)
+  })
+})
