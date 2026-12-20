@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shape as drawn**, the first choice under each level of a map's Class
   menu, raises a shape just as it is to the floor, symbol or top level.
 
+### Fixed
+
+- A tactile map no longer uses map data that an Overpass server stopped
+  partway through its time or memory limit. The pull asks the next server,
+  then waits and tries again, as when a server does not answer.
+
 ## [5.12.0] - 2026-12-13
 
 ### Added
