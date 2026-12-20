@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Download and File > Export no longer hand over a file made before an edit
+  in the code editor, a change to one of the project's files, or a library
+  switched on or off. Those changes now ask for Generate again.
 - **Translate to braille** keeps the braille you corrected by hand on a sign
   when the translation fails or the text changes while it works, and a press
   right after typing translates the text you just typed on a sign, a card or
