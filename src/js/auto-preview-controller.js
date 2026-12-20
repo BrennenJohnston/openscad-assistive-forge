@@ -218,6 +218,8 @@ export class AutoPreviewController {
    */
   setEnabledLibraries(libraries) {
     this.enabledLibraries = libraries || [];
+    // The full render was made against the libraries before this call.
+    this.clearFullRender();
   }
 
   /**
@@ -370,7 +372,9 @@ export class AutoPreviewController {
     // parameters stay the same (e.g., preset aliasing swaps openings files).
     // Clear the preview cache so the next render dispatches to the worker
     // with the updated file set rather than serving a stale cached result.
+    // The full render was made from the old files too.
     this.clearPreviewCache();
+    this.clearFullRender();
     if (this.currentPreviewKey) {
       this.setState(PREVIEW_STATE.STALE);
     }
@@ -1340,6 +1344,14 @@ export class AutoPreviewController {
     this.previewParamHash = null;
     this.previewCacheKey = null;
     this.renderingPreview = null;
+    this.clearFullRender();
+  }
+
+  /**
+   * Forget the full-quality render. Its cache is keyed on parameters alone,
+   * so whatever else it was made from (files, libraries) has to drop it here.
+   */
+  clearFullRender() {
     this.fullRenderParamHash = null;
     this.fullQualitySTL = null;
     this.fullQualityFormat = null;
@@ -1563,12 +1575,7 @@ export class AutoPreviewController {
         // Never leave OFF bytes where the download path expects STL: clear
         // the cached artifact entirely and fail loudly. Returning the OFF
         // result here would make the app silently save OFF bytes as .stl.
-        this.fullQualitySTL = null;
-        this.fullQualityFormat = null;
-        this.fullQualityStats = null;
-        this.fullQualityKey = null;
-        this.fullRenderParamHash = null;
-        this.fullQualityConsoleOutput = null;
+        this.clearFullRender();
         const exportError = new Error(
           `STL export render failed: ${stlError.message}`
         );
