@@ -29,7 +29,11 @@ So this is my attempt at removing a few of those barriers and hopefully opening 
 - **Previews the model** (Three.js) and lets you orbit/pan/zoom
 - **Exports** STL/OBJ/OFF/AMF, plus SVG/DXF for laser cutting
 - **Supports multi-file projects** via `.zip` (for `include` / `use`)
-- **Keeps everything local** (no accounts, no uploads, no backend)
+- **Keeps your designs local** (no accounts, no uploads, no backend). The
+  Tactile Map Designer asks OpenStreetMap services for map data when you
+  press its buttons;
+  [Site Facts](docs/deploying/SITE_FACTS.md#what-the-site-connects-to)
+  lists every one.
 
 ## Built-in tools
 
