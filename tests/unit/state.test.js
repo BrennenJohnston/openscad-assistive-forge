@@ -432,6 +432,102 @@ describe('State Management', () => {
       vi.useRealTimers()
     })
 
+    describe("a project's other files", () => {
+      const project = () => ({
+        uploadedFile: { name: 'project.zip', content: 'include <part.scad>\npart(size);' },
+        projectFiles: new Map([
+          ['main.scad', 'include <part.scad>\npart(size);'],
+          ['part.scad', 'module part(s) { cube(s); }'],
+        ]),
+        mainFilePath: 'main.scad',
+        parameters: { size: 17 },
+        defaults: { size: 10 },
+      })
+      const kept = () => JSON.parse(localStorage.getItem(state.localStorageKey))
+
+      it('are kept in the draft with the main file they belong to', () => {
+        vi.useFakeTimers()
+        state.setState(project())
+        vi.advanceTimersByTime(2000)
+        vi.useRealTimers()
+        expect(kept().projectFiles).toEqual({
+          'main.scad': 'include <part.scad>\npart(size);',
+          'part.scad': 'module part(s) { cube(s); }',
+        })
+        expect(kept().mainFilePath).toBe('main.scad')
+        expect(kept().projectFilesLeftOut).toBeUndefined()
+      })
+
+      it('an edit to one of them alone is worth a draft', () => {
+        vi.useFakeTimers()
+        state.setState({
+          ...project(),
+          parameters: { size: 10 },
+          projectFilesEdited: true,
+        })
+        vi.advanceTimersByTime(2000)
+        vi.useRealTimers()
+        expect(kept().projectFiles['part.scad']).toBe('module part(s) { cube(s); }')
+      })
+
+      it('past the draft budget they are left out, and the draft says so', () => {
+        vi.useFakeTimers()
+        const big = project()
+        big.projectFiles.set('big.dat', 'x'.repeat(6 * 1024 * 1024))
+        state.setState(big)
+        vi.advanceTimersByTime(2000)
+        vi.useRealTimers()
+        expect(kept().projectFiles).toBeUndefined()
+        expect(kept().projectFilesLeftOut).toBe(true)
+        expect(kept().fileContent).toBe('include <part.scad>\npart(size);')
+      })
+
+      it('when the browser refuses them, the main file is still kept', () => {
+        vi.useFakeTimers()
+        const original = localStorage.setItem.getMockImplementation()
+        localStorage.setItem.mockImplementation((key, value) => {
+          if (key === state.localStorageKey && value.includes('"projectFiles"')) {
+            throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+          }
+          return original(key, value)
+        })
+        try {
+          state.setState(project())
+          vi.advanceTimersByTime(2000)
+        } finally {
+          localStorage.setItem.mockImplementation(original)
+          vi.useRealTimers()
+        }
+        expect(kept().projectFiles).toBeUndefined()
+        expect(kept().projectFilesLeftOut).toBe(true)
+        expect(kept().parameters).toEqual({ size: 17 })
+      })
+
+      it('a draft with its files reads back', async () => {
+        vi.useFakeTimers()
+        state.setState(project())
+        vi.advanceTimersByTime(2000)
+        vi.useRealTimers()
+        const loaded = await state.loadFromLocalStorage()
+        expect(loaded.projectFiles['part.scad']).toBe('module part(s) { cube(s); }')
+        expect(loaded.mainFilePath).toBe('main.scad')
+      })
+
+      it('a draft whose files are not a file map is refused', async () => {
+        localStorage.setItem(
+          state.localStorageKey,
+          JSON.stringify({
+            version: '1.0.0',
+            timestamp: Date.now(),
+            fileName: 'project.zip',
+            fileContent: 'part();',
+            projectFiles: 'part.scad',
+          })
+        )
+        expect(await state.loadFromLocalStorage()).toBeNull()
+      })
+    })
+
     it('should save draft to localStorage after debounce', () => {
       vi.useFakeTimers()
       

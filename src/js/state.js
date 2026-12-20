@@ -6,6 +6,7 @@
 import { announce, announceImmediate } from './announcer.js';
 import { getAppPrefKey } from './storage-keys.js';
 import { disableKeepingFocus } from './focus-trap.js';
+import { STORAGE_LIMITS } from './validation-constants.js';
 
 /**
  * Parameter History Manager for Undo/Redo functionality
@@ -294,7 +295,8 @@ export class StateManager {
       return;
     }
     // A draft is worth a question on the next visit only once something
-    // changed: a parameter away from its default, or an edit to the code.
+    // changed: a parameter away from its default, or an edit to the code or
+    // to one of the project's other files.
     const defaults = this.state.defaults || {};
     const derived = new Set(this.derivedParameters?.() || []);
     const parameterChanged = Object.keys(defaults).some(
@@ -302,7 +304,11 @@ export class StateManager {
         !derived.has(k) &&
         JSON.stringify(this.state.parameters[k]) !== JSON.stringify(defaults[k])
     );
-    if (!parameterChanged && this.state.sourceEdited !== true) {
+    if (
+      !parameterChanged &&
+      this.state.sourceEdited !== true &&
+      this.state.projectFilesEdited !== true
+    ) {
       return;
     }
 
@@ -315,7 +321,33 @@ export class StateManager {
         parameters: this.state.parameters,
         defaults: this.state.defaults,
         manifestOrigin: this.state.manifestOrigin || null,
+        mainFilePath: this.state.mainFilePath || null,
       };
+
+      // A project of several files needs them all to open again. Past the
+      // draft budget, or when the browser refuses them, the draft keeps the
+      // main file and says the others were left out.
+      const files =
+        this.state.projectFiles instanceof Map &&
+        this.state.projectFiles.size > 0
+          ? Object.fromEntries(this.state.projectFiles)
+          : null;
+      if (files) {
+        const whole = JSON.stringify({ ...draft, projectFiles: files });
+        if (whole.length <= STORAGE_LIMITS.MAX_DRAFT_SIZE) {
+          try {
+            localStorage.setItem(this.localStorageKey, whole);
+            console.log('Draft saved to localStorage');
+            return;
+          } catch (error) {
+            console.warn(
+              'The draft with its project files did not fit; keeping the main file:',
+              error
+            );
+          }
+        }
+        draft.projectFilesLeftOut = true;
+      }
 
       localStorage.setItem(this.localStorageKey, JSON.stringify(draft));
       console.log('Draft saved to localStorage');
