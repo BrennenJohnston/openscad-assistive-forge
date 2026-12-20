@@ -20,6 +20,36 @@ const SOURCE = readFileSync(
 const ORIGIN = 'https://forge.example';
 const ENGINE_URL = `${ORIGIN}/wasm/engines/official-2026-10-18/openscad.wasm?v=45ce2aedc3356ea1`;
 
+/**
+ * A message channel whose reply arrives in a microtask, so a case on fake
+ * timers sees it before any wait of the worker's runs out.
+ */
+class StandInChannel {
+  constructor() {
+    const port1 = { onmessage: null };
+    this.port1 = port1;
+    this.port2 = {
+      postMessage: (data) =>
+        queueMicrotask(() => port1.onmessage?.({ data })),
+    };
+  }
+}
+
+/** A page that answers the worker's STALE_FILE question with `handled`. */
+function pageThatAnswers(id, url, handled) {
+  const page = {
+    id,
+    url,
+    navigate: vi.fn(async () => {}),
+    asked: [],
+    postMessage: vi.fn((message, ports = []) => {
+      page.asked.push(message.type);
+      if (message.type === 'STALE_FILE') ports[0]?.postMessage({ handled });
+    }),
+  };
+  return page;
+}
+
 function load(initialCaches, { client = null, clients = null } = {}) {
   const pages = clients ?? (client ? [client] : []);
   const stores = new Map(
@@ -73,8 +103,10 @@ function load(initialCaches, { client = null, clients = null } = {}) {
     fetch,
     URL,
     Promise,
+    MessageChannel: StandInChannel,
     Date: globalThis.Date,
     setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
     console: { log() {}, warn() {}, error() {} },
   });
   new vm.Script(SOURCE).runInContext(context);
@@ -340,6 +372,88 @@ describe('the service worker after a deploy', () => {
     await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
     await second;
     expect(later.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that keeps itself after a file is gone is asked, and not reloaded', async () => {
+    vi.useFakeTimers();
+    const page = pageThatAnswers('page-7', `${ORIGIN}/`, true);
+    const { handlers, fetch } = load({}, { client: page });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-7'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 2_000);
+    const answer = await pending;
+    expect(answer.from).toBe('fallback');
+    expect(page.asked).toEqual(['STALE_FILE']);
+    expect(page.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a page that does not answer within a second is reloaded once, as before', async () => {
+    vi.useFakeTimers();
+    const page = pageThatAnswers('page-8', `${ORIGIN}/`, undefined);
+    page.postMessage.mockImplementation((message) =>
+      page.asked.push(message.type)
+    );
+    const { handlers, fetch } = load({}, { client: page });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-8'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 500);
+    expect(page.navigate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_500);
+    await pending;
+    expect(page.asked).toEqual(['STALE_FILE']);
+    expect(page.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that answers it cannot keep itself is reloaded once', async () => {
+    vi.useFakeTimers();
+    const page = pageThatAnswers('page-9', `${ORIGIN}/`, false);
+    const { handlers, fetch } = load({}, { client: page });
+    fetch.mockImplementation(async () => fallbackHtml());
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-9'
+    );
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 1_000);
+    await pending;
+    expect(page.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('the answer does not wait for a reload the person declined', async () => {
+    vi.useFakeTimers();
+    // "Leave site?" answered Stay: the browser never settles the navigation.
+    const client = {
+      id: 'page-10',
+      url: `${ORIGIN}/`,
+      navigate: vi.fn(() => new Promise(() => {})),
+    };
+    const { handlers, fetch } = load({}, { client });
+    fetch.mockImplementation(async () => fallbackHtml());
+    let settled = false;
+    const pending = dispatchFetch(
+      handlers,
+      `${ORIGIN}/assets/gone-abc.js`,
+      'default',
+      'page-10'
+    ).then((answer) => {
+      settled = true;
+      return answer;
+    });
+    await vi.advanceTimersByTimeAsync(RETRIES_MS + 2_000);
+    expect(client.navigate).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(true);
+    expect((await pending).from).toBe('fallback');
   });
 
   it('does not store an HTML fallback for a font either, and leaves the page alone', async () => {

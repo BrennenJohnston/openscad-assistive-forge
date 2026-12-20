@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shape as drawn**, the first choice under each level of a map's Class
   menu, raises a shape just as it is to the floor, symbol or top level.
 
+### Fixed
+
+- After the site updates, opening a tool in a project that was already open
+  no longer reloads the page and loses work. The update banner appears
+  instead, and you choose when to refresh.
+
 ## [5.12.0] - 2026-12-13
 
 ### Added

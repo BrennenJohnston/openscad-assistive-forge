@@ -108,21 +108,81 @@ test.describe('A page opened while a deploy is still spreading', () => {
     expect(usable, 'the page can use the late file').toBe(true);
   });
 
-  test('a file that never comes: one reload at most', async ({ page }) => {
+  test('a file that never comes on the Main Page: one reload at most', async ({
+    page,
+  }) => {
     const file = builtFile(SLOW_FILE);
     await openWithWorkerInCharge(page);
     host.missing(file, 120_000);
     const loads = recordPageLoads(page);
-    await page.goto(`${host.url}${MAP_PAGE}`);
+    page
+      .evaluate((url) => import(url), `/assets/${file}`)
+      // The reload takes the page away mid-import, which is the point.
+      .catch((error) => error);
     await page.waitForTimeout(45_000);
 
     expect(
       loads.length,
-      `page loads, the visit itself and one reload: ${loads.join(' ')}`
-    ).toBe(2);
+      `page loads, one reload: ${loads.join(' ')}`
+    ).toBe(1);
     expect(loads.join(' '), 'no load was the crash recovery').not.toContain(
       'recovery'
     );
+  });
+
+  test('a file that never comes with a project open: the banner, no reload, the work kept', async ({
+    page,
+  }) => {
+    const file = builtFile(SLOW_FILE);
+    await openWithWorkerInCharge(page);
+    await page.goto(`${host.url}/?example=simple-box`);
+    await expect(page.locator('.preview-state-indicator')).toHaveClass(
+      /state-current/,
+      { timeout: 120_000 }
+    );
+    const mode = page.locator('#uiModeToggle');
+    if ((await mode.getAttribute('aria-checked')) !== 'true') await mode.click();
+    await page.locator('#expertModeToggle').click();
+    await page
+      .locator('#expertModePanel .cm-content, #expert-mode-textarea')
+      .first()
+      .click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n// kept across the update\n');
+    const unsaved = page.locator('#editorDirtyIndicator');
+    await expect(unsaved).toHaveClass(/visible/);
+
+    const asked = [];
+    page.on('dialog', async (dialog) => {
+      asked.push(dialog.type());
+      await dialog.dismiss();
+    });
+    host.missing(file, 120_000);
+    const loads = recordPageLoads(page);
+    const started = Date.now();
+    const outcome = await page.evaluate(
+      (url) =>
+        import(url).then(
+          () => 'loaded',
+          () => 'failed'
+        ),
+      `/assets/${file}`
+    );
+
+    expect(outcome, 'the tool hears at once that its file failed').toBe(
+      'failed'
+    );
+    expect(Date.now() - started, 'within the retries and the question').toBeLessThan(
+      25_000
+    );
+    await expect(page.locator('#updateBanner')).toBeVisible();
+    await page.waitForTimeout(5_000);
+    expect(loads, 'no reload').toEqual([]);
+    expect(asked, 'no leave-page question').toEqual([]);
+    await expect(unsaved).toHaveClass(/visible/);
+    await expect(
+      page.locator('#expertModePanel .cm-content, #expert-mode-textarea').first()
+    ).toContainText('// kept across the update');
   });
 });
 

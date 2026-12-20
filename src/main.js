@@ -195,7 +195,11 @@ import {
   DEFAULT_REGIONS,
   createGamepadNavigator,
 } from './js/gamepad-navigator.js';
-import { requestSwUpdate, staleShellAction } from './js/sw-update.js';
+import {
+  requestSwUpdate,
+  staleFileAction,
+  staleShellAction,
+} from './js/sw-update.js';
 import {
   initKeyboardShortcuts,
   keyboardConfig,
@@ -1723,6 +1727,19 @@ async function initApp() {
           });
           if (action === 'reload') window.location.reload();
           else if (action === 'banner')
+            showUpdateBanner(navigator.serviceWorker.controller);
+          return;
+        }
+
+        if (event.data.type === 'STALE_FILE') {
+          // One of this page's files is gone from the host: a newer build
+          // is out. The worker reloads the page unless it answers that it
+          // keeps itself, and it does while a project is open.
+          const action = staleFileAction({
+            surface: document.body.getAttribute('data-app-surface'),
+          });
+          event.ports?.[0]?.postMessage({ handled: action === 'banner' });
+          if (action === 'banner')
             showUpdateBanner(navigator.serviceWorker.controller);
           return;
         }

@@ -24,6 +24,12 @@ describe('the service worker’s own messages', () => {
         SERVICE_WORKER_MESSAGE_TYPES
       )
     ).toBe(true);
+    expect(
+      isValidServiceWorkerMessage(
+        { data: { type: 'STALE_FILE' } },
+        SERVICE_WORKER_MESSAGE_TYPES
+      )
+    ).toBe(true);
   });
 
   it('a message of another kind is still refused', () => {
