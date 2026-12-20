@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Download and File > Export no longer hand over a file made before an edit
+  in the code editor, a change to one of the project's files, or a library
+  switched on or off. Those changes now ask for Generate again.
 - Save no longer says a project was saved when the browser could not store
   it, and a first save that could not store a large project's files keeps no
   half-saved copy. Typing done while a save works stays marked unsaved.
