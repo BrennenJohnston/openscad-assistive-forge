@@ -359,6 +359,78 @@ describe('pullArea', () => {
     expect(wait).not.toHaveBeenCalled();
   });
 
+  // Overpass sends an error met while it runs with status 200, after the
+  // elements it had, as a "remark" that starts "runtime error:".
+  const cutShort = (remark, elements = []) => reply(200, { elements, remark });
+  const TIMED_OUT =
+    'runtime error: Query timed out in "query" at line 1 after 61 seconds.';
+  const OUT_OF_MEMORY =
+    'runtime error: Query run out of memory using about 2048 MB of RAM.';
+
+  it('takes an answer cut short by the time limit as no answer and asks the next server, though it carried some elements', async () => {
+    const fetch = fetchByHost({
+      [MAIN.url]: [cutShort(TIMED_OUT, ELEMENTS.elements.slice(0, 1))],
+      [VK.url]: [reply(200, ELEMENTS)],
+    });
+    const onWait = vi.fn();
+    const result = await pullArea({
+      ...where,
+      fetch,
+      wait: vi.fn(async () => {}),
+      onWait,
+      online: () => true,
+    });
+    expect(result.host).toBe("VK Maps' server");
+    expect(result.elements).toHaveLength(2);
+    expect(onWait).toHaveBeenCalledWith(0, "VK Maps' server", {
+      from: "OpenStreetMap's main server",
+      reason: 'no-answer',
+    });
+  });
+
+  it('takes an answer cut short by memory the same way', async () => {
+    const fetch = fetchByHost({
+      [MAIN.url]: [cutShort(OUT_OF_MEMORY)],
+      [VK.url]: [reply(200, ELEMENTS)],
+    });
+    const result = await pullArea({
+      ...where,
+      fetch,
+      wait: vi.fn(async () => {}),
+      online: () => true,
+    });
+    expect(result.host).toBe("VK Maps' server");
+  });
+
+  it('waits and tries again when every server cut its answer short, then gives up as busy', async () => {
+    const fetch = fetchByHost({
+      [MAIN.url]: [cutShort(TIMED_OUT)],
+      [VK.url]: [cutShort(OUT_OF_MEMORY)],
+    });
+    const wait = vi.fn(async () => {});
+    await expect(
+      pullArea({ ...where, fetch, wait, online: () => true })
+    ).rejects.toMatchObject({ code: 'busy' });
+    expect(wait.mock.calls.map((c) => c[0])).toEqual([30000, 60000]);
+  });
+
+  it('keeps a map whose remark reports no error, and passes the remark on', async () => {
+    const remark = 'runtime remark: Timeout is 60 and maxsize is 536870912.';
+    const fetch = fetchByHost({
+      [MAIN.url]: [cutShort(remark, ELEMENTS.elements)],
+      [VK.url]: [reply(200, ELEMENTS)],
+    });
+    const result = await pullArea({
+      ...where,
+      fetch,
+      wait: vi.fn(async () => {}),
+      online: () => true,
+    });
+    expect(result.host).toBe("OpenStreetMap's main server");
+    expect(result.remark).toBe(remark);
+    expect(urls(fetch)).toEqual([MAIN.url]);
+  });
+
   it('says no-answer at once when the device is offline, without waiting or trying the second server', async () => {
     const fetch = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
