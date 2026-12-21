@@ -4419,16 +4419,6 @@ export function createDrawingEditor({
         event.stopPropagation();
         return;
       }
-      // A group being chosen ends before the editor does.
-      if (purpose === 'map' && choosing && !cropPanel.isOpen()) {
-        event.preventDefault();
-        event.stopPropagation();
-        const lost = !root.contains(document.activeElement);
-        setChoosing(false);
-        if (lost || !document.activeElement?.isConnected) chooseBtn.focus();
-        say(S.chooseEnded);
-        return;
-      }
       // The crop view is the innermost thing open.
       if (cropPanel.isOpen()) {
         event.preventDefault();
@@ -4457,6 +4447,17 @@ export function createDrawingEditor({
         return;
       }
       if (event.target.classList?.contains('drawing-editor-rename-input')) {
+        return;
+      }
+      // A group being chosen ends before the editor does, once nothing
+      // inside it is open or in progress.
+      if (purpose === 'map' && choosing) {
+        event.preventDefault();
+        event.stopPropagation();
+        const lost = !root.contains(document.activeElement);
+        setChoosing(false);
+        if (lost || !document.activeElement?.isConnected) chooseBtn.focus();
+        say(S.chooseEnded);
         return;
       }
       // The drawer does not intercept Escape: Escape from anywhere inside takes

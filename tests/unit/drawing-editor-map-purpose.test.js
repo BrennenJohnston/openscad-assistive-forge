@@ -1765,6 +1765,21 @@ describe('choose several', () => {
       expect(surface.hidden).toBe(false);
     });
 
+    it('lets Escape shut an open menu first, the group still chosen', async () => {
+      await openPicture();
+      tap(0);
+      ctrlTap(1);
+      const more = action('editor-more');
+      more.click();
+      expect(more.getAttribute('aria-expanded')).toBe('true');
+      key(more, 'Escape');
+      expect(more.getAttribute('aria-expanded')).toBe('false');
+      expect(several().getAttribute('aria-pressed')).toBe('true');
+      key(more, 'Escape');
+      expect(several().getAttribute('aria-pressed')).toBe('false');
+      expect(surface.hidden).toBe(false);
+    });
+
     it("takes Ctrl and Shift on the list's rows too", async () => {
       await openPicture();
       rowClick(0);
