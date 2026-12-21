@@ -15,6 +15,7 @@ OpenSCAD Assistive Forge is a Progressive Web App (PWA). You can install it from
 - A Start menu / dock / launcher icon for the app
 - Its own window with no browser address bar or tabs
 - Full offline use after the first visit -- WASM, fonts, libraries, and examples are cached locally
+- A tactile map of an address needs a connection for its map data; a map from a file you already have does not.
 - Automatic updates whenever you are online (with an in-app banner before the update applies)
 - No installer file to download
 - No administrator rights needed
