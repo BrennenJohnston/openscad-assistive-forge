@@ -45,6 +45,7 @@ import { quickLook, quickLookSentence, COST_BANDS } from './quick-look.js';
 import { startsBySelf } from './conversion-start-rule.js';
 import { STENCIL_PLATE_CAP, JIG_DEFAULTS } from './stencil-limits.js';
 import { svgToDataUrl, dataUrlToText } from './svg-text-encoding.js';
+import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
 import {
   loadOpenGroupIds,
   saveOpenGroupIds,
@@ -2891,9 +2892,18 @@ function createFileControl(
       // The chunk is still on its way. Emit nothing rather than half of it,
       // and do the whole emission again when it lands, so a plate is never in
       // a different state update from the design it was cut from.
-      loadStencilEngine().then(() => {
-        if (currentRawSvg) emitFileValue(value);
-      });
+      loadStencilEngine().then(
+        () => {
+          if (currentRawSvg) emitFileValue(value);
+        },
+        (err) => {
+          console.error('[Stencil] the plates did not load:', err);
+          const sentence = partNotLoaded(NOT_DONE.stencilPlates);
+          fileInfo.textContent = sentence;
+          fileInfo.className = 'file-info file-info--error';
+          announceChange(sentence);
+        }
+      );
       return out;
     }
     const {
@@ -3387,7 +3397,11 @@ function createFileControl(
    */
   async function getEditor() {
     if (!acceptsSvg) return null;
-    await loadSvgGeometry();
+    try {
+      await loadSvgGeometry();
+    } catch (err) {
+      return editorDidNotOpen(err);
+    }
     // The preview rebuilds its container when it re-initialises, and an
     // editor built inside the old one is a tree nothing is attached to.
     if (workspace && workspace._root && !workspace._root.isConnected) {
@@ -3397,8 +3411,12 @@ function createFileControl(
     if (workspace) return workspace;
     const surfaceEl = document.getElementById('drawingEditorSurface');
     if (surfaceEl) {
-      const { createDrawingEditor } =
-        await import('./drawing-editor/surface.js');
+      let createDrawingEditor;
+      try {
+        ({ createDrawingEditor } = await import('./drawing-editor/surface.js'));
+      } catch (err) {
+        return editorDidNotOpen(err);
+      }
       // Two uploads in quick succession can both be waiting on the chunk.
       if (workspace) return workspace;
       // The surface element is one, and this control is not. The customizer is
@@ -3524,6 +3542,13 @@ function createFileControl(
       initialResultKey: storedMeta?.prepKey || null,
       ...extra,
     };
+  }
+
+  /** The editor's code did not arrive: said, and no editor. */
+  function editorDidNotOpen(err) {
+    console.error('[Drawing editor] did not load:', err);
+    announceChange(partNotLoaded(NOT_DONE.drawingEditor));
+    return null;
   }
 
   /** Open the editor on the current drawing; the surface says so itself. */
@@ -3880,7 +3905,14 @@ function createFileControl(
       }
       return;
     }
-    const { cropSvgDrawing } = await import('./svg-crop.js');
+    let cropSvgDrawing;
+    try {
+      ({ cropSvgDrawing } = await import('./svg-crop.js'));
+    } catch (err) {
+      console.error('[Crop] did not load:', err);
+      announceChange(partNotLoaded(NOT_DONE.cropped));
+      return;
+    }
     let clipped;
     try {
       clipped = cropSvgDrawing(currentRawSvg, rect);
@@ -4573,13 +4605,20 @@ function createFileControl(
         if (err.reason === 'cancelled') return;
         throw err;
       }
-      const shown = `Conversion failed: ${err.message}`;
+      const notLoaded = partDidNotLoad(err)
+        ? partNotLoaded(
+            convertedOnce
+              ? NOT_DONE.retraced
+              : NOT_DONE.read(sourceFileLabel || inkSourceFileName)
+          )
+        : null;
+      const shown = notLoaded || `Conversion failed: ${err.message}`;
       fileInfo.textContent = shown;
       fileInfo.className = 'file-info file-info--error';
       // setBusy wrote "Re-reading the picture…" and only setSummary clears it,
       // so without this the ink panel would still claim work was under way.
       if (inkControls) inkControls.setFailed(shown);
-      announceChange(`Image conversion failed: ${err.message}`);
+      announceChange(notLoaded || `Image conversion failed: ${err.message}`);
       console.error('[ImageImport] Conversion error:', err);
       // Re-thrown, not swallowed: returning normally would let the awaiting
       // caller run on and overwrite the message above with "<name>.svg
@@ -4849,9 +4888,12 @@ function createFileControl(
       try {
         file = await convertChosenDxf(file);
       } catch (err) {
-        fileInfo.textContent = `Conversion failed: ${err.message}`;
+        const notLoaded = partDidNotLoad(err)
+          ? partNotLoaded(NOT_DONE.converted(file.name))
+          : null;
+        fileInfo.textContent = notLoaded || `Conversion failed: ${err.message}`;
         fileInfo.className = 'file-info file-info--error';
-        announceChange(`DXF conversion failed: ${err.message}`);
+        announceChange(notLoaded || `DXF conversion failed: ${err.message}`);
         console.error('[DXF] Conversion error:', err);
         linkAsksEditor = false;
         delete container.dataset.picture;
@@ -4865,8 +4907,7 @@ function createFileControl(
       } catch (err) {
         // The browser's own message names a chunk file. It stays in the
         // console; the person hears what to do.
-        const sentence =
-          'The drawing tools did not load. Check your connection, then choose the file again.';
+        const sentence = partNotLoaded(NOT_DONE.read(file.name));
         fileInfo.textContent = sentence;
         fileInfo.className = 'file-info file-info--error';
         announceChange(sentence);
@@ -4996,14 +5037,24 @@ function createFileControl(
             else openEditorOnPicture();
           }
         } catch (err) {
-          fileInfo.textContent = `Conversion failed: ${err.message}`;
+          const notLoaded = partDidNotLoad(err)
+            ? partNotLoaded(NOT_DONE.read(file.name))
+            : null;
+          // The conversion's own catch has already said it, in these words.
+          const alreadySaid = notLoaded && fileInfo.textContent === notLoaded;
+          fileInfo.textContent =
+            notLoaded || `Conversion failed: ${err.message}`;
           fileInfo.className = 'file-info file-info--error';
           fileInfo.removeAttribute('aria-busy');
           fileButton.disabled = false;
           preview.style.display = 'none';
           // A picture that could not be read is not waiting to be converted.
           if (traceProgress.root.hidden) delete container.dataset.picture;
-          announceChange(`Image conversion failed: ${err.message}`);
+          if (!alreadySaid) {
+            announceChange(
+              notLoaded || `Image conversion failed: ${err.message}`
+            );
+          }
           console.error('[ImageImport] Conversion error:', err);
         }
         return;

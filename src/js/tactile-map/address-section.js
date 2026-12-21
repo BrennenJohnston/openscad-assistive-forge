@@ -42,6 +42,11 @@ import {
 } from './scales.js';
 import { TRANSIT_STRINGS } from './transit.js';
 import { ORIENTATIONS } from './sheet.js';
+import {
+  failedSentence,
+  partDidNotLoad,
+  partNotLoaded,
+} from '../part-not-loaded.js';
 
 /** How a server failed, as the middle of the switch sentence. */
 const HOST_FAILED = Object.freeze({
@@ -274,12 +279,8 @@ export const ADDRESS_STRINGS = Object.freeze({
   /** A11Y: the tiles did not answer. */
   tilesNoAnswer:
     'The height tiles did not answer. Steep sidewalks are not marked this time.',
-  /**
-   * A11Y: a code file of the app did not load, and what that stopped. A page
-   * keeps that failure for its life, so the way back is a reload.
-   */
-  partNotLoaded: (stopped) =>
-    `Part of the app did not load, so ${stopped}. Check your connection, then reload the page.`,
+  /** A11Y: a code file of the app did not load, and what that stopped. */
+  partNotLoaded,
   /** A11Y: what a code file that did not load stopped, in partNotLoaded. */
   notDone: Object.freeze({
     map: 'the map was not made',
@@ -297,27 +298,7 @@ export const ADDRESS_STRINGS = Object.freeze({
   }),
 });
 
-/** A code file that did not load, in the words of Chromium, Firefox and Safari. */
-const MODULE_NOT_LOADED =
-  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
-
-/** Whether a fault is a code file of the app that did not load. */
-export function partDidNotLoad(error) {
-  return MODULE_NOT_LOADED.test(error?.message || String(error));
-}
-
-/**
- * A fault in the words a person reads: a code file that did not load says
- * what it stopped, without its address; any other fault as it is.
- * @param {unknown} error
- * @param {string} stopped - from ADDRESS_STRINGS.notDone
- * @returns {string}
- */
-export function failedSentence(error, stopped) {
-  return partDidNotLoad(error)
-    ? ADDRESS_STRINGS.partNotLoaded(stopped)
-    : error?.message || String(error);
-}
+export { partDidNotLoad, failedSentence };
 
 export const GRADE = Object.freeze({ min: 3, max: 12, step: 0.5, value: 5 });
 

@@ -20,13 +20,22 @@ import { announceChange } from '../../src/js/announcer.js';
 vi.mock('../../src/js/hole-placement.js', () => {
   throw new Error('Failed to fetch dynamically imported module');
 });
+// The DXF converter's door too. The browser's words reach the same catch a
+// failed import does; a factory that throws is wrapped in the runner's words.
+vi.mock('../../src/js/svg-edit-entry.js', () => ({
+  get svgTextForFile() {
+    throw new TypeError(
+      'Failed to fetch dynamically imported module: https://example.org/assets/svg-edit-entry-AbC123.js'
+    );
+  },
+}));
 vi.mock('../../src/js/announcer.js', () => ({
   announceChange: vi.fn(),
   announceImmediate: vi.fn(),
 }));
 
 const NOT_LOADED =
-  'The drawing tools did not load. Check your connection, then choose the file again.';
+  'Part of the app did not load, so logo.svg was not read. Check your connection, then reload the page.';
 
 function schemaWith(params) {
   const parameters = {};
@@ -98,6 +107,40 @@ describe('when the drawing tools cannot load', () => {
     expect(info.textContent).toBe(NOT_LOADED);
     expect(info.classList.contains('file-info--error')).toBe(true);
     expect(announceChange).toHaveBeenCalledWith(NOT_LOADED);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('a DXF chosen for a design says it was not converted', async () => {
+    renderParameterUI(
+      schemaWith([{ ...pictureParam, acceptedExtensions: ['svg', 'dxf'] }]),
+      container,
+      vi.fn(),
+      {}
+    );
+    const input = container.querySelector('input[type="file"]');
+    const file = new File(['0\nEOF\n'], 'plan.dxf', { type: 'image/vnd.dxf' });
+    Object.defineProperty(input, 'files', {
+      value: [file],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event('change'));
+    await settle();
+
+    const said =
+      'Part of the app did not load, so plan.dxf was not converted. Check your connection, then reload the page.';
+    expect(container.querySelector('.file-info').textContent).toBe(said);
+    expect(announceChange).toHaveBeenCalledWith(said);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('the drawing editor says it did not open', async () => {
+    renderParameterUI(schemaWith([pictureParam]), container, vi.fn(), {});
+    container.querySelector('.svg-prep-door').click();
+    await settle();
+
+    expect(announceChange).toHaveBeenCalledWith(
+      'Part of the app did not load, so the drawing editor did not open. Check your connection, then reload the page.'
+    );
     expect(unhandled).toEqual([]);
   });
 
