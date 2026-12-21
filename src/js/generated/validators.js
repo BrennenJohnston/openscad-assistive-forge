@@ -507,6 +507,9 @@ const schema13 = {
     defaults: { type: 'object', default: {} },
     version: { type: ['number', 'string'], default: 1 },
     timestamp: { type: 'number', default: 0 },
+    mainFilePath: { type: ['string', 'null'] },
+    projectFiles: { type: 'object', additionalProperties: { type: 'string' } },
+    projectFilesLeftOut: { type: 'boolean' },
   },
 };
 function validate12(
@@ -782,8 +785,134 @@ function validate12(
         }
       }
     }
+    if (data.mainFilePath !== undefined) {
+      let data6 = data.mainFilePath;
+      if (typeof data6 !== 'string' && data6 !== null) {
+        let dataType4 = typeof data6;
+        let coerced4 = undefined;
+        if (!(coerced4 !== undefined)) {
+          if (dataType4 == 'number' || dataType4 == 'boolean') {
+            coerced4 = '' + data6;
+          } else if (data6 === null) {
+            coerced4 = '';
+          } else if (data6 === '' || data6 === 0 || data6 === false) {
+            coerced4 = null;
+          } else {
+            const err11 = {
+              instancePath: instancePath + '/mainFilePath',
+              schemaPath: '#/properties/mainFilePath/type',
+              keyword: 'type',
+              params: { type: schema13.properties.mainFilePath.type },
+              message: 'must be string,null',
+            };
+            if (vErrors === null) {
+              vErrors = [err11];
+            } else {
+              vErrors.push(err11);
+            }
+            errors++;
+          }
+        }
+        if (coerced4 !== undefined) {
+          data6 = coerced4;
+          if (data !== undefined) {
+            data['mainFilePath'] = coerced4;
+          }
+        }
+      }
+    }
+    if (data.projectFiles !== undefined) {
+      let data7 = data.projectFiles;
+      if (data7 && typeof data7 == 'object' && !Array.isArray(data7)) {
+        for (const key0 in data7) {
+          let data8 = data7[key0];
+          if (typeof data8 !== 'string') {
+            let dataType5 = typeof data8;
+            let coerced5 = undefined;
+            if (!(coerced5 !== undefined)) {
+              if (dataType5 == 'number' || dataType5 == 'boolean') {
+                coerced5 = '' + data8;
+              } else if (data8 === null) {
+                coerced5 = '';
+              } else {
+                const err12 = {
+                  instancePath:
+                    instancePath +
+                    '/projectFiles/' +
+                    key0.replace(/~/g, '~0').replace(/\//g, '~1'),
+                  schemaPath:
+                    '#/properties/projectFiles/additionalProperties/type',
+                  keyword: 'type',
+                  params: { type: 'string' },
+                  message: 'must be string',
+                };
+                if (vErrors === null) {
+                  vErrors = [err12];
+                } else {
+                  vErrors.push(err12);
+                }
+                errors++;
+              }
+            }
+            if (coerced5 !== undefined) {
+              data8 = coerced5;
+              if (data7 !== undefined) {
+                data7[key0] = coerced5;
+              }
+            }
+          }
+        }
+      } else {
+        const err13 = {
+          instancePath: instancePath + '/projectFiles',
+          schemaPath: '#/properties/projectFiles/type',
+          keyword: 'type',
+          params: { type: 'object' },
+          message: 'must be object',
+        };
+        if (vErrors === null) {
+          vErrors = [err13];
+        } else {
+          vErrors.push(err13);
+        }
+        errors++;
+      }
+    }
+    if (data.projectFilesLeftOut !== undefined) {
+      let data9 = data.projectFilesLeftOut;
+      if (typeof data9 !== 'boolean') {
+        let coerced6 = undefined;
+        if (!(coerced6 !== undefined)) {
+          if (data9 === 'false' || data9 === 0 || data9 === null) {
+            coerced6 = false;
+          } else if (data9 === 'true' || data9 === 1) {
+            coerced6 = true;
+          } else {
+            const err14 = {
+              instancePath: instancePath + '/projectFilesLeftOut',
+              schemaPath: '#/properties/projectFilesLeftOut/type',
+              keyword: 'type',
+              params: { type: 'boolean' },
+              message: 'must be boolean',
+            };
+            if (vErrors === null) {
+              vErrors = [err14];
+            } else {
+              vErrors.push(err14);
+            }
+            errors++;
+          }
+        }
+        if (coerced6 !== undefined) {
+          data9 = coerced6;
+          if (data !== undefined) {
+            data['projectFilesLeftOut'] = coerced6;
+          }
+        }
+      }
+    }
   } else {
-    const err11 = {
+    const err15 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
@@ -791,9 +920,9 @@ function validate12(
       message: 'must be object',
     };
     if (vErrors === null) {
-      vErrors = [err11];
+      vErrors = [err15];
     } else {
-      vErrors.push(err11);
+      vErrors.push(err15);
     }
     errors++;
   }

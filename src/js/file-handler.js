@@ -950,6 +950,7 @@ export function initFileHandler({
       stateManager.setState({
         uploadedFile: { name: originalFileName, content: fileContent },
         sourceEdited: false,
+        projectFilesEdited: false,
         projectFiles: projectFiles || null,
         mainFilePath: mainFilePath || fileName,
         schema: extracted,

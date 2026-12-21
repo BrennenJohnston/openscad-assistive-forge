@@ -70,6 +70,12 @@ const draftStateSchema = {
     defaults: { type: 'object', default: {} },
     version: { type: ['number', 'string'], default: 1 },
     timestamp: { type: 'number', default: 0 },
+    mainFilePath: { type: ['string', 'null'] },
+    projectFiles: {
+      type: 'object',
+      additionalProperties: { type: 'string' },
+    },
+    projectFilesLeftOut: { type: 'boolean' },
   },
 };
 

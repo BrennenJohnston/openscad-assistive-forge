@@ -751,6 +751,7 @@ export function initCompanionFilesController({
       stateManager.setState({
         projectFiles,
         mainFilePath,
+        projectFilesEdited: true,
       });
       setCanonicalProjectFiles(projectFiles);
 
@@ -828,7 +829,7 @@ export function initCompanionFilesController({
 
     projectFiles.delete(path);
 
-    stateManager.setState({ projectFiles });
+    stateManager.setState({ projectFiles, projectFilesEdited: true });
     setCanonicalProjectFiles(projectFiles);
 
     const requiredFiles = uploadedFile
@@ -951,7 +952,7 @@ export function initCompanionFilesController({
 
     projectFiles.set(path, newContent);
 
-    stateManager.setState({ projectFiles });
+    stateManager.setState({ projectFiles, projectFilesEdited: true });
     setCanonicalProjectFiles(projectFiles);
 
     const requiredFiles = state.uploadedFile
