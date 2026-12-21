@@ -89,7 +89,7 @@ test.describe('on a phone held upright', () => {
       'false'
     );
     const sentence = await boxSentence(page);
-    expect(sentence).toContain('Braille translation is unavailable');
+    expect(sentence).toContain('The braille engine did not start, so the text was not translated to braille.');
     await expect(toast(page)).toHaveCount(1, { timeout: 5000 });
     await expect(toast(page)).toBeVisible();
     await expect(toast(page)).toHaveAttribute('role', 'alert');
@@ -133,7 +133,7 @@ test.describe('in a desktop window', () => {
     await expect(page.locator('#paramPanel')).toHaveClass(/collapsed/);
     await expect(toast(page)).toHaveCount(1, { timeout: 45000 });
     await expect(toast(page).locator('.error-toast-message')).toContainText(
-      'Braille translation is unavailable'
+      'The braille engine did not start, so the text was not translated to braille.'
     );
   });
 });
