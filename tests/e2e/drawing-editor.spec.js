@@ -3816,7 +3816,9 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
+            return (
+              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
+            );
           });
       return { level1: across('level1'), level2: across('level2') };
     });

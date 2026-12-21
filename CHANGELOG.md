@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as in most programs, one chosen row's Class menu sets them all, and a click
   on empty ground lets them go; a click on a shape takes you to its row.
 
+### Fixed
+
+- Download and File > Export no longer hand over a file made before an edit
+  in the code editor, a change to one of the project's files, or a library
+  switched on or off. Those changes now ask for Generate again.
+
 ## [5.12.0] - 2026-12-13
 
 ### Added

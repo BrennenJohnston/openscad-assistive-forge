@@ -958,7 +958,7 @@ describe("a draft's class switches", () => {
     );
   });
 
-  it("keeps Area on a draft's switches, where the floor's shapes are buildings and parks", () => {
+  it('keeps Area on a draft\'s switches, where the floor\'s shapes are buildings and parks', () => {
     openDraft();
     expect(switches()[0].textContent).toBe('Area (2)');
     const opt = [...selectOf(0).options].find((o) => o.value === 'area');
