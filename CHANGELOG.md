@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another class on it.
 - **Shape as drawn**, the first choice under each level of a map's Class
   menu, raises a shape just as it is to the floor, symbol or top level.
+- In a map's editor, Ctrl+click (Cmd+click on a Mac) chooses several shapes
+  as in most programs, one chosen row's Class menu sets them all, and a click
+  on empty ground lets them go; a click on a shape takes you to its row.
 
 ### Fixed
 
