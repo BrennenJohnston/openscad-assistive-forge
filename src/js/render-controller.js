@@ -32,6 +32,13 @@ import { RENDER_QUALITY } from './quality-tiers.js';
 import { filterFilesForMount } from './mount-filter.js';
 import { DEFAULT_ENGINE_PATH, startupEnginePath } from './engine-choice.js';
 import { ENGINE_CRASH_WORDS } from '../worker/error-translations.js';
+import {
+  NOT_DONE,
+  PART_NOT_LOADED,
+  partDidNotLoad,
+  partNotLoaded,
+  workerDidNotLoad,
+} from './part-not-loaded.js';
 
 /**
  * Estimate render time based on SCAD content complexity
@@ -396,6 +403,8 @@ export class RenderController {
           }
           const initError = new Error(message);
           initError.event = error;
+          // The worker's file is gone (an update) or did not arrive.
+          if (workerDidNotLoad(error)) initError.code = PART_NOT_LOADED;
           failInit(initError);
         };
 
@@ -1032,9 +1041,26 @@ export class RenderController {
           console.log(
             '[RenderController] Proactive restart: WASM module was used by previous render'
           );
+          // The working state from now: the restart itself can take a while.
+          options.onProgress?.(-1, 'Starting the engine...');
+          let restartErr = null;
           try {
             await this.restart();
-          } catch (restartErr) {
+          } catch (err) {
+            restartErr = err;
+          }
+          if (restartErr && partDidNotLoad(restartErr)) {
+            // A file the host no longer has stays gone: a second start
+            // would only wait for it again.
+            console.error(
+              '[RenderController] The engine file did not load:',
+              restartErr
+            );
+            const error = new Error(partNotLoaded(NOT_DONE.fileMade));
+            error.code = PART_NOT_LOADED;
+            throw error;
+          }
+          if (restartErr) {
             console.error(
               '[RenderController] Worker restart failed (first attempt) — retrying once:',
               restartErr

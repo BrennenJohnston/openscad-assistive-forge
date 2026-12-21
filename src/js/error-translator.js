@@ -13,6 +13,7 @@ import {
   ENGINE_CRASH_WORDS,
 } from '../worker/error-translations.js';
 import { libraryManager, LIBRARY_DEFINITIONS } from './library-manager.js';
+import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
 
 /**
  * What OpenSCAD prints when an angle-bracket library id will not resolve:
@@ -486,6 +487,7 @@ export function engineErrorLine(details) {
  * @returns {string}
  */
 export function previewFailureSentence(error) {
+  if (partDidNotLoad(error)) return partNotLoaded(NOT_DONE.preview);
   if (error?.code === 'RENDER_TIMEOUT' && error.timeoutSeconds) {
     return (
       `Preview stopped: it took longer than ${error.timeoutSeconds} seconds. ` +

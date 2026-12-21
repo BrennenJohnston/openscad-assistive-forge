@@ -3852,6 +3852,12 @@ async function initApp() {
         return;
       }
       console.error(`[Export2D] ${formatName} export failed:`, error);
+      if (partDidNotLoad(error)) {
+        const sentence = partNotLoaded(NOT_DONE.fileMade);
+        updateStatus(sentence, 'error', { announce: false });
+        announceImmediate(sentence);
+        return;
+      }
       updateStatus(`${formatName} export failed: ${error.message || error}`);
       announceImmediate(`${formatName} export failed.`);
     }
@@ -13100,6 +13106,24 @@ if (rounded) {
           }
           return;
         }
+      }
+
+      if (partDidNotLoad(error)) {
+        // The engine's file is gone after an update: no other engine and no
+        // retry helps, only a reload. Said once, by the toast (an alert).
+        const sentence = partNotLoaded(NOT_DONE.fileMade);
+        updateStatus(sentence, 'error', { announce: false });
+        showErrorToast({ message: sentence });
+        // Cancel had focus while the render ran, and is gone once it fails.
+        requestAnimationFrame(() => {
+          if (
+            !document.activeElement ||
+            document.activeElement === document.body
+          ) {
+            primaryActionBtn.focus();
+          }
+        });
+        return;
       }
 
       // Use COGA-compliant friendly error translation (code-first)
