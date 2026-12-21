@@ -9,7 +9,13 @@
  * @license GPL-3.0-or-later
  */
 
+import { PART_NOT_LOADED, workerDidNotLoad } from './part-not-loaded.js';
+
 const WORKER_TIMEOUT_MS = 15000;
+// The first message waits for the worker's file too. After an update the
+// service worker asks the host for a missing file for about 15 s before it
+// gives up, so a shorter wait would report a missing file as a slow one.
+const WORKER_INIT_TIMEOUT_MS = 30000;
 const CACHE_MAX_ENTRIES = 2000;
 
 /** Matches any character that is not a six-dot braille cell. */
@@ -44,9 +50,12 @@ function createWorker() {
 
   w.onerror = (event) => {
     console.error('[BrailleTranslator] Worker error:', event.message);
+    const notLoaded = workerDidNotLoad(event);
     for (const [id, entry] of pending) {
       clearTimeout(entry.timer);
-      entry.reject(new Error(`liblouis worker failed: ${event.message}`));
+      const error = new Error(`liblouis worker failed: ${event.message}`);
+      if (notLoaded) error.code = PART_NOT_LOADED;
+      entry.reject(error);
       pending.delete(id);
     }
   };
@@ -57,12 +66,14 @@ function createWorker() {
 function sendMessage(type, data) {
   return new Promise((resolve, reject) => {
     const id = ++messageId;
+    const timeoutMs =
+      type === 'init' ? WORKER_INIT_TIMEOUT_MS : WORKER_TIMEOUT_MS;
     const timer = setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
         reject(new Error('liblouis worker timed out'));
       }
-    }, WORKER_TIMEOUT_MS);
+    }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     worker.postMessage({ id, type, data });
   });

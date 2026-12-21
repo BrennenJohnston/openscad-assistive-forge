@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection, the drawing editor, stencils, backups, project ZIPs, drawing
   links and the map maker say what stopped and to reload the page. A map
   design no longer fails to open when its panel did not load.
+- After a site update, a preview, Generate, 2D export or braille
+  translation whose part of the app did not load says what stopped and to
+  reload the page, not an engine error or the braille worker's name. The
+  braille message waits until the save prompt is answered.
 
 ## [5.12.0] - 2026-12-13
 

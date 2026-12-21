@@ -12,9 +12,28 @@
 const MODULE_NOT_LOADED =
   /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
 
+/**
+ * The code a worker's file failed to load with. The browser reports that
+ * failure as a bare error event, with no words to match.
+ */
+export const PART_NOT_LOADED = 'PART_NOT_LOADED';
+
+/**
+ * Whether a worker's error event says its file did not load. A script that
+ * loaded and then failed sends an ErrorEvent, with its message.
+ * @param {Event} event
+ * @returns {boolean}
+ */
+export function workerDidNotLoad(event) {
+  return typeof ErrorEvent === 'function' && !(event instanceof ErrorEvent);
+}
+
 /** Whether a fault is a code file of the app that did not load. */
 export function partDidNotLoad(error) {
-  return MODULE_NOT_LOADED.test(error?.message || String(error));
+  return (
+    error?.code === PART_NOT_LOADED ||
+    MODULE_NOT_LOADED.test(error?.message || String(error))
+  );
 }
 
 /**
@@ -56,4 +75,7 @@ export const NOT_DONE = Object.freeze({
   linkedDrawing: 'the drawing from the link was not opened',
   mapMaker: 'the map maker did not open',
   valuesNote: 'the note about changed values is not shown',
+  preview: 'the preview was not made',
+  fileMade: 'the file was not made',
+  braille: 'the text was not translated to braille',
 });

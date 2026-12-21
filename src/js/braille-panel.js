@@ -45,6 +45,8 @@ import { charactersTheSignCannotDraw } from './braille-sign-glyphs.js';
 import { adaSignCapitals } from './braille-capitals.js';
 import { asciiToCells } from './braille-ascii.js';
 import { createSixKeyEntry, describeCell } from './braille-six-key.js';
+import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
+import { modalOpen, waitForNoModal } from './modal-wait.js';
 
 const DEBOUNCE_MS = 400;
 
@@ -488,7 +490,11 @@ class BraillePanel {
     toBrailleBtn.setAttribute('aria-describedby', 'brailleFieldHelp');
     toBrailleBtn.addEventListener('click', () => {
       this.fillBrailleFieldFromText().catch((error) => {
-        this.setFieldStatus(`Translation failed: ${error.message}`);
+        this.setFieldStatus(
+          partDidNotLoad(error)
+            ? partNotLoaded(NOT_DONE.braille)
+            : `Translation failed: ${error.message}`
+        );
       });
     });
     toBrailleRow.appendChild(toBrailleBtn);
@@ -1518,6 +1524,7 @@ class BraillePanel {
     if (this.destroyed) return;
     clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
+      const run = (this.layoutRun = (this.layoutRun || 0) + 1);
       this.runLayout().catch((error) => {
         console.error('[BraillePanel] Layout failed:', error);
         // Braille for the previous text must not stand in for text that
@@ -1527,12 +1534,21 @@ class BraillePanel {
           this.refs.rowSummary.textContent = '';
           this.refs.rowSummary.hidden = true;
         }
-        this.renderMessages([
-          {
-            type: 'engine-error',
-            message: `Braille translation is unavailable: ${error.message}. Reload the page to try again.`,
-          },
-        ]);
+        const say = () => {
+          if (this.destroyed || this.layoutRun !== run) return;
+          this.renderMessages([
+            {
+              type: 'engine-error',
+              message: partDidNotLoad(error)
+                ? partNotLoaded(NOT_DONE.braille)
+                : `Braille translation is unavailable: ${error.message}. Reload the page to try again.`,
+            },
+          ]);
+        };
+        // The box is an alert: shown under "Save this file for quick
+        // access?" it would not be said, so it waits for the dialog.
+        if (modalOpen()) waitForNoModal().then(say);
+        else say();
       });
     }, delay);
   }
