@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A draft kept for a project of several files now keeps the other files too,
   so restoring it no longer opens a main file that cannot find its parts. A
   project too large to keep whole restores its main file and says so.
+- The update banner's Refresh and Dismiss buttons are full-size targets:
+  44 px tall on a touch screen, where they were 36.
 - When part of the app does not load, after a site update or on a dropped
   connection, the drawing editor, stencils, backups, project ZIPs, drawing
   links and the map maker say what stopped and to reload the page. A map
