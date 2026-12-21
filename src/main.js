@@ -3623,9 +3623,10 @@ async function initApp() {
       const projectFilesObj = projectFiles
         ? Object.fromEntries(projectFiles)
         : null;
+      const savedContent = state.uploadedFile.content;
       const result = await updateProject({
         id: currentSavedProjectId,
-        content: state.uploadedFile.content,
+        content: savedContent,
         projectFiles:
           projectFilesObj !== null
             ? JSON.stringify(projectFilesObj)
@@ -3633,13 +3634,15 @@ async function initApp() {
       });
       if (result.success) {
         // The dirty flag means "differs from the saved project", so
-        // saving — and only saving — clears it.
-        getEditorStateManager().markClean();
+        // saving — and only saving — clears it, and only for what this save
+        // stored: typing done while it worked stays unsaved.
+        getEditorStateManager().markSaved(savedContent);
         companionFilesCtrl.updateCompanionSaveButton();
         stateManager.announceChange(successMessage);
         updateStatus(successMessage);
         await savedProjectsUI.renderSavedProjectsList();
-      } else {
+      } else if (!result.reported) {
+        // A failure the storage layer already showed is said once.
         showErrorToast({
           title: 'Save Failed',
           message: `Failed to save: ${result.error}`,
