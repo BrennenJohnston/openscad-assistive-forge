@@ -87,11 +87,11 @@ If it does not load offline, see [Troubleshooting](#troubleshooting) below.
 
 You do not need to do anything to update.
 
-- When you launch the app while online, the browser quietly checks for a new version in the background.
-- If a new version is available, an **update banner** appears inside the app asking you to refresh. Click **Refresh** and the new version takes over.
-- If you ignore the banner, the new version installs automatically the next time you fully close and reopen the app.
+- When you open the app while online, the browser checks for a new version in the background. A new version takes over as soon as a page of the app loads it.
+- A page that is already open keeps the version it started with. When it learns of a new one, because you opened the app in another tab or opened a part of the app this page had not used yet, it shows "Update available. Refresh to get the latest version." Press **Refresh** when you are ready. On the Main Page, where no project is open, the page reloads by itself instead.
+- Until you refresh, a part of the app this page had not used yet may not open. It says "Part of the app did not load", what stopped, and to reload the page. Your open project is not affected.
 
-You will never lose unsaved work to an update -- the banner waits for you to choose.
+Saving your project before you press Refresh keeps all of it. The browser asks before leaving only when the code editor has unsaved text. If you refresh without saving, the app offers to restore a kept draft: the main file, its values and the project's other files. A project too large to keep whole comes back with its main file only, and the app says so.
 
 ---
 
