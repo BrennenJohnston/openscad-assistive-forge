@@ -471,6 +471,14 @@ describe('Error Translator', () => {
       expect(toast.classList.contains('error-toast-exit')).toBe(true);
     });
 
+    test('a toast with no title says its message alone', () => {
+      showErrorToast({ message: 'Only the message.' });
+      vi.advanceTimersByTime(200);
+      const said = document.getElementById('srAnnouncerAssertive').textContent;
+      expect(said).toBe('Only the message.');
+      expect(document.querySelector('.error-toast-title')).toBeNull();
+    });
+
     test('should stack multiple toasts', () => {
       showErrorToast({ title: 'First', message: 'A' });
       showErrorToast({ title: 'Second', message: 'B' });

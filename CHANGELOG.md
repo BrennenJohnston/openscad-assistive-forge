@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   translation whose part of the app did not load says what stopped and to
   reload the page, not an engine error or the braille worker's name. The
   braille message waits until the save prompt is answered.
+- A braille error that arrives while the Customizer is closed on a phone,
+  or collapsed, also shows as a message outside it, so it is seen and heard
+  without opening the Customizer.
 
 ## [5.12.0] - 2026-12-13
 

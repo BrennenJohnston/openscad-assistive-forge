@@ -47,6 +47,7 @@ import { asciiToCells } from './braille-ascii.js';
 import { createSixKeyEntry, describeCell } from './braille-six-key.js';
 import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
 import { modalOpen, waitForNoModal } from './modal-wait.js';
+import { showErrorToast } from './error-translator.js';
 
 const DEBOUNCE_MS = 400;
 
@@ -2405,6 +2406,25 @@ class BraillePanel {
     const warnings = (messages || []).filter((m) => !ERROR_TYPES.has(m.type));
     renderMessageTier(this.refs.errors, errors, 'error');
     renderMessageTier(this.refs.warnings, warnings, 'warning');
+    this.showErrorsOutOfSight(errors.map((m) => m.message));
+  }
+
+  /**
+   * The error box is an alert inside the Customizer. With the drawer closed
+   * on a phone, or the Customizer collapsed, it is out of sight and out of a
+   * screen reader's reach, so an error new since the last layout is also
+   * shown as the app's toast. In the Alt View the panel has stepped aside
+   * and said so.
+   * @param {string[]} messages
+   */
+  showErrorsOutOfSight(messages) {
+    const before = this.shownErrorMessages || [];
+    this.shownErrorMessages = messages;
+    const box = this.refs.errors;
+    if (!box || this.altOff || inSight(box)) return;
+    for (const message of messages) {
+      if (!before.includes(message)) showErrorToast({ message });
+    }
   }
 
   /** Legacy single-box entry point (kept for engine errors). */
@@ -2820,6 +2840,16 @@ function markUnavailable(button, unavailable) {
 
 /** The messages each tier box shows now (keyed by the box). */
 const shownTierMessages = new WeakMap();
+
+/** Whether an element is drawn: not under display: none or visibility: hidden. */
+function inSight(el) {
+  if (typeof el.checkVisibility !== 'function') return true;
+  return el.checkVisibility({
+    visibilityProperty: true,
+    // The option's earlier name, for browsers before 2024.
+    checkVisibilityCSS: true,
+  });
+}
 
 /**
  * Render one severity tier into its container box.

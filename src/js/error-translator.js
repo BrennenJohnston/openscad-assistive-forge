@@ -970,5 +970,5 @@ export function showErrorToast({ title, message, duration = 8000 }) {
     timeoutId = setTimeout(dismiss, duration);
   }
 
-  announceError(`${title}. ${message}`);
+  announceError(title ? `${title}. ${message}` : message);
 }
