@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the translation fails or the text changes while it works, and a press
   right after typing translates the text you just typed on a sign, a card or
   a charm.
+- A tactile map no longer uses map data that an Overpass server stopped
+  partway through its time or memory limit. The pull asks the next server,
+  then waits and tries again, as when a server does not answer.
 - The update banner's Refresh and Dismiss buttons are full-size targets:
   44 px tall on a touch screen, where they were 36.
 
