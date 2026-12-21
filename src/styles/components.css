@@ -2630,6 +2630,14 @@ dialog:modal {
   gap: var(--space-sm);
 }
 
+/* .btn-sm alone is --size-touch-target-sm; Refresh is how a person keeps
+   their work across an update, so both take the full touch token (44px
+   touch / 36px fine pointer). */
+.update-banner-actions .btn {
+  min-height: var(--size-touch-target);
+  min-width: var(--size-touch-target);
+}
+
 /* Model Color Picker */
 .model-color-setting {
   padding-top: var(--space-sm);
