@@ -305,6 +305,32 @@ describe('braille panel card mode — braille editor (Unicode)', () => {
     );
   });
 
+  it('"Translate to braille" pressed while the text\u2019s layout still waits fills the editor from that text', async () => {
+    await typeBraille('\u283F\u283F', () => {
+      expect(params().Line_1).toBe('\u283F\u283F');
+    });
+    const input = document.getElementById('brailleTextInput');
+    input.value = 'go';
+    input.dispatchEvent(new Event('input'));
+    // The press's translation outlasts the 400 ms the typed text waits.
+    const real = translateText.getMockImplementation();
+    translateText.mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return real(...args);
+    });
+    document.getElementById('brailleFieldFromText').click();
+
+    await vi.waitFor(() => {
+      expect(document.getElementById('brailleFieldStatus').textContent).toContain(
+        'Filled from your text'
+      );
+    }, SETTLE);
+    expect(document.getElementById('brailleFieldInput').value).toBe(word('go'));
+    await vi.waitFor(() => {
+      expect(params().Line_1).toBe(word('go'));
+    }, SETTLE);
+  });
+
   it('clears a pristine (translation-mirroring) editor when the text changes', async () => {
     await typeText('hi', () => {
       expect(params().Line_1).toBe(word('hi'));
@@ -994,6 +1020,86 @@ describe('braille panel sign mode — braille editor (Unicode)', () => {
     await typeBraille(`${word('hello')}\u283F`, () => {
       expect(params().Line_1).toBe(`${word('hello')}\u283F`);
     });
+  });
+
+  it('a failed "Translate to braille" keeps the braille you corrected by hand', async () => {
+    await typeText('exit', () => {
+      expect(params().Line_1).toBe(word('exit'));
+    });
+    await typeBraille('\u283F\u283F', () => {
+      expect(params().Line_1).toBe('\u283F\u283F');
+    });
+
+    translateText.mockRejectedValueOnce(new Error('the engine stopped (test)'));
+    document.getElementById('brailleFieldFromText').click();
+    await vi.waitFor(() => {
+      expect(document.getElementById('brailleFieldStatus').textContent).toContain(
+        'Translation failed'
+      );
+    }, SETTLE);
+
+    expect(document.getElementById('brailleFieldInput').value).toBe(
+      '\u283F\u283F'
+    );
+    // Still hand-edited: a text change must not clear it.
+    await typeText('exits', () => {
+      expect(params().sign_text_1).toBe('exits');
+    });
+    expect(document.getElementById('brailleFieldInput').value).toBe(
+      '\u283F\u283F'
+    );
+    expect(params().Line_1).toBe('\u283F\u283F');
+  });
+
+  it('"Translate to braille" pressed while the text\u2019s layout still waits fills the editor from that text', async () => {
+    await typeBraille('\u283F\u283F', () => {
+      expect(params().Line_1).toBe('\u283F\u283F');
+    });
+    const input = document.getElementById('brailleTextInput');
+    input.value = 'go';
+    input.dispatchEvent(new Event('input'));
+    // The press's translation outlasts the 400 ms the typed text waits.
+    const real = translateText.getMockImplementation();
+    translateText.mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return real(...args);
+    });
+    document.getElementById('brailleFieldFromText').click();
+
+    await vi.waitFor(() => {
+      expect(document.getElementById('brailleFieldStatus').textContent).toContain(
+        'Filled from your text'
+      );
+    }, SETTLE);
+    expect(document.getElementById('brailleFieldInput').value).toBe(word('go'));
+    await vi.waitFor(() => {
+      expect(params().Line_1).toBe(word('go'));
+    }, SETTLE);
+  });
+
+  it('a text change made while "Translate to braille" works leaves the hand-corrected braille in place', async () => {
+    await typeText('exit', () => {
+      expect(params().Line_1).toBe(word('exit'));
+    });
+    await typeBraille('\u283F\u283F', () => {
+      expect(params().Line_1).toBe('\u283F\u283F');
+    });
+    const real = translateText.getMockImplementation();
+    translateText.mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return real(...args);
+    });
+    document.getElementById('brailleFieldFromText').click();
+    // A newer change than the press: its own layout runs during the wait.
+    const input = document.getElementById('brailleTextInput');
+    input.value = 'exits';
+    input.dispatchEvent(new Event('input'));
+
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(document.getElementById('brailleFieldInput').value).toBe(
+      '\u283F\u283F'
+    );
+    expect(params().Line_1).toBe('\u283F\u283F');
   });
 
   it('clears the editor when the text changes while it is pristine', async () => {
