@@ -189,6 +189,20 @@ export class EditorStateManager {
   }
 
   /**
+   * A save of `savedSource` has finished. Typing done while it worked is
+   * not saved: the mark stays, measured from what was saved. An editor that
+   * was never changed (or never opened, its text empty) is clean.
+   * @param {string} savedSource The text the save stored
+   */
+  markSaved(savedSource) {
+    if (this.isDirty && this.source !== savedSource) {
+      this.cleanSource = savedSource;
+      return;
+    }
+    this.markClean();
+  }
+
+  /**
    * Mark as dirty (unsaved)
    */
   markDirty() {
