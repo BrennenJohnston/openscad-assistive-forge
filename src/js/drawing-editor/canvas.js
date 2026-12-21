@@ -110,7 +110,7 @@ export function regionsInside(regions, rect) {
  * @param {object} args
  * @param {HTMLElement} args.container - Where the canvas mounts
  * @param {string} args.labelId - id of the element that names the canvas
- * @param {object} [args.on] - Callbacks: onClick(key, shift), onEmptyClick(shift),
+ * @param {object} [args.on] - Callbacks: onClick(key, shift, ctrl), onEmptyClick(shift, ctrl),
  *   onMarquee(keys, shift), onPaint(key), onRemove(key), onHighlight(key),
  *   onToggle(key), onOpenColour(key), onPan(), canMove(key) -> boolean,
  *   onPickUp(key), onMoving(key, dx, dy), onMoveEnd(key, dx, dy),
@@ -840,8 +840,9 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       if (w < MARQUEE_MIN_UNITS && h < MARQUEE_MIN_UNITS) {
         // A click with the marquee tool selects what it hit, like Select.
         const key = clickedKey(event, regionKeyOf(event.target));
-        if (key) on.onClick?.(key, event.shiftKey);
-        else on.onEmptyClick?.(event.shiftKey);
+        if (key)
+          on.onClick?.(key, event.shiftKey, event.ctrlKey || event.metaKey);
+        else on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
         return;
       }
       const keys = regionsInside(regions, {
@@ -863,9 +864,9 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       const near = clickedKey(event, null);
       if (near !== null) {
         setHighlight(near);
-        on.onClick?.(near, event.shiftKey);
+        on.onClick?.(near, event.shiftKey, event.ctrlKey || event.metaKey);
       } else {
-        on.onEmptyClick?.(event.shiftKey);
+        on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
       }
       return;
     }
@@ -876,7 +877,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
         return;
       }
       setHighlight(current.key);
-      on.onClick?.(current.key, event.shiftKey);
+      on.onClick?.(current.key, event.shiftKey, event.ctrlKey || event.metaKey);
       return;
     }
     // A click: the region under the pointer on release, or nothing.
@@ -887,9 +888,9 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
       if (key) on.onRemove?.(key);
     } else if (key) {
       setHighlight(key);
-      on.onClick?.(key, event.shiftKey);
+      on.onClick?.(key, event.shiftKey, event.ctrlKey || event.metaKey);
     } else {
-      on.onEmptyClick?.(event.shiftKey);
+      on.onEmptyClick?.(event.shiftKey, event.ctrlKey || event.metaKey);
     }
   }
 

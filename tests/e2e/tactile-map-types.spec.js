@@ -696,7 +696,14 @@ test.describe('the three map types end to end', () => {
     expect(beside).not.toBeNull();
     await page.mouse.click(beside.x, beside.y);
     await expect
-      .poll(() => page.evaluate(() => document.activeElement?.dataset.original))
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement?.querySelector(
+              '.drawing-editor-class-select'
+            )?.dataset.original
+        )
+      )
       .toBe(beside.key);
 
     // Every shape taken off: the step says so, and Next waits.
@@ -815,7 +822,14 @@ test.describe('the three map types end to end', () => {
     });
     await page.mouse.click(across.x, across.y);
     await expect
-      .poll(() => page.evaluate(() => document.activeElement?.dataset.original))
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement?.querySelector(
+              '.drawing-editor-class-select'
+            )?.dataset.original
+        )
+      )
       .toBe(across.key);
     await page.evaluate(() => document.activeElement.blur());
     // A class on the floor, like the drawing's own, says it changes nothing

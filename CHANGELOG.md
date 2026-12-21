@@ -15,12 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another class on it.
 - **Shape as drawn**, the first choice under each level of a map's Class
   menu, raises a shape just as it is to the floor, symbol or top level.
+- In a map's editor, Ctrl+click (Cmd+click on a Mac) chooses several shapes
+  as in most programs, one chosen row's Class menu sets them all, and a click
+  on empty ground lets them go; a click on a shape takes you to its row.
 
 ### Fixed
 
 - Download and File > Export no longer hand over a file made before an edit
   in the code editor, a change to one of the project's files, or a library
   switched on or off. Those changes now ask for Generate again.
+- **Translate to braille** keeps the braille you corrected by hand on a sign
+  when the translation fails or the text changes while it works, and a press
+  right after typing translates the text you just typed on a sign, a card or
+  a charm.
 - A Generate or Export that ends after the design changed no longer makes a
   file from the earlier design or calls it ready. The status line says the
   design changed, and a status too long for one line wraps instead of being

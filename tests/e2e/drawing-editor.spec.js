@@ -2538,7 +2538,7 @@ test.describe('the map purpose', () => {
 // shape opening its row's Class menu. Before the fix the stage showed the
 // relief purpose's result pane, empty for the panel's levels file.
 test.describe('the map purpose on its canvas', () => {
-  test('the door shows the drawing on the canvas; Home and ArrowRight name the shapes; a click focuses the Class menu', async ({
+  test('the door shows the drawing on the canvas; Home and ArrowRight name the shapes; a click chooses the row of the shape', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -2605,14 +2605,14 @@ test.describe('the map purpose on its canvas', () => {
     await expect(statusLine).toHaveText(/, Shape as drawn, floor level\.$/);
     expect(await statusLine.textContent()).not.toBe(first);
 
-    // A click on a shape: its row's Class menu takes the focus.
+    // A click on a shape: its row takes the focus, chosen.
     await paths.nth(1).click({ force: true });
     await expect
       .poll(() =>
         page.evaluate(() => {
           const el = document.activeElement;
-          return el?.classList.contains('drawing-editor-class-select')
-            ? el.dataset.original
+          return el?.classList.contains('svg-prep-object--selected')
+            ? el.querySelector('.drawing-editor-class-select')?.dataset.original
             : null;
         })
       )
@@ -2993,7 +2993,8 @@ test.describe('the map purpose in color', () => {
       '#drawingEditorSurface .drawing-editor-map-legend'
     );
     await expect(legend).toBeVisible();
-    await expect(legend.locator('li:not([hidden])')).toHaveCount(4);
+    // The four looks and the chosen ring, always there.
+    await expect(legend.locator('li:not([hidden])')).toHaveCount(5);
 
     // The crop view: dark ink reads on the part that stays and on the part
     // that goes, and the two parts read apart.
@@ -3631,9 +3632,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });
@@ -3733,9 +3732,7 @@ test.describe('a class made on the map', () => {
             const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
               .map(Number)
               .filter((_, i) => i % 2 === 1);
-            return (
-              Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100
-            );
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
           });
       return { level1: across('level1'), level2: across('level2') };
     });
@@ -3828,5 +3825,105 @@ test.describe('a class made on the map', () => {
     expect(levels.level1).toHaveLength(1);
     expect(levels.level2).toHaveLength(1);
     expect(levels.level2[0]).toBe(levels.level1[0]);
+  });
+
+  test('a press and two Ctrl+presses on the picture, then one Class menu, raise three symbols together', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+    });
+    await page.goto('/?example=tactile-map&type=drawing');
+    await expect(page.locator('#tactileMapPanel')).toBeVisible({
+      timeout: 60000,
+    });
+    const notNow = page.locator('#saveProjectNotNow');
+    try {
+      await notNow.waitFor({ state: 'visible', timeout: 5000 });
+      await notNow.click();
+    } catch {
+      // no prompt
+    }
+    // A wire and three symbols of a circuit; all start as Area.
+    const drawing =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
+      '<rect x="20" y="10" width="160" height="2"/>' +
+      '<rect x="30" y="40" width="20" height="20"/>' +
+      '<rect x="90" y="40" width="20" height="20"/>' +
+      '<rect x="150" y="40" width="20" height="20"/>' +
+      '</svg>';
+    await page.setInputFiles('#param-map_file', {
+      name: 'wires.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(drawing),
+    });
+    await expect(page.locator('#tactileMapDrawingHeld')).toHaveText(
+      'Your drawing: wires.svg, 4 shapes.',
+      { timeout: 30000 }
+    );
+    await goToStep(page, 3);
+    await page.locator('#tactileMapEditDrawing').click();
+    const S = '#drawingEditorSurface';
+    await expect(page.locator(`${S} .drawing-editor`).first()).toHaveAttribute(
+      'data-purpose',
+      'map',
+      { timeout: 60000 }
+    );
+    const selects = page.locator(`${S} .drawing-editor-class-select`);
+    await expect(selects.first()).toHaveValue('area');
+    const region = (i) =>
+      page.locator(
+        `${S} .drawing-editor-canvas-svg [data-layer="regions"] [data-region="${i}"]`
+      );
+    await region(1).click();
+    await region(2).click({ modifiers: ['ControlOrMeta'] });
+    await region(3).click({ modifiers: ['ControlOrMeta'] });
+    await expect(
+      page.locator(`${S} [data-action="choose-several"]`)
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`${S} .drawing-editor-status`)).toHaveText(
+      /chosen, 3 of 4\.$/
+    );
+    // One chosen row's own menu sets the three.
+    await selects.nth(2).selectOption('area-symbol');
+    await expect(selects.nth(1)).toHaveValue('area-symbol');
+    await expect(selects.nth(3)).toHaveValue('area-symbol');
+    await expect(selects.first()).toHaveValue('area');
+
+    const before = await page.evaluate(
+      () => window.stateManager?.getState()?.parameters?.map_file?.data
+    );
+    await page.locator(`${S} .drawing-editor-apply`).click();
+    await expect(page.locator(S)).toBeHidden();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => window.stateManager?.getState()?.parameters?.map_file?.data
+          ),
+        { timeout: 30000 }
+      )
+      .not.toBe(before);
+    const levels = await page.evaluate(() => {
+      const data = window.stateManager.getState().parameters.map_file.data;
+      const svg = atob(data.split(',')[1]);
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      // Each outline of a level: how tall it is.
+      const across = (id) =>
+        [...doc.querySelectorAll(`#${id} path`)]
+          .flatMap((p) => p.getAttribute('d').split(/(?=M)/))
+          .filter((ring) => ring.trim())
+          .map((ring) => {
+            const ys = (ring.match(/-?\d+(\.\d+)?/g) || [])
+              .map(Number)
+              .filter((_, i) => i % 2 === 1);
+            return Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100;
+          });
+      return { level1: across('level1'), level2: across('level2') };
+    });
+    expect(levels.level1).toEqual([2]);
+    expect(levels.level2).toEqual([20, 20, 20]);
   });
 });
