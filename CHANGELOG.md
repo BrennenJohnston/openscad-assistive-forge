@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Download and File > Export no longer hand over a file made before an edit
   in the code editor, a change to one of the project's files, or a library
   switched on or off. Those changes now ask for Generate again.
+- A Generate or Export that ends after the design changed no longer makes a
+  file from the earlier design or calls it ready. The status line says the
+  design changed, and a status too long for one line wraps instead of being
+  cut off.
 
 ## [5.12.0] - 2026-12-13
 

@@ -3649,6 +3649,7 @@ async function initApp() {
     publishEditorEdits();
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
+    const session = projectSession;
     if (!state.uploadedFile) {
       showErrorToast({
         title: 'No File Open',
@@ -3735,6 +3736,13 @@ async function initApp() {
         }
       }
 
+      // Made from a design that changed while it rendered: not saved.
+      const late = lateRender(inputsRevision, session);
+      if (late) {
+        if (late === 'same-project') updateStatus(LATE_EXPORT_MESSAGE);
+        return;
+      }
+
       const duration = ((Date.now() - startTime) / 1000).toFixed(1);
       const data = result.data || result.stl;
       const resolvedFormat = result.format || format;
@@ -3785,6 +3793,15 @@ async function initApp() {
       updateStatus(`${formatName} exported (${duration}s): ${filename}`);
       announceImmediate(`${formatName} file exported and downloaded.`);
     } catch (error) {
+      const late = lateRender(inputsRevision, session);
+      if (late) {
+        console.info(
+          `[Export2D] A ${formatName} render for a design no longer open ended:`,
+          error
+        );
+        if (late === 'same-project') updateStatus(LATE_EXPORT_MESSAGE);
+        return;
+      }
       console.error(`[Export2D] ${formatName} export failed:`, error);
       updateStatus(`${formatName} export failed: ${error.message || error}`);
       announceImmediate(`${formatName} export failed.`);
@@ -3837,6 +3854,7 @@ async function initApp() {
 
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
+    const session = projectSession;
     if (!renderController) {
       showErrorToast({
         title: 'Engine Not Ready',
@@ -3872,6 +3890,12 @@ async function initApp() {
             }),
         }
       );
+      // Made from a design that changed while it rendered: not saved.
+      const late = lateRender(inputsRevision, session);
+      if (late) {
+        if (late === 'same-project') updateStatus(LATE_EXPORT_MESSAGE);
+        return false;
+      }
       const duration = ((Date.now() - startTime) / 1000).toFixed(1);
       const data = result.data || result.stl;
       const resolvedFormat = (result.format || format).toLowerCase();
@@ -3893,6 +3917,15 @@ async function initApp() {
       updateStatus(`${formatName} ready (${duration}s)`);
       return 'ready';
     } catch (error) {
+      const late = lateRender(inputsRevision, session);
+      if (late) {
+        console.info(
+          `[Export] A ${formatName} render for a design no longer open ended:`,
+          error
+        );
+        if (late === 'same-project') updateStatus(LATE_EXPORT_MESSAGE);
+        return false;
+      }
       console.error(`[Export] ${formatName} render failed:`, error);
       // A PDF has no approximate outline to offer, unlike SVG and DXF, and
       // the engine's refusal named a setting this model may not have.
@@ -6993,6 +7026,35 @@ async function initApp() {
 
   // Track last generated parameters for comparison
   let lastGeneratedParamsHash = null;
+  // Raised each time a project opens or closes, so a render that ends late
+  // can tell the design it was made for from another project opened since.
+  let projectSession = 0;
+
+  const LATE_GENERATE_MESSAGE =
+    'The design changed while this was generating, so no file was made. Press Generate again.';
+  const LATE_EXPORT_MESSAGE =
+    'The design changed while this was exporting, so no file was saved. Export again.';
+
+  /**
+   * Whether a render begun at `inputsRevision`, in project `session`, ended
+   * after the design changed: its result belongs to a design no longer open
+   * and is not used. 'same-project' when the person is still on the project
+   * it was made for, 'other-project' when another has opened since, null
+   * when it is current.
+   * @param {number} inputsRevision
+   * @param {number} session
+   * @param {{superseded?: boolean}} [options] the render itself said so
+   * @returns {'same-project'|'other-project'|null}
+   */
+  function lateRender(inputsRevision, session, { superseded = false } = {}) {
+    if (
+      !superseded &&
+      stateManager.getRenderInputsRevision() === inputsRevision
+    ) {
+      return null;
+    }
+    return session === projectSession ? 'same-project' : 'other-project';
+  }
 
   // A library is a render input that lives outside the state: a file
   // generated against the libraries before this change is not current.
@@ -12534,6 +12596,25 @@ if (rounded) {
     publishEditorEdits();
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
+    const session = projectSession;
+    // A render that ended after the design changed: nothing of it is used.
+    // On the same project the person hears why; another project hears
+    // nothing, not even a late failure.
+    const dropLate = (late) => {
+      if (late === 'same-project') {
+        updateStatus(LATE_GENERATE_MESSAGE, 'default', { announce: !quiet });
+        // The change left the controller idle, but the model on screen is
+        // a preview, outdated now; "No preview" is for an empty viewport.
+        const previewState = autoPreviewController?.state;
+        updatePreviewStateUI(
+          previewState && previewState !== PREVIEW_STATE.IDLE
+            ? previewState
+            : previewManager?.mesh
+              ? PREVIEW_STATE.STALE
+              : PREVIEW_STATE.IDLE
+        );
+      }
+    };
 
     if (!state.uploadedFile) {
       showErrorToast({
@@ -12702,6 +12783,12 @@ if (rounded) {
         }
       }
 
+      const late = lateRender(inputsRevision, session);
+      if (late) {
+        dropLate(late);
+        return;
+      }
+
       const duration = ((Date.now() - startTime) / 1000).toFixed(1);
 
       // Store the hash of parameters used for this generation
@@ -12815,6 +12902,17 @@ if (rounded) {
         updatePreviewStateUI(
           autoPreviewController?.state ?? PREVIEW_STATE.STALE
         );
+        return;
+      }
+      const late = lateRender(inputsRevision, session, {
+        superseded: error?.code === 'RENDER_SUPERSEDED',
+      });
+      if (late) {
+        console.info(
+          '[Generate] A render for a design no longer open ended:',
+          error
+        );
+        dropLate(late);
         return;
       }
       console.error('Generation failed:', error);
@@ -13497,6 +13595,7 @@ if (rounded) {
    */
   function resetProjectUiState() {
     lastGeneratedParamsHash = null;
+    projectSession += 1;
     // "Not now" to another engine holds for one file.
     resetEngineOffer();
     stateManager.setState({ stl: null, stlStats: null, generatedOutput: null });

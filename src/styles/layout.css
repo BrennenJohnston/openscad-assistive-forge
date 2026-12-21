@@ -1997,11 +1997,18 @@ body[data-app-surface='welcome'] #uiModeToggle {
   transition: opacity var(--motion-base) ease;
   pointer-events: none;
 
-  /* Single line layout */
+  /* One line while it fits; a longer status wraps rather than run out of
+     the preview, where the end of a sentence would be cut off. */
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  row-gap: 0;
+  overflow-wrap: anywhere;
+}
+
+.preview-status-bar.wrapped .preview-status-divider {
+  visibility: hidden;
 }
 
 /* Fallback for browsers without color-mix support */
@@ -2038,14 +2045,6 @@ body[data-app-surface='welcome'] #uiModeToggle {
     max-width: calc(
       100% - 2 * var(--space-xs) - var(--preview-badge-room, 0px)
     );
-    flex-wrap: wrap;
-    row-gap: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .preview-status-bar.wrapped .preview-status-divider {
-    visibility: hidden;
   }
 }
 
