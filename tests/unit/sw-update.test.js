@@ -5,7 +5,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { requestSwUpdate, staleShellAction } from '../../src/js/sw-update.js';
+import {
+  requestSwUpdate,
+  staleFileAction,
+  staleShellAction,
+} from '../../src/js/sw-update.js';
 
 /** A stand-in for navigator.serviceWorker: a controller and its events. */
 function fakeContainer(controller = null) {
@@ -135,5 +139,16 @@ describe('a newer worker in charge of an older page', () => {
         surface: null,
       })
     ).toBe('banner');
+  });
+});
+
+describe('a page told that one of its files is gone', () => {
+  it('keeps itself and offers the banner while a project is open', () => {
+    expect(staleFileAction({ surface: 'project' })).toBe('banner');
+    expect(staleFileAction({ surface: null })).toBe('banner');
+  });
+
+  it('lets the worker reload it on the Main Page, where nothing is open to lose', () => {
+    expect(staleFileAction({ surface: 'welcome' })).toBe('reload');
   });
 });

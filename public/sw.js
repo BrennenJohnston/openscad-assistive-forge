@@ -262,12 +262,44 @@ async function reloadStaleClient(clientId) {
   if (!clientId || !self.clients.get) return;
   const client = await self.clients.get(clientId);
   if (!client || typeof client.navigate !== 'function') return;
+  if (await pageKeepsItself(client)) return;
   const address = new URL(client.url).pathname;
   const last = lastStaleReloadAt.get(address);
   if (last !== undefined && Date.now() - last < STALE_RELOAD_WINDOW_MS) return;
   lastStaleReloadAt.set(address, Date.now());
   console.warn('[Service Worker] A page runs a build the host has moved on from; reloading it');
-  await client.navigate(client.url);
+  // Not awaited: a person who answers the browser's leave-page question
+  // with Stay keeps the navigation open for good, and the request that
+  // found the file gone must still get its answer.
+  client.navigate(client.url).catch((error) => {
+    console.warn('[Service Worker] The page was not reloaded:', error);
+  });
+}
+
+/**
+ * How long a page has to say it keeps itself before it is reloaded. A page
+ * whose own scripts never ran cannot answer.
+ */
+const STALE_ASK_MS = 1000;
+
+/**
+ * Ask the page whether it keeps itself after one of its files is gone. A
+ * page with a project open says yes and offers the update itself, so the
+ * person's work is not reloaded away; the Main Page says no.
+ */
+function pageKeepsItself(client) {
+  if (typeof MessageChannel !== 'function' || typeof client.postMessage !== 'function') {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), STALE_ASK_MS);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      resolve(event.data?.handled === true);
+    };
+    client.postMessage({ type: 'STALE_FILE' }, [channel.port2]);
+  });
 }
 
 /**
