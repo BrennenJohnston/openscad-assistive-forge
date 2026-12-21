@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Save no longer says a project was saved when the browser could not store
   it, and a first save that could not store a large project's files keeps no
   half-saved copy. Typing done while a save works stays marked unsaved.
+- After the site updates, opening a tool in a project that was already open
+  no longer reloads the page and loses work. The update banner appears
+  instead, and you choose when to refresh.
 - A draft kept for a project of several files now keeps the other files too,
   so restoring it no longer opens a main file that cannot find its parts. A
   project too large to keep whole restores its main file and says so.

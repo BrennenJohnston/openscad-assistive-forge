@@ -72,3 +72,17 @@ export function staleShellAction({ pageStamp, workerVersion, surface }) {
     return 'none';
   return surface === 'welcome' ? 'reload' : 'banner';
 }
+
+/**
+ * What the page does when the worker says one of its files is gone (the
+ * host has moved on to a newer build): on the Main Page the worker may
+ * reload it, as nothing is open there to lose; anywhere else the page keeps
+ * itself and offers the update banner, so a reload never takes the
+ * person's open work.
+ * @param {Object} options
+ * @param {string|null} options.surface - the page's surface, 'welcome' on the Main Page
+ * @returns {'reload'|'banner'}
+ */
+export function staleFileAction({ surface }) {
+  return surface === 'welcome' ? 'reload' : 'banner';
+}

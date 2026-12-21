@@ -28,9 +28,14 @@ export function escapeHtml(text) {
  */
 /**
  * Every message the app's own service worker sends: the cache's clearing,
- * and its word that a new version took over (sent on a fresh visit, once).
+ * its word that a new version took over (sent on a fresh visit, once), and
+ * its question when one of the page's files is gone from the host.
  */
-export const SERVICE_WORKER_MESSAGE_TYPES = ['CACHE_CLEARED', 'SW_UPDATED'];
+export const SERVICE_WORKER_MESSAGE_TYPES = [
+  'CACHE_CLEARED',
+  'SW_UPDATED',
+  'STALE_FILE',
+];
 
 export function isValidServiceWorkerMessage(event, allowedTypes) {
   if (!event || !event.data || typeof event.data !== 'object') {
