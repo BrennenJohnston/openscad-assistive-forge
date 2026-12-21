@@ -29,6 +29,7 @@ import {
   describeUnknownStarter,
 } from './js/starter-parameters.js';
 import { stateManager } from './js/state.js';
+import { isOutputCurrent } from './js/render-currentness.js';
 import {
   downloadSTL,
   downloadFile,
@@ -3659,6 +3660,7 @@ async function initApp() {
     // so it publishes on its own account rather than trusting its caller.
     publishEditorEdits();
     const state = stateManager.getState();
+    const inputsRevision = stateManager.getRenderInputsRevision();
     if (!state.uploadedFile) {
       showErrorToast({
         title: 'No File Open',
@@ -3755,6 +3757,7 @@ async function initApp() {
           format: resolvedFormat,
           stats: result.stats,
           paramsHash: hashParams(state.parameters),
+          inputsRevision,
         },
         stl: data,
         outputFormat: resolvedFormat,
@@ -3814,11 +3817,11 @@ async function initApp() {
    */
   function hasCurrentRenderFor(format, parameters, { stlBinary = true } = {}) {
     const output = stateManager.getState().generatedOutput;
-    const matches = Boolean(
-      output?.data &&
-      (output.format || 'stl').toLowerCase() === format &&
-      output.paramsHash === hashParams(parameters)
-    );
+    const matches = isOutputCurrent(output, {
+      format,
+      paramsHash: hashParams(parameters),
+      inputsRevision: stateManager.getRenderInputsRevision(),
+    });
     if (!matches) return false;
     if (format !== 'stl') return true;
     // ascii and binary are different bytes, so asking for the other encoding
@@ -3845,6 +3848,7 @@ async function initApp() {
     }
 
     const state = stateManager.getState();
+    const inputsRevision = stateManager.getRenderInputsRevision();
     if (!renderController) {
       showErrorToast({
         title: 'Engine Not Ready',
@@ -3890,6 +3894,7 @@ async function initApp() {
           format: resolvedFormat,
           stats: result.stats,
           paramsHash: hashParams(state.parameters),
+          inputsRevision,
           stlBinary: resolvedFormat === 'stl' ? stlBinary : undefined,
         },
         stl: data,
@@ -3920,8 +3925,16 @@ async function initApp() {
   }
 
   setExportDependencies({
-    hasCurrentRender: (format, options) =>
-      hasCurrentRenderFor(format, stateManager.getState().parameters, options),
+    // Publish the editor first: an edit still inside its write-back window
+    // would otherwise be judged against the render from before it.
+    hasCurrentRender: (format, options) => {
+      publishEditorEdits();
+      return hasCurrentRenderFor(
+        format,
+        stateManager.getState().parameters,
+        options
+      );
+    },
     renderForExport: _renderForExport,
   });
 
@@ -6993,6 +7006,13 @@ async function initApp() {
   // Track last generated parameters for comparison
   let lastGeneratedParamsHash = null;
 
+  // A library is a render input that lives outside the state: a file
+  // generated against the libraries before this change is not current.
+  libraryManager.subscribe(() => {
+    stateManager.noteRenderInputsChanged();
+    updatePrimaryActionButton();
+  });
+
   // Auto-preview enabled by default (values initialized earlier)
   const getSelectedPreviewQualityMode = () => {
     return previewQualitySelect?.value || PREVIEW_QUALITY_DEFAULT;
@@ -8168,6 +8188,8 @@ async function initApp() {
         autoPreviewController.setEnabledLibraries(
           getEnabledLibrariesForRender()
         );
+        // That dropped the full render made with the old libraries.
+        updatePrimaryActionButton();
       }
     });
   }
@@ -8221,10 +8243,14 @@ async function initApp() {
     const hasFullQualityStl = hasFullQualitySTLFor(state.parameters);
 
     const stateOutputFormat = (state.outputFormat || '').toLowerCase();
+    // Equal parameters are not enough: the source, the project files or the
+    // libraries may have moved on since the file was generated.
     const hasMatchingOutput =
       hasGeneratedFile &&
       stateOutputFormat === selectedFormat &&
-      !paramsChanged;
+      !paramsChanged &&
+      state.generatedOutput?.inputsRevision ===
+        stateManager.getRenderInputsRevision();
 
     if (isStlFormat && hasFullQualityStl) {
       setButtonTextWithIcon(primaryActionBtn, 'download', 'Download');
@@ -10549,8 +10575,10 @@ if (rounded) {
         sourceEdited: true,
         // The generated output belongs to the source it was rendered from.
         // Keeping it would let Download and the Export menu hand back the
-        // pre-edit model, since their staleness check keys on parameters.
+        // pre-edit model. The Export menu reads generatedOutput first, so
+        // both go.
         stl: null,
+        generatedOutput: null,
       });
     } finally {
       isApplyingEditorEdit = false;
@@ -12429,6 +12457,13 @@ if (rounded) {
   primaryActionBtn.addEventListener('click', async () => {
     // A panel's steps hold it (the tactile map's): say why, do nothing.
     if (showHoldNote()) return;
+    // An edit still inside the editor's write-back window has to reach the
+    // state before the button's Download is trusted: it may have made the
+    // file in hand out of date, and then the press generates instead.
+    if (primaryActionBtn.dataset.action === 'download') {
+      publishEditorEdits();
+      updatePrimaryActionButton();
+    }
     const action = primaryActionBtn.dataset.action;
     const state = stateManager.getState();
 
@@ -12510,6 +12545,7 @@ if (rounded) {
     // Every Preview button publishes first too.
     publishEditorEdits();
     const state = stateManager.getState();
+    const inputsRevision = stateManager.getRenderInputsRevision();
 
     if (!state.uploadedFile) {
       showErrorToast({
@@ -12696,6 +12732,7 @@ if (rounded) {
           format: resolvedFormat,
           stats: result.stats,
           paramsHash: lastGeneratedParamsHash,
+          inputsRevision,
         },
         stl: outputData,
         outputFormat: resolvedFormat,

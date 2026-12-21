@@ -129,6 +129,44 @@ export class StateManager {
     this.setInPlace = null;
     // Called as hasUnsavedWork() may have changed.
     this.onUnsavedWork = null;
+    // Goes up whenever something a render reads besides the parameters
+    // changes: the source, the project files, the main file, the libraries.
+    // A generated file is current only for the revision it was made from.
+    // Kept outside `state` so it never reaches history, the link or a draft.
+    this.renderInputsRevision = 0;
+  }
+
+  /** @returns {number} The revision of everything a render reads but the parameters. */
+  getRenderInputsRevision() {
+    return this.renderInputsRevision;
+  }
+
+  /** For render inputs that live outside the state, such as the libraries. */
+  noteRenderInputsChanged() {
+    this.renderInputsRevision += 1;
+  }
+
+  /**
+   * Whether these updates change what a render reads. Project files always
+   * count: their Map is changed in place and written back as the same object.
+   * @param {Object} prev
+   * @param {Object} updates
+   * @returns {boolean}
+   */
+  updatesRenderInputs(prev, updates) {
+    if ('projectFiles' in updates) return true;
+    if (
+      'mainFilePath' in updates &&
+      updates.mainFilePath !== prev.mainFilePath
+    ) {
+      return true;
+    }
+    if ('uploadedFile' in updates) {
+      const before = prev.uploadedFile;
+      const after = updates.uploadedFile;
+      return before?.content !== after?.content || before?.name !== after?.name;
+    }
+    return false;
   }
 
   subscribe(callback) {
@@ -140,6 +178,9 @@ export class StateManager {
 
   setState(updates) {
     const prevState = this.state;
+    if (updates && this.updatesRenderInputs(prevState || {}, updates)) {
+      this.renderInputsRevision += 1;
+    }
     this.state = { ...this.state, ...updates };
     this.subscribers.forEach((cb) => cb(this.state, prevState));
     this.syncToURL();
