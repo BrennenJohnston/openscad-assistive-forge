@@ -28,6 +28,49 @@ import {
   getProjectsInFolder,
 } from '../../src/js/saved-projects-manager.js';
 
+/**
+ * A fake IndexedDB transaction that settles as a real one does: oncomplete
+ * once its last request has succeeded, onerror then onabort once one has
+ * failed. `track(request, run)` answers the request on the next microtask;
+ * `run` returns an error to fail it.
+ */
+function fakeTransaction() {
+  let pending = 0
+  let failure = null
+  let settled = false
+  const tx = { error: null, onerror: null, oncomplete: null, onabort: null }
+  const settle = () => {
+    if (settled || pending > 0) return
+    settled = true
+    if (failure) {
+      tx.error = failure
+      if (tx.onerror) tx.onerror({ target: tx })
+      if (tx.onabort) tx.onabort({ target: tx })
+    } else if (tx.oncomplete) {
+      tx.oncomplete({ target: tx })
+    }
+  }
+  tx.track = (request, run = () => null) => {
+    pending += 1
+    Promise.resolve().then(() => {
+      const error = run()
+      if (error) {
+        request.error = error
+        failure = failure || error
+        if (request.onerror) request.onerror({ target: request })
+      } else if (request.onsuccess) {
+        request.onsuccess({ target: request })
+      }
+      pending -= 1
+      Promise.resolve().then(settle)
+    })
+    return request
+  }
+  // A transaction given no request commits too.
+  Promise.resolve().then(() => Promise.resolve().then(settle))
+  return tx
+}
+
 // ============================================================================
 // IndexedDB InvalidStateError retry regression tests
 // These tests use a fresh module instance (vi.resetModules + dynamic import)
@@ -142,24 +185,17 @@ describe('IndexedDB InvalidStateError recovery', () => {
       onversionchange: null,
       objectStoreNames: { contains: () => true },
       transaction: (storeNames, mode) => {
-        const putReq = { result: undefined, onsuccess: null, onerror: null };
-        const getReq = { result: savedItems, onsuccess: null, onerror: null };
+        const tx = fakeTransaction();
         const store = {
           put: (item) => {
             savedItems.push(item);
-            Promise.resolve().then(() => {
-              if (putReq.onsuccess) putReq.onsuccess();
-            });
-            return putReq;
+            return tx.track({ result: undefined, onsuccess: null, onerror: null });
           },
-          getAll: () => {
-            Promise.resolve().then(() => {
-              if (getReq.onsuccess) getReq.onsuccess();
-            });
-            return getReq;
-          },
+          getAll: () =>
+            tx.track({ result: savedItems, onsuccess: null, onerror: null }),
         };
-        return { onerror: null, objectStore: () => store };
+        tx.objectStore = () => store;
+        return tx;
       },
       close: vi.fn(),
     });
@@ -238,81 +274,63 @@ describe('Large import batching', () => {
       },
       transaction: (storeNames) => {
         const storeName = Array.isArray(storeNames) ? storeNames[0] : storeNames;
-        const putReq = { result: undefined, error: null, onsuccess: null, onerror: null };
+        const tx = fakeTransaction();
+        const request = (result) => ({
+          result,
+          error: null,
+          onsuccess: null,
+          onerror: null,
+        });
 
         const store = {
           put: (item) => {
             if (storeName === 'projects' && failFlags.projectsPut) {
-              Promise.resolve().then(() => {
-                putReq.error = new DOMException(
-                  'Simulated put failure',
-                  'UnknownError'
+              return tx.track(
+                request(undefined),
+                () => new DOMException('Simulated put failure', 'UnknownError')
+              );
+            }
+            if (storeName === 'projectFiles' && failFlags.projectFilesPut) {
+              return tx.track(
+                request(undefined),
+                () => new DOMException('Simulated file put failure', 'QuotaExceededError')
+              );
+            }
+            if (storeName === 'projects' && failFlags.projectsCommit) {
+              // The put is accepted; the commit then fails (a quota abort).
+              return tx.track(request(undefined), () => {
+                tx.track(
+                  request(undefined),
+                  () => new DOMException('Simulated commit failure', 'QuotaExceededError')
                 );
-                if (putReq.onerror) putReq.onerror();
+                return null;
               });
-              return putReq;
             }
             storeData[storeName]?.set(item.id, item);
             storeWrites[storeName] = (storeWrites[storeName] || []);
             storeWrites[storeName].push(item);
-            Promise.resolve().then(() => {
-              if (putReq.onsuccess) putReq.onsuccess();
-            });
-            return putReq;
+            return tx.track(request(undefined));
           },
-          get: (id) => {
-            const getReq = {
-              result: storeData[storeName]?.get(id),
-              onsuccess: null,
-              onerror: null,
-            };
-            Promise.resolve().then(() => {
-              if (getReq.onsuccess) getReq.onsuccess();
-            });
-            return getReq;
-          },
+          get: (id) => tx.track(request(storeData[storeName]?.get(id))),
           delete: (id) => {
             storeData[storeName]?.delete(id);
-            const delReq = { result: undefined, onsuccess: null, onerror: null };
-            Promise.resolve().then(() => {
-              if (delReq.onsuccess) delReq.onsuccess();
-            });
-            return delReq;
+            return tx.track(request(undefined));
           },
-          getAll: () => {
-            const getAllReq = {
-              result: [...(storeData[storeName]?.values() ?? [])],
-              onsuccess: null,
-              onerror: null,
-            };
-            Promise.resolve().then(() => {
-              if (getAllReq.onsuccess) getAllReq.onsuccess();
-            });
-            return getAllReq;
-          },
+          getAll: () =>
+            tx.track(request([...(storeData[storeName]?.values() ?? [])])),
           index: (_name) => ({
-            getAll: (projectId) => {
-              const filtered = [...(storeData.projectFiles?.values() ?? [])].filter(
-                (f) => f.projectId === projectId
-              );
-              const indexReq = { result: filtered, onsuccess: null, onerror: null };
-              Promise.resolve().then(() => {
-                if (indexReq.onsuccess) indexReq.onsuccess();
-              });
-              return indexReq;
-            },
+            getAll: (projectId) =>
+              tx.track(
+                request(
+                  [...(storeData.projectFiles?.values() ?? [])].filter(
+                    (f) => f.projectId === projectId
+                  )
+                )
+              ),
           }),
         };
 
-        const tx = {
-          onerror: null,
-          oncomplete: null,
-          onabort: null,
-          objectStore: () => store,
-        };
-        Promise.resolve().then(() => {
-          if (tx.oncomplete) tx.oncomplete();
-        });
+        tx.objectStore = () => store;
         return tx;
       },
       close: vi.fn(),
@@ -820,6 +838,135 @@ describe('Large import batching', () => {
 
     expect(events).toHaveLength(1);
     expect(events[0].message).toMatch(/Connect Folder/);
+  });
+
+  it('an update whose commit fails after its put was accepted is not reported as saved', async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const flags = {};
+    setupBatchingHarness(flags);
+    const { initSavedProjectsDB, saveProject, updateProject } =
+      await importFreshManager();
+    await initSavedProjectsDB();
+    const result = await saveProject({
+      name: 'Commit Fails',
+      originalName: 'commit.scad',
+      kind: 'scad',
+      mainFilePath: 'commit.scad',
+      content: '// first',
+    });
+    expect(result.success).toBe(true);
+
+    flags.projectsCommit = true;
+    const res = await updateProject({ id: result.id, content: '// second' });
+    expect(res.success).toBe(false);
+    expect(res.reported).toBe(true);
+  });
+
+  it('a first save whose files could not be stored fails and leaves no record behind', async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { storeWrites } = setupBatchingHarness({ projectFilesPut: true });
+    const { initSavedProjectsDB, saveProject, listSavedProjects } =
+      await importFreshManager();
+    await initSavedProjectsDB();
+    const events = [];
+    const onEvt = (e) => events.push(e.detail);
+    window.addEventListener('storage-quota-exceeded', onEvt);
+    let result;
+    try {
+      result = await saveProject({
+        name: 'Files Lost',
+        originalName: 'lost.zip',
+        kind: 'zip',
+        mainFilePath: 'main.scad',
+        content: '// main',
+        projectFiles: makeFilesMap(75),
+      });
+    } finally {
+      window.removeEventListener('storage-quota-exceeded', onEvt);
+    }
+
+    expect(result.success).toBe(false);
+    expect(await listSavedProjects()).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('openscad-saved-projects') || '[]'))
+      .toHaveLength(0);
+    // The save prompt says it once, in its own words.
+    expect(events).toHaveLength(0);
+    expect(storeWrites.projects || []).toHaveLength(1);
+  });
+
+  describe('with localStorage as the only store', () => {
+    beforeEach(() => {
+      vi.resetModules();
+      localStorage.clear();
+      vi.stubGlobal('indexedDB', undefined);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('an update localStorage refuses is not reported as saved, and says so once', async () => {
+      const { initSavedProjectsDB, saveProject, updateProject, getProject } =
+        await importFreshManager();
+      const init = await initSavedProjectsDB();
+      expect(init.type).toBe('localstorage');
+      const result = await saveProject({
+        name: 'Full Storage',
+        originalName: 'full.scad',
+        kind: 'scad',
+        mainFilePath: 'full.scad',
+        content: '// first',
+      });
+      expect(result.success).toBe(true);
+
+      // The setup's localStorage is a mock: swap its setItem for this update
+      // alone and put it back after.
+      const original = localStorage.setItem.getMockImplementation();
+      localStorage.setItem.mockImplementation((key, value) => {
+        if (key === 'openscad-saved-projects') {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        }
+        return original(key, value);
+      });
+      const events = [];
+      const onEvt = (e) => events.push(e.detail);
+      window.addEventListener('storage-quota-exceeded', onEvt);
+      let res;
+      try {
+        res = await updateProject({ id: result.id, content: '// second' });
+      } finally {
+        window.removeEventListener('storage-quota-exceeded', onEvt);
+        localStorage.setItem.mockImplementation(original);
+      }
+
+      expect(res.success).toBe(false);
+      expect(res.reported).toBe(true);
+      expect(events).toHaveLength(1);
+      expect(events[0].op).toBe('updateProject');
+      expect((await getProject(result.id)).content).toBe('// first');
+    });
+
+    it('an update keeps project files over 2 MB whole', async () => {
+      const { initSavedProjectsDB, saveProject, updateProject, getProject } =
+        await importFreshManager();
+      await initSavedProjectsDB();
+      const result = await saveProject({
+        name: 'Big Files',
+        originalName: 'big.zip',
+        kind: 'zip',
+        mainFilePath: 'main.scad',
+        content: '// main',
+      });
+      const big = 'x'.repeat(2.2 * 1024 * 1024);
+      const res = await updateProject({
+        id: result.id,
+        projectFiles: JSON.stringify({ 'main.scad': '// main', 'big.dat': big }),
+      });
+      expect(res.success).toBe(true);
+      const project = await getProject(result.id);
+      expect(project.projectFiles?.['big.dat']).toHaveLength(big.length);
+    });
   });
 });
 

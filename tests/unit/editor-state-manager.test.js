@@ -117,6 +117,34 @@ describe('EditorStateManager', () => {
     });
   });
 
+  describe('a save that finishes after more typing', () => {
+    it('clears the unsaved mark when the editor still holds what was saved', () => {
+      stateManager.setSource('cube(10);', { markDirty: false });
+      stateManager.setSource('cube(12);');
+      stateManager.markSaved('cube(12);');
+      expect(stateManager.getIsDirty()).toBe(false);
+    });
+
+    it('keeps the unsaved mark for typing done while the save worked', () => {
+      stateManager.setSource('cube(10);', { markDirty: false });
+      stateManager.setSource('cube(12);');
+      // The save sent cube(12); the person typed on before it finished.
+      stateManager.setSource('cube(14);');
+      stateManager.markSaved('cube(12);');
+      expect(stateManager.getIsDirty()).toBe(true);
+      // What was saved is now the text that counts as clean.
+      stateManager.setSource('cube(12);');
+      expect(stateManager.getIsDirty()).toBe(false);
+    });
+
+    it('clears the mark of an editor never opened, whose text is empty', () => {
+      stateManager.markDirty();
+      stateManager.markClean();
+      stateManager.markSaved('cube(10);');
+      expect(stateManager.getIsDirty()).toBe(false);
+    });
+  });
+
   describe('markDirty / markClean / getIsDirty', () => {
     it('should mark as dirty', () => {
       stateManager.markDirty();

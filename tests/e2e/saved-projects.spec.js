@@ -541,3 +541,104 @@ test.describe('After "Discard draft"', () => {
     expect(await page.evaluate(() => window.__moves)).toEqual(['fileInput']);
   });
 });
+
+test.describe('a save the browser cannot store', () => {
+  test.describe.configure({ timeout: 150_000 });
+
+  test('Save says once that it failed and keeps the unsaved mark when storage is full', async ({
+    page,
+  }) => {
+    // No IndexedDB for saved projects, so localStorage is the only store;
+    // it refuses the projects key once the test says storage is full.
+    await page.addInitScript(() => {
+      const realOpen = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (name, version) {
+        if (name !== 'openscad-forge-saved-projects') {
+          return realOpen.call(this, name, version);
+        }
+        const request = {
+          result: null,
+          error: new DOMException('Not available in this test', 'UnknownError'),
+          onerror: null,
+          onsuccess: null,
+          onupgradeneeded: null,
+          onblocked: null,
+        };
+        setTimeout(() => request.onerror?.({ target: request }), 0);
+        return request;
+      };
+      window.__storageFull = false;
+      const realSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (window.__storageFull && key === 'openscad-saved-projects') {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        }
+        return realSetItem.call(this, key, value);
+      };
+      window.__said = [];
+      new MutationObserver(() => {
+        for (const el of document.querySelectorAll('.error-toast, .toast')) {
+          if (!el.__seen) {
+            el.__seen = true;
+            window.__said.push(el.textContent);
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+
+    await page.goto('/?example=simple-box');
+    await expect(page.locator('.preview-state-indicator')).toHaveClass(
+      /state-current/,
+      { timeout: 120_000 }
+    );
+    const mode = page.locator('#uiModeToggle');
+    if ((await mode.getAttribute('aria-checked')) !== 'true') await mode.click();
+
+    const saveFromMenu = async () => {
+      await page.locator('#fileMenuBtn').click();
+      await page
+        .locator('#fileMenuItems button')
+        .filter({ has: page.getByText('Save', { exact: true }) })
+        .click();
+    };
+
+    // The first save, while storage has room.
+    await saveFromMenu();
+    await page.locator('#saveProjectSave').click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => JSON.parse(localStorage.getItem('openscad-saved-projects') || '[]').length
+        )
+      )
+      .toBe(1);
+
+    // An edit, then a save that storage refuses.
+    await page.locator('#expertModeToggle').click();
+    const editor = page
+      .locator('#expertModePanel .cm-content, #expert-mode-textarea')
+      .first();
+    await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n// an edit\n');
+    const unsaved = page.locator('#editorDirtyIndicator');
+    await expect(unsaved).toHaveClass(/visible/);
+
+    await page.evaluate(() => {
+      window.__storageFull = true;
+    });
+    await saveFromMenu();
+
+    await expect(page.locator('.error-toast').last()).toContainText(
+      'Could not update the saved copy'
+    );
+    await page.waitForTimeout(1_000);
+    const said = await page.evaluate(() => window.__said);
+    expect(said.filter((t) => /Could not update|Save Failed/.test(t))).toHaveLength(1);
+    await expect(unsaved).toHaveClass(/visible/);
+    const stored = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('openscad-saved-projects'))[0].content
+    );
+    expect(stored).not.toContain('// an edit');
+  });
+});
