@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file from the earlier design or calls it ready. The status line says the
   design changed, and a status too long for one line wraps instead of being
   cut off.
+- A draft kept for a project of several files now keeps the other files too,
+  so restoring it no longer opens a main file that cannot find its parts. A
+  project too large to keep whole restores its main file and says so.
 - A save of a large project that the browser stops partway no longer loses
   the earlier saved copy, and saving a project no longer deletes the
   drawings you uploaded to it or its overlay settings.

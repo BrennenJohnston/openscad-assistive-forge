@@ -3216,16 +3216,28 @@ async function initApp() {
 
       if (shouldRestore) {
         console.log('Restoring draft...');
+        // A project of several files reopens with them all, as a ZIP opens:
+        // the main file by its path, the project by its own name.
+        const mainFilePath = draftToRestore.mainFilePath;
+        const files =
+          draftToRestore.projectFiles && mainFilePath
+            ? new Map(Object.entries(draftToRestore.projectFiles))
+            : null;
+        files?.set(mainFilePath, draftToRestore.fileContent);
         await fileHandler.handleFile(
-          { name: draftToRestore.fileName },
+          files ? null : { name: draftToRestore.fileName },
           draftToRestore.fileContent,
-          null,
-          null,
+          files,
+          files ? mainFilePath : null,
           'saved',
-          null,
+          files ? draftToRestore.fileName : null,
           { startingValues: draftToRestore.parameters }
         );
-        updateStatus('Draft restored');
+        updateStatus(
+          draftToRestore.projectFilesLeftOut
+            ? "Draft restored with its main file only. The project's other files were too large to keep in this browser."
+            : 'Draft restored'
+        );
       } else {
         stateManager.clearLocalStorage();
       }
