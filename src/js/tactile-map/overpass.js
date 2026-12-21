@@ -96,7 +96,8 @@ const defaultWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Ask one server. Resolves `{ json, text }` on map data, or `{ failed }` with
  * 'refused' (a refusal status, or a fetch the browser blocked), 'no-answer'
- * (nothing within the server's wait) or 'no-data' (another error status, or
+ * (nothing within the server's wait, or an answer the server cut short at
+ * its own time or memory limit) or 'no-data' (another error status, or
  * a body that is not JSON); the first two are worth asking again later.
  * Throws 'no-answer' when the person stopped the pull or the device is
  * offline: no other server would help.
@@ -139,11 +140,22 @@ async function askHost(host, { body, fetchImpl, signal, online }) {
   }
   if (REFUSALS.has(response.status)) return { failed: 'refused' };
   if (!response.ok) return { failed: 'no-data' };
+  let json;
   try {
-    return { json: JSON.parse(text), text };
+    json = JSON.parse(text);
   } catch {
     return { failed: 'no-data' };
   }
+  // A query stopped by the server's time or memory limit still answers 200,
+  // with the elements found so far and a remark that starts "runtime
+  // error:". Those elements are part of the area: asked again, it answers.
+  if (cutShort(json)) return { failed: 'no-answer' };
+  return { json, text };
+}
+
+/** Whether Overpass stopped this query before its end. */
+function cutShort(json) {
+  return typeof json?.remark === 'string' && /runtime error:/.test(json.remark);
 }
 
 /**
