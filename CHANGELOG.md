@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After the site updates, opening a tool in a project that was already open
   no longer reloads the page and loses work. The update banner appears
   instead, and you choose when to refresh.
+- A Generate or Export that ends after the design changed no longer makes a
+  file from the earlier design or calls it ready. The status line says the
+  design changed, and a status too long for one line wraps instead of being
+  cut off.
 - The update banner's Refresh and Dismiss buttons are full-size targets:
   44 px tall on a touch screen, where they were 36.
 

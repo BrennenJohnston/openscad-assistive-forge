@@ -867,6 +867,60 @@ describe('AutoPreviewController', () => {
     })
   })
 
+  describe('a full render that ends after the design changed', () => {
+    const params = { width: 20 }
+    const late = (result) => {
+      let finish
+      renderController.renderFull = vi.fn(
+        () => new Promise((resolve) => { finish = () => resolve(result) })
+      )
+      return () => finish()
+    }
+    const stl = { stl: new ArrayBuffer(16), stats: { triangles: 42 }, format: 'stl' }
+
+    for (const [what, change] of [
+      ['the code', (c) => c.setScadContent('sphere(5);', { keepCamera: true })],
+      ['a project file', (c) => c.setProjectFiles(new Map([['part.scad', 'sphere(2);']]), 'main.scad')],
+      ['the libraries', (c) => c.setEnabledLibraries([{ id: 'BOSL2', path: '/libraries/BOSL2' }])],
+    ]) {
+      it(`is not kept or shown when ${what} changed while it worked`, async () => {
+        previewManager.loadSTL = vi.fn().mockResolvedValue()
+        const finish = late(stl)
+        const pending = controller.renderFull(params)
+        change(controller)
+        finish()
+        await expect(pending).rejects.toMatchObject({ code: 'RENDER_SUPERSEDED' })
+        expect(controller.getCurrentFullSTL(params)).toBeNull()
+        expect(previewManager.loadSTL).not.toHaveBeenCalled()
+      })
+    }
+
+    it("is not kept when the code changed during the STL pass after a coloured one", async () => {
+      previewManager.loadOFF = vi.fn().mockResolvedValue()
+      let finishStl
+      renderController.renderFull = vi
+        .fn()
+        .mockResolvedValueOnce({ stl: new ArrayBuffer(8), stats: {}, format: 'off' })
+        .mockImplementationOnce(
+          () => new Promise((resolve) => { finishStl = () => resolve(stl) })
+        )
+      const pending = controller.renderFull(params)
+      await vi.waitFor(() => expect(renderController.renderFull).toHaveBeenCalledTimes(2))
+      controller.setScadContent('sphere(5);', { keepCamera: true })
+      finishStl()
+      await expect(pending).rejects.toMatchObject({ code: 'RENDER_SUPERSEDED' })
+      expect(controller.getCurrentFullSTL(params)).toBeNull()
+    })
+
+    it('is kept when nothing changed', async () => {
+      const finish = late(stl)
+      const pending = controller.renderFull(params)
+      finish()
+      await expect(pending).resolves.toMatchObject({ stats: { triangles: 42 } })
+      expect(controller.getCurrentFullSTL(params)).not.toBeNull()
+    })
+  })
+
   describe('Full Render Preview Updates', () => {
     it('preserves an existing color preview during STL generate', async () => {
       const params = { width: 20 }
