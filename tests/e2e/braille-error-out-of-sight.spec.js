@@ -16,11 +16,43 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** The braille engine cannot start, so the first layout fails. */
+/**
+ * The braille engine cannot start, so the first layout fails. The braille
+ * worker is replaced by one that answers as the real one does then: Firefox
+ * does not let a test's routes reach a worker's own requests, so a blocked
+ * engine file would only fail in Chromium.
+ */
 async function withoutBrailleEngine(page) {
-  await page.route('**/wasm/liblouis/liblouis.wasm', (route) =>
-    route.fulfill({ status: 404, body: 'not found' })
-  );
+  await page.addInitScript(() => {
+    const RealWorker = window.Worker;
+    function BrailleEngineDown(url, options) {
+      if (!String(url).includes('liblouis-worker')) {
+        return new RealWorker(url, options);
+      }
+      const worker = {
+        onmessage: null,
+        onerror: null,
+        terminate() {},
+        postMessage({ id, type }) {
+          setTimeout(() =>
+            worker.onmessage?.({
+              data: {
+                id,
+                type,
+                result: {
+                  success: false,
+                  error: 'the braille engine did not start',
+                },
+              },
+            })
+          );
+        },
+      };
+      return worker;
+    }
+    BrailleEngineDown.prototype = RealWorker.prototype;
+    window.Worker = BrailleEngineDown;
+  });
 }
 
 async function openSign(page) {
