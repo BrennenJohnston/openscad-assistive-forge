@@ -50,11 +50,8 @@ test.describe('with a mouse, 1280 x 720', () => {
 });
 
 test.describe('on a touch phone, 412 x 915', () => {
-  test.use({
-    viewport: { width: 412, height: 915 },
-    hasTouch: true,
-    isMobile: true,
-  });
+  // No isMobile: Firefox rejects it when the browser context is created.
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true });
 
   test('Refresh and Dismiss are at least 44 px', async ({ page }) => {
     expectAtLeast(await bannerTargets(page), 44);
