@@ -146,6 +146,12 @@ import {
   showErrorModal,
   showErrorToast,
 } from './js/error-translator.js';
+import {
+  NOT_DONE,
+  failedSentence,
+  partDidNotLoad,
+  partNotLoaded,
+} from './js/part-not-loaded.js';
 import { reserveSpaceForActionsBar } from './js/actions-bar-reserve.js';
 import { showHoldNote } from './js/primary-action-hold.js';
 import { engineStartFailureNotice } from './js/engine-start-notice.js';
@@ -2391,7 +2397,10 @@ async function initApp() {
         updateStatus(`Backup exported: ${result.fileName}`, 'success');
         stateManager.announceChange('Backup exported successfully');
       } else {
-        updateStatus(`Export failed: ${result.error}`, 'error');
+        updateStatus(
+          result.notLoaded ? result.error : `Export failed: ${result.error}`,
+          'error'
+        );
       }
     } catch (error) {
       dismissOverlay();
@@ -2422,7 +2431,10 @@ async function initApp() {
         updateStatus(`Project downloaded: ${result.fileName}`, 'success');
         stateManager.announceChange('Project downloaded successfully');
       } else {
-        updateStatus(`Download failed: ${result.error}`, 'error');
+        updateStatus(
+          result.notLoaded ? result.error : `Download failed: ${result.error}`,
+          'error'
+        );
       }
     } catch (error) {
       dismissOverlay();
@@ -2447,7 +2459,12 @@ async function initApp() {
           console.warn('[Storage] Import errors:', result.errors);
         }
       } else {
-        updateStatus(`Import failed: ${result.errors.join(', ')}`, 'error');
+        updateStatus(
+          result.notLoaded
+            ? result.errors[0]
+            : `Import failed: ${result.errors.join(', ')}`,
+          'error'
+        );
       }
     } catch (error) {
       console.error('[Storage] Import error:', error);
@@ -6044,8 +6061,17 @@ async function initApp() {
       /\.[^.]+$/,
       ''
     );
-    const { stencilSetJobs, exportStencilSet, EXPORT_STRINGS } =
-      await import('./js/stencil-export.js');
+    let stencilExport;
+    try {
+      stencilExport = await import('./js/stencil-export.js');
+    } catch (error) {
+      console.error('[Stencil export] did not load:', error);
+      const said = partNotLoaded(NOT_DONE.stencilSet);
+      updateStatus(said, 'error', { announce: false });
+      announceImmediate(said);
+      return;
+    }
+    const { stencilSetJobs, exportStencilSet, EXPORT_STRINGS } = stencilExport;
     const colourNames = Array.isArray(state.stencilColourNames)
       ? state.stencilColourNames
       : [];
@@ -9345,6 +9371,16 @@ if (rounded) {
     if (!drawingParam) return;
     initUrlParams.delete('drawing');
     history.replaceState(null, '', cleanUrlKeepingFragment());
+    let linkedDrawing;
+    try {
+      linkedDrawing = await import('./js/linked-drawing.js');
+    } catch (error) {
+      console.error('[DeepLink] The drawing link code did not load:', error);
+      const message = partNotLoaded(NOT_DONE.linkedDrawing);
+      updateStatus(message, 'error', { announce: false });
+      announceImmediate(message);
+      return;
+    }
     const {
       parseDrawingLink,
       fetchDrawingFile,
@@ -9352,7 +9388,7 @@ if (rounded) {
       waitForNoModal,
       waitForDoorReady,
       deliverDrawing,
-    } = await import('./js/linked-drawing.js');
+    } = linkedDrawing;
     try {
       const link = parseDrawingLink(drawingParam, {
         origin: window.location.origin,
@@ -13243,6 +13279,23 @@ if (rounded) {
     return svgEditEntry;
   }
 
+  /** Open a file in the standalone drawing editor. */
+  async function openInDrawingEditor(file) {
+    announceImmediate(`Opening ${file.name} in the drawing editor.`);
+    let entry;
+    try {
+      entry = await getSvgEditEntry();
+    } catch (error) {
+      console.error('[SVG Edit] The drawing editor did not load:', error);
+      showErrorToast({
+        title: 'Cannot Edit That File',
+        message: failedSentence(error, NOT_DONE.drawingEditor),
+      });
+      return;
+    }
+    await entry.openFile(file);
+  }
+
   // "Open with Forge". An installed app can be registered with the
   // operating system for a set of file types, and the files then arrive here.
   //
@@ -13259,11 +13312,7 @@ if (rounded) {
     initLaunchFiles({
       // A launched file takes exactly the path an uploaded one takes.
       openDesign: (file) => fileHandler.handleFile(file),
-      openDrawing: async (file) => {
-        announceImmediate(`Opening ${file.name} in the drawing editor.`);
-        const entry = await getSvgEditEntry();
-        await entry.openFile(file);
-      },
+      openDrawing: openInDrawingEditor,
       // A launched file arrives earlier than any upload can - the launch IS
       // the page load - so wait for the engine the same way the deep-link
       // lifecycle does.
@@ -13299,9 +13348,7 @@ if (rounded) {
       // file, or picking the same one twice is silently ignored.
       event.target.value = '';
       if (!file) return;
-      announceImmediate(`Opening ${file.name} in the drawing editor.`);
-      const entry = await getSvgEditEntry();
-      await entry.openFile(file);
+      await openInDrawingEditor(file);
     });
 
     // A drawing sent by a link with no design to put it on waits for
@@ -13601,7 +13648,9 @@ if (rounded) {
           console.error('[Publish] Project ZIP failed:', error);
           showErrorToast({
             title: 'Download Failed',
-            message: `Could not build the project archive: ${error.message}`,
+            message: partDidNotLoad(error)
+              ? partNotLoaded(NOT_DONE.archive)
+              : `Could not build the project archive: ${error.message}`,
           });
         }
       });

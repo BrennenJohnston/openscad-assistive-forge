@@ -930,10 +930,12 @@ export function showErrorToast({ title, message, duration = 8000 }) {
   textWrap.className = 'error-toast-text';
   toast.appendChild(textWrap);
 
-  const titleEl = document.createElement('strong');
-  titleEl.className = 'error-toast-title';
-  titleEl.textContent = title;
-  textWrap.appendChild(titleEl);
+  if (title) {
+    const titleEl = document.createElement('strong');
+    titleEl.className = 'error-toast-title';
+    titleEl.textContent = title;
+    textWrap.appendChild(titleEl);
+  }
 
   const msgEl = document.createElement('span');
   msgEl.className = 'error-toast-message';

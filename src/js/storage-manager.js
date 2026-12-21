@@ -21,6 +21,7 @@ import {
   clearAllSavedProjects,
   getSavedProjectsSummary,
 } from './saved-projects-manager.js';
+import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
 
 const FIRST_VISIT_KEY = 'openscad-forge-first-visit-seen';
 const STORAGE_PREFS_KEY = 'openscad-forge-storage-prefs';
@@ -1041,6 +1042,13 @@ export async function exportProjectsBackup() {
     return { success: true, blob, fileName };
   } catch (error) {
     console.error('[StorageManager] Error creating backup:', error);
+    if (partDidNotLoad(error)) {
+      return {
+        success: false,
+        notLoaded: true,
+        error: partNotLoaded(NOT_DONE.backup),
+      };
+    }
     return {
       success: false,
       error: error.message || 'Failed to create backup',
@@ -1054,14 +1062,16 @@ export async function exportProjectsBackup() {
  * @returns {Promise<{success: boolean, blob?: Blob, fileName?: string, error?: string}>}
  */
 export async function exportSingleProject(projectId) {
+  let projectName = null;
   try {
-    const JSZip = (await import('jszip')).default;
-    const zip = new JSZip();
-
     const project = await getProject(projectId);
     if (!project) {
       return { success: false, error: 'Project not found' };
     }
+    projectName = project.name;
+
+    const JSZip = (await import('jszip')).default;
+    const zip = new JSZip();
 
     const projectDir = sanitizeFileName(project.name);
 
@@ -1169,6 +1179,13 @@ export async function exportSingleProject(projectId) {
     return { success: true, blob, fileName };
   } catch (error) {
     console.error('[StorageManager] Error exporting single project:', error);
+    if (partDidNotLoad(error)) {
+      return {
+        success: false,
+        notLoaded: true,
+        error: partNotLoaded(NOT_DONE.exported(projectName || 'the project')),
+      };
+    }
     return {
       success: false,
       error: error.message || 'Failed to export project',
@@ -1421,7 +1438,12 @@ export async function importProjectsBackup(file) {
     return result;
   } catch (error) {
     console.error('[StorageManager] Error importing backup:', error);
-    result.errors.push(`Import failed: ${error.message}`);
+    if (partDidNotLoad(error)) {
+      result.notLoaded = true;
+      result.errors.push(partNotLoaded(NOT_DONE.backupRead));
+    } else {
+      result.errors.push(`Import failed: ${error.message}`);
+    }
     return result;
   }
 }

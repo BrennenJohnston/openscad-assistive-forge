@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A draft kept for a project of several files now keeps the other files too,
   so restoring it no longer opens a main file that cannot find its parts. A
   project too large to keep whole restores its main file and says so.
+- When part of the app does not load, after a site update or on a dropped
+  connection, the drawing editor, stencils, backups, project ZIPs, drawing
+  links and the map maker say what stopped and to reload the page. A map
+  design no longer fails to open when its panel did not load.
 
 ## [5.12.0] - 2026-12-13
 

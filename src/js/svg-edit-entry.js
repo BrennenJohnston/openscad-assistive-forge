@@ -34,6 +34,12 @@ import {
 } from './image-crop.js';
 import { EDITOR_STRINGS as EDITOR_S } from './drawing-editor/strings.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-preparer-workspace.js';
+import {
+  NOT_DONE,
+  failedSentence,
+  partDidNotLoad,
+  partNotLoaded,
+} from './part-not-loaded.js';
 
 // The door's first trace, the one that happens while the editor is still
 // being opened. It runs in the worker like every other trace, so a big
@@ -520,13 +526,24 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
           if (inkControls) inkControls.setFailed(error.sentence);
           return;
         }
-        fail(`Forge could not re-read ${currentFileName}: ${error.message}`);
+        fail(
+          partDidNotLoad(error)
+            ? partNotLoaded(NOT_DONE.cropped)
+            : `Forge could not re-read ${currentFileName}: ${error.message}`
+        );
       } finally {
         if (inkControls) inkControls.setBusy(false);
       }
       return;
     }
-    const { cropSvgDrawing } = await import('./svg-crop.js');
+    let cropSvgDrawing;
+    try {
+      ({ cropSvgDrawing } = await import('./svg-crop.js'));
+    } catch (error) {
+      console.error('[SVG Edit] the crop did not load:', error);
+      fail(partNotLoaded(NOT_DONE.cropped));
+      return;
+    }
     const shownSvg = currentShown.removeCredit
       ? removeCreditLine(currentShown.input).svg
       : currentShown.input;
@@ -605,7 +622,7 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
       }
       say(sentence);
     } catch (error) {
-      fail(error.message);
+      fail(failedSentence(error, NOT_DONE.saved(name)));
     }
   }
 
@@ -631,7 +648,11 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
         if (inkControls) inkControls.setFailed(error.sentence);
         return;
       }
-      fail(`Forge could not re-read ${currentFileName}: ${error.message}`);
+      fail(
+        partDidNotLoad(error)
+          ? partNotLoaded(NOT_DONE.retraced)
+          : `Forge could not re-read ${currentFileName}: ${error.message}`
+      );
     } finally {
       if (inkControls) inkControls.setBusy(false);
     }
@@ -678,7 +699,7 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
       if (error instanceof TraceCancelled) return false;
       // A refusal (a trace over the cap) carries its sentence as its
       // message, and the toast is the door's one place to say it.
-      fail(error.message);
+      fail(failedSentence(error, NOT_DONE.drawingEditor));
       // That sentence says "a closer crop", and a crop has to be possible
       // before any trace. The crop view opens on the picture itself; Save crop
       // traces the part that is kept.
@@ -687,7 +708,12 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
       }
       return false;
     }
-    return presentTraced(prepared, file.name);
+    try {
+      return await presentTraced(prepared, file.name);
+    } catch (error) {
+      fail(failedSentence(error, NOT_DONE.drawingEditor));
+      return false;
+    }
   }
 
   /**
@@ -752,23 +778,27 @@ export function createSvgEditEntry({ announce, onError, render } = {}) {
       });
     } catch (error) {
       if (error instanceof TraceCancelled) return;
-      fail(error.message);
+      fail(failedSentence(error, NOT_DONE.cropped));
       // Still too many shapes: the crop view again, on what is left.
       if (error instanceof TraceRefused) {
         await openCropOnPicture(cropped, currentSourceDataUrl, currentFileName);
       }
       return;
     }
-    await presentTraced(
-      {
-        svg: traced.svg,
-        traced: true,
-        imageData: cropped,
-        summary: traced.summary,
-      },
-      currentFileName,
-      (shapes) => EDITOR_S.cropped(shapes)
-    );
+    try {
+      await presentTraced(
+        {
+          svg: traced.svg,
+          traced: true,
+          imageData: cropped,
+          summary: traced.summary,
+        },
+        currentFileName,
+        (shapes) => EDITOR_S.cropped(shapes)
+      );
+    } catch (error) {
+      fail(failedSentence(error, NOT_DONE.cropped));
+    }
   }
 
   /**

@@ -89,6 +89,7 @@ import { svgToDataUrl, dataUrlToText } from './svg-text-encoding.js';
 import { STORAGE_KEY_MODEL_COLOR } from './storage-keys.js';
 import { readScopedPref } from './ui-scoped-prefs.js';
 import { initBraillePanel, destroyBraillePanel } from './braille-panel.js';
+import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
 
 let currentExampleKey = null;
 
@@ -103,9 +104,13 @@ let pendingMapConfig = null;
 // builder, the plate splitter, the plan from a drawing, the symbol library)
 // load once, the first time a map tile opens: they are a lazy chunk, not
 // part of the app's entry.
+// A load that fails is not kept, or every later design would wait on it.
 let mapPanelModule = null;
 const loadMapPanel = () =>
-  (mapPanelModule ??= import('./tactile-map/map-panel.js'));
+  (mapPanelModule ??= import('./tactile-map/map-panel.js').catch((error) => {
+    mapPanelModule = null;
+    throw error;
+  }));
 
 /**
  * Reverse-lookup an example key from EXAMPLE_DEFINITIONS by file name.
@@ -816,15 +821,21 @@ export function initFileHandler({
         } catch (error) {
           dismissOverlay();
           console.error('[ZIP] Extraction failed:', error);
+          const notLoaded = partDidNotLoad(error)
+            ? partNotLoaded(NOT_DONE.opened(file.name))
+            : null;
           // Said by its dialog alone, as each error dialog below is.
-          updateStatus('Failed to extract ZIP file', 'error', {
+          updateStatus(notLoaded || 'Failed to extract ZIP file', 'error', {
             announce: false,
           });
           showErrorModal({
             title: 'ZIP Extraction Failed',
-            message: 'Could not extract files from the uploaded ZIP archive.',
-            suggestion:
-              'Verify the ZIP file is not corrupted and contains valid .scad files.',
+            message:
+              notLoaded ||
+              'Could not extract files from the uploaded ZIP archive.',
+            suggestion: notLoaded
+              ? undefined
+              : 'Verify the ZIP file is not corrupted and contains valid .scad files.',
             technical: error.message,
           });
           return;
@@ -1131,9 +1142,18 @@ export function initFileHandler({
       // Braille Card Customizer: mount the translation panel above the
       // parameter controls when the manifest declares brailleTranslation.
       destroyBraillePanel();
+      // Said once "Save this file for quick access?" is answered: the prompt
+      // takes the focus, which would cut the sentence off, and the toast
+      // could time out behind it.
+      const notLoadedSentences = [];
       // A panel mounted for an earlier tile goes before this tile's controls
       // settle; a page that never opened a map tile has nothing to remove.
-      if (mapPanelModule) (await mapPanelModule).destroyMapPanel();
+      if (mapPanelModule) {
+        // A panel whose code did not load mounted nothing; the mount below
+        // tries again and says so.
+        const loaded = await mapPanelModule.catch(() => null);
+        loaded?.destroyMapPanel();
+      }
       if (pendingMapConfig) {
         try {
           const { initMapPanel } = await loadMapPanel();
@@ -1146,6 +1166,9 @@ export function initFileHandler({
             '[TactileMap] Failed to initialize the plates panel:',
             mapError
           );
+          if (partDidNotLoad(mapError)) {
+            notLoadedSentences.push(partNotLoaded(NOT_DONE.mapMaker));
+          }
         }
       }
       if (pendingBrailleConfig) {
@@ -1452,13 +1475,19 @@ export function initFileHandler({
         // would never learn their number had changed. The notice stays until
         // dismissed.
         if (Object.keys(adjustments).length > 0) {
-          const { createParameterNotices, describeAdjustments } =
-            await import('./parameter-notices.js');
-          const notices = createParameterNotices(
-            document.getElementById('parameterNotices'),
-            { announce: (message) => announceImmediate(message) }
-          );
-          notices.show(describeAdjustments(adjustments, updatedValues));
+          try {
+            const { createParameterNotices, describeAdjustments } =
+              await import('./parameter-notices.js');
+            const notices = createParameterNotices(
+              document.getElementById('parameterNotices'),
+              { announce: (message) => announceImmediate(message) }
+            );
+            notices.show(describeAdjustments(adjustments, updatedValues));
+          } catch (error) {
+            if (!partDidNotLoad(error)) throw error;
+            console.error('[Parameters] The notices did not load:', error);
+            notLoadedSentences.push(partNotLoaded(NOT_DONE.valuesNote));
+          }
         }
       } else {
         updateStatus(`Ready - ${paramCount} parameters loaded`);
@@ -1578,6 +1607,7 @@ export function initFileHandler({
           console.error('[Saved Projects] Error showing save prompt:', error);
         }
       }
+      for (const message of notLoadedSentences) showErrorToast({ message });
     } catch (error) {
       console.error('Failed to extract parameters:', error);
       updateStatus('Error: Failed to extract parameters', 'error', {
