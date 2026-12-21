@@ -1836,7 +1836,8 @@ export function initSavedProjectsUI({
           stateManager.announceChange(`Project saved: ${projectName}`);
           updateStatus(`Saved: ${projectName}`);
           await renderSavedProjectsList();
-        } else {
+        } else if (!result.reported) {
+          // A failure the storage layer already showed is said once.
           showErrorModal({
             title: 'Save Failed',
             message: 'The project could not be saved.',

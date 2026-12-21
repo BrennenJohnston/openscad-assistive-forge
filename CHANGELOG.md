@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tactile map no longer uses map data that an Overpass server stopped
   partway through its time or memory limit. The pull asks the next server,
   then waits and tries again, as when a server does not answer.
+- Save no longer says a project was saved when the browser could not store
+  it, and a first save that could not store a large project's files keeps no
+  half-saved copy. Typing done while a save works stays marked unsaved.
 - The update banner's Refresh and Dismiss buttons are full-size targets:
   44 px tall on a touch screen, where they were 36.
 
