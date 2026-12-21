@@ -11,6 +11,7 @@ import {
 } from './validation-schemas.js';
 import { STORAGE_LIMITS } from './validation-constants.js';
 import { clearFolderHandle } from './folder-handle-store.js';
+import { OVERLAY_SETTINGS_PATH } from './overlay-settings.js';
 
 const DB_NAME = 'openscad-forge-saved-projects';
 const DB_VERSION = 2; // Bumped for v2 schema with folders, project files, assets
@@ -23,7 +24,7 @@ const LS_FOLDERS_KEY = 'openscad-saved-folders';
 const SCHEMA_VERSION = 2; // Project schema version
 const LS_MAX_PROJECT_FILES_BYTES = 2 * 1024 * 1024; // 2 MB -- beyond this, LS stringify OOMs the tab
 const MAX_IDB_RETRY = 2; // Maximum retries when an InvalidStateError indicates a stale connection
-const LARGE_FILES_BATCH_SIZE = 50; // File count threshold above which projectFiles are written to PROJECT_FILES_STORE in batches
+const LARGE_FILES_BATCH_SIZE = 50; // File count above which a project's files are kept as records of their own in PROJECT_FILES_STORE
 const INLINE_PROJECT_FILES_MAX_BYTES = 8 * 1024 * 1024; // Serialized maps beyond this are batched regardless of file count
 const IDB_MAX_RECORD_BYTES = 100 * 1024 * 1024; // Conservative floor under Chromium's ~127MB per-value IndexedDB cap
 
@@ -401,7 +402,7 @@ function reportPersistenceFailure({ op, projectName, error }) {
             message:
               error instanceof StorageRecordTooLargeError
                 ? `${error.message}. Use Connect Folder to work from your disk instead.`
-                : `Could not update the saved copy of "${projectName || 'this project'}". Your open design is unaffected. Free up space or re-save the project.`,
+                : `Could not update the saved copy of "${projectName || 'this project'}". The earlier saved copy is unchanged, and your open design is unaffected. Free up space or save again.`,
           },
         })
       );
@@ -590,60 +591,129 @@ function inferFileKind(path) {
   return 'binary';
 }
 
+// Records other features keep in PROJECT_FILES_STORE beside a project's own
+// files: uploaded drawings and their preparation notes (file-handler.js),
+// presets and overlays (this module, and a backup's import), and the overlay
+// placement (overlay-settings.js). Saving the project's files leaves them be.
+const SIDE_RECORD_PREFIXES = [
+  'svg-uploads/',
+  'svg-prep-metadata/',
+  'presets/',
+  'overlays/',
+];
+
+function isSideRecordPath(path) {
+  return (
+    path === OVERLAY_SETTINGS_PATH ||
+    SIDE_RECORD_PREFIXES.some((prefix) => path.startsWith(prefix))
+  );
+}
+
 /**
- * Write a large projectFiles map to PROJECT_FILES_STORE in small batches.
- *
- * Each batch opens its own IndexedDB transaction so that a 200+ file import
- * never holds one oversized transaction that risks a timeout or quota abort.
- *
- * @param {string} projectId
- * @param {Object} filesObj - Plain object mapping `path → textContent`
- * @returns {Promise<void>}
+ * Whether saving `newPaths` as a project's files replaces this stored record.
+ * A record written as one of the project's files is marked `mapEntry`; an
+ * earlier build wrote them unmarked, so an unmarked text record off the side
+ * paths is one too. A record pointing at an asset is never one.
  */
-async function saveProjectFilesInBatches(projectId, filesObj) {
+function isReplacedBySave(file, newPaths) {
+  if (file.mapEntry === true) return true;
+  if (file.assetId) return false;
+  return newPaths.has(file.path) || !isSideRecordPath(file.path);
+}
+
+/**
+ * Write a project record and replace its files in one IndexedDB transaction,
+ * so a save the browser stops at any point leaves the earlier saved copy
+ * whole. One transaction holding 2,000 files and 500 MB committed in
+ * Chromium, Firefox and WebKit.
+ *
+ * @param {Object} record - The project record, its projectFiles null
+ * @param {Object} filesObj - Plain object mapping `path → textContent`
+ * @returns {Promise<void>} Resolves once the transaction has committed
+ */
+async function writeProjectWithFiles(record, filesObj) {
+  const estimatedBytes = estimateRecordBytes(record);
+  if (estimatedBytes > IDB_MAX_RECORD_BYTES) {
+    throw new StorageRecordTooLargeError(estimatedBytes);
+  }
   const entries = Object.entries(filesObj);
-  for (let i = 0; i < entries.length; i += LARGE_FILES_BATCH_SIZE) {
-    const batch = entries.slice(i, i + LARGE_FILES_BATCH_SIZE);
-    await new Promise((resolve, reject) => {
-      try {
-        const transaction = db.transaction([PROJECT_FILES_STORE], 'readwrite');
-        const store = transaction.objectStore(PROJECT_FILES_STORE);
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () =>
-          reject(transaction.error || new Error('Batch transaction aborted'));
-        for (const [path, content] of batch) {
-          store.put({
-            id: generateId('file'),
-            projectId,
-            path,
-            kind: inferFileKind(path),
-            textContent: typeof content === 'string' ? content : null,
-            assetId: null,
-            mimeType: null,
-            updatedAt: Date.now(),
-          });
+  const newPaths = new Set(entries.map(([path]) => path));
+  for (let attempt = 0; attempt < MAX_IDB_RETRY; attempt++) {
+    if (!db) throw new Error('IndexedDB not initialized');
+
+    try {
+      return await new Promise((resolve, reject) => {
+        try {
+          const transaction = db.transaction(
+            [STORE_NAME, PROJECT_FILES_STORE],
+            'readwrite'
+          );
+          const files = transaction.objectStore(PROJECT_FILES_STORE);
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () =>
+            reject(
+              transaction.error ||
+                new Error('The browser stopped the write before it was stored')
+            );
+
+          const cursorRequest = files.index('projectId').openCursor(record.id);
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (cursor) {
+              if (isReplacedBySave(cursor.value, newPaths)) cursor.delete();
+              cursor.continue();
+              return;
+            }
+            const now = Date.now();
+            for (const [path, content] of entries) {
+              files.put({
+                id: generateId('file'),
+                projectId: record.id,
+                path,
+                kind: inferFileKind(path),
+                textContent: typeof content === 'string' ? content : null,
+                assetId: null,
+                mimeType: null,
+                mapEntry: true,
+                updatedAt: now,
+              });
+            }
+            transaction.objectStore(STORE_NAME).put(record);
+          };
+        } catch (error) {
+          db = null;
+          reject(error);
         }
-      } catch (error) {
-        db = null;
-        reject(error);
+      });
+    } catch (error) {
+      if (error.name === 'InvalidStateError' && attempt < MAX_IDB_RETRY - 1) {
+        console.warn(
+          `[Saved Projects] InvalidStateError on save attempt ${attempt + 1}, reconnecting`
+        );
+        await reconnectDB();
+        continue;
       }
-    });
+      throw error;
+    }
   }
 }
 
 /**
  * Reassemble the projectFiles map from PROJECT_FILES_STORE for a project that
- * was saved with `largeFilesInStore: true`.
+ * was saved with `largeFilesInStore: true`. Once any of its records is marked
+ * as one of its files, only those are; a project an earlier build saved has
+ * none marked and reads every text record, as it always did.
  *
  * @param {string} projectId
  * @returns {Promise<Object>} path → textContent map
  */
 async function loadProjectFilesFromStore(projectId) {
   const files = await getProjectFiles(projectId);
+  const marked = files.some((f) => f.mapEntry === true);
   const result = {};
   for (const f of files) {
-    if (f.textContent !== null) {
+    if (f.textContent !== null && (!marked || f.mapEntry === true)) {
       result[f.path] = f.textContent;
     }
   }
@@ -909,14 +979,15 @@ export async function saveProject({
     // Save to storage with dual-write for redundancy
     if (storageType === 'indexeddb') {
       try {
-        await saveToIndexedDB(project);
         if (useBatchedStorage) {
-          await saveProjectFilesInBatches(project.id, filesObj);
+          await writeProjectWithFiles(project, filesObj);
           if (import.meta.env.DEV) {
             console.log(
-              `[Saved Projects] Project files saved in ${Math.ceil(fileCount / LARGE_FILES_BATCH_SIZE)} batch(es) to PROJECT_FILES_STORE: ${project.name}`
+              `[Saved Projects] ${fileCount} project files saved to PROJECT_FILES_STORE: ${project.name}`
             );
           }
+        } else {
+          await saveToIndexedDB(project);
         }
         if (import.meta.env.DEV) {
           console.log(
@@ -1281,12 +1352,10 @@ export async function updateProject({
     if (!localStorageIsTheStore) {
       try {
         if (filesForBatchedStore !== null) {
-          await deleteAllProjectFiles(id);
-          if (Object.keys(filesForBatchedStore).length > 0) {
-            await saveProjectFilesInBatches(id, filesForBatchedStore);
-          }
+          await writeProjectWithFiles(record, filesForBatchedStore);
+        } else {
+          await saveToIndexedDB(record);
         }
-        await saveToIndexedDB(record);
       } catch (indexedDbError) {
         reportPersistenceFailure({
           op: 'updateProject',

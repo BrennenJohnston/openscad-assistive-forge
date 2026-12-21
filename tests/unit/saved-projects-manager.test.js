@@ -32,13 +32,16 @@ import {
  * A fake IndexedDB transaction that settles as a real one does: oncomplete
  * once its last request has succeeded, onerror then onabort once one has
  * failed. `track(request, run)` answers the request on the next microtask;
- * `run` returns an error to fail it.
+ * `run` returns an error to fail it. A write passed to `onCommit` lands only
+ * if the transaction commits. Values are copied in and out, as a browser does.
  */
 function fakeTransaction() {
   let pending = 0
   let failure = null
   let settled = false
+  const writes = []
   const tx = { error: null, onerror: null, oncomplete: null, onabort: null }
+  tx.onCommit = (write) => writes.push(write)
   const settle = () => {
     if (settled || pending > 0) return
     settled = true
@@ -46,8 +49,9 @@ function fakeTransaction() {
       tx.error = failure
       if (tx.onerror) tx.onerror({ target: tx })
       if (tx.onabort) tx.onabort({ target: tx })
-    } else if (tx.oncomplete) {
-      tx.oncomplete({ target: tx })
+    } else {
+      for (const write of writes) write()
+      if (tx.oncomplete) tx.oncomplete({ target: tx })
     }
   }
   tx.track = (request, run = () => null) => {
@@ -273,7 +277,7 @@ describe('Large import batching', () => {
             : ['projects', 'folders', 'projectFiles', 'assets'].includes(name),
       },
       transaction: (storeNames) => {
-        const storeName = Array.isArray(storeNames) ? storeNames[0] : storeNames;
+        const firstStore = Array.isArray(storeNames) ? storeNames[0] : storeNames;
         const tx = fakeTransaction();
         const request = (result) => ({
           result,
@@ -282,55 +286,86 @@ describe('Large import batching', () => {
           onerror: null,
         });
 
-        const store = {
-          put: (item) => {
-            if (storeName === 'projects' && failFlags.projectsPut) {
-              return tx.track(
-                request(undefined),
-                () => new DOMException('Simulated put failure', 'UnknownError')
-              );
-            }
-            if (storeName === 'projectFiles' && failFlags.projectFilesPut) {
-              return tx.track(
-                request(undefined),
-                () => new DOMException('Simulated file put failure', 'QuotaExceededError')
-              );
-            }
-            if (storeName === 'projects' && failFlags.projectsCommit) {
-              // The put is accepted; the commit then fails (a quota abort).
-              return tx.track(request(undefined), () => {
-                tx.track(
+        const makeStore = (storeName) => {
+          const store = {
+            put: (item) => {
+              if (storeName === 'projects' && failFlags.projectsPut) {
+                return tx.track(
                   request(undefined),
-                  () => new DOMException('Simulated commit failure', 'QuotaExceededError')
+                  () => new DOMException('Simulated put failure', 'UnknownError')
                 );
-                return null;
-              });
-            }
-            storeData[storeName]?.set(item.id, item);
-            storeWrites[storeName] = (storeWrites[storeName] || []);
-            storeWrites[storeName].push(item);
-            return tx.track(request(undefined));
-          },
-          get: (id) => tx.track(request(storeData[storeName]?.get(id))),
-          delete: (id) => {
-            storeData[storeName]?.delete(id);
-            return tx.track(request(undefined));
-          },
-          getAll: () =>
-            tx.track(request([...(storeData[storeName]?.values() ?? [])])),
-          index: (_name) => ({
-            getAll: (projectId) =>
+              }
+              if (storeName === 'projectFiles' && failFlags.projectFilesPut) {
+                return tx.track(
+                  request(undefined),
+                  () => new DOMException('Simulated file put failure', 'QuotaExceededError')
+                );
+              }
+              if (storeName === 'projects' && failFlags.projectsCommit) {
+                // The put is accepted; the commit then fails (a quota abort).
+                return tx.track(request(undefined), () => {
+                  tx.track(
+                    request(undefined),
+                    () => new DOMException('Simulated commit failure', 'QuotaExceededError')
+                  );
+                  return null;
+                });
+              }
+              const stored = structuredClone(item);
+              tx.onCommit(() => storeData[storeName]?.set(item.id, stored));
+              storeWrites[storeName] = (storeWrites[storeName] || []);
+              storeWrites[storeName].push(item);
+              return tx.track(request(undefined));
+            },
+            get: (id) =>
+              tx.track(request(structuredClone(storeData[storeName]?.get(id)))),
+            delete: (id) => {
+              tx.onCommit(() => storeData[storeName]?.delete(id));
+              return tx.track(request(undefined));
+            },
+            getAll: () =>
               tx.track(
-                request(
+                request(structuredClone([...(storeData[storeName]?.values() ?? [])]))
+              ),
+            index: (_name) => {
+              const rowsOf = (projectId) =>
+                structuredClone(
                   [...(storeData.projectFiles?.values() ?? [])].filter(
                     (f) => f.projectId === projectId
                   )
-                )
-              ),
-          }),
+                );
+              return {
+                getAll: (projectId) => tx.track(request(rowsOf(projectId))),
+                openCursor: (projectId) => {
+                  const rows = rowsOf(projectId);
+                  const cursorRequest = request(null);
+                  let at = 0;
+                  const step = () =>
+                    tx.track(cursorRequest, () => {
+                      const row = rows[at];
+                      cursorRequest.result = row
+                        ? {
+                            value: row,
+                            delete: () => store.delete(row.id),
+                            continue: () => {
+                              at += 1;
+                              step();
+                            },
+                          }
+                        : null;
+                      return null;
+                    });
+                  return step();
+                },
+              };
+            },
+          };
+          return store;
         };
 
-        tx.objectStore = () => store;
+        const stores = {};
+        tx.objectStore = (name = firstStore) =>
+          (stores[name] = stores[name] || makeStore(name));
         return tx;
       },
       close: vi.fn(),
@@ -894,6 +929,166 @@ describe('Large import batching', () => {
     // The save prompt says it once, in its own words.
     expect(events).toHaveLength(0);
     expect(storeWrites.projects || []).toHaveLength(1);
+  });
+
+  async function savedLargeProject(flags = {}) {
+    setupBatchingHarness(flags);
+    const manager = await importFreshManager();
+    await manager.initSavedProjectsDB();
+    const result = await manager.saveProject({
+      name: 'Large',
+      originalName: 'large.zip',
+      kind: 'zip',
+      mainFilePath: 'main.scad',
+      content: '// main',
+      projectFiles: makeFilesMap(75, (i) => `// first ${i}`),
+    });
+    expect(result.success).toBe(true);
+    return { manager, id: result.id };
+  }
+
+  const storedPaths = async (manager, id) =>
+    (await manager.getProjectFiles(id)).map((f) => f.path).sort();
+
+  it("a large project's update keeps the files saved beside it", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { manager, id } = await savedLargeProject();
+    await manager.addProjectFile({
+      projectId: id,
+      path: 'svg-uploads/logo.svg',
+      kind: 'image',
+      textContent: '<svg/>',
+    });
+    await manager.addProjectFile({
+      projectId: id,
+      path: 'overlay-settings.json',
+      kind: 'json',
+      textContent: '{"version":1}',
+    });
+    await manager.addProjectFile({
+      projectId: id,
+      path: 'overlays/ref.png',
+      kind: 'image',
+      assetId: 'asset-1',
+    });
+
+    const next = makeFilesMap(60, (i) => `// second ${i}`);
+    expect((await manager.updateProject({ id, projectFiles: next })).success)
+      .toBe(true);
+
+    const paths = await storedPaths(manager, id);
+    expect(paths).toContain('svg-uploads/logo.svg');
+    expect(paths).toContain('overlay-settings.json');
+    expect(paths).toContain('overlays/ref.png');
+    expect(paths).toHaveLength(63);
+    expect((await manager.getProject(id)).projectFiles).toEqual(next);
+  });
+
+  it("a large project's update whose files cannot be stored keeps the earlier files", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const flags = {};
+    const { manager, id } = await savedLargeProject(flags);
+
+    flags.projectFilesPut = true;
+    const res = await manager.updateProject({
+      id,
+      content: '// main, second',
+      projectFiles: makeFilesMap(60, (i) => `// second ${i}`),
+    });
+    expect(res.success).toBe(false);
+    expect(res.reported).toBe(true);
+
+    flags.projectFilesPut = false;
+    const project = await manager.getProject(id);
+    expect(project.content).toBe('// main');
+    expect(project.projectFiles).toEqual(makeFilesMap(75, (i) => `// first ${i}`));
+  });
+
+  it("a large project's update whose record cannot be stored keeps the earlier files", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const flags = {};
+    const { manager, id } = await savedLargeProject(flags);
+
+    flags.projectsPut = true;
+    const res = await manager.updateProject({
+      id,
+      projectFiles: makeFilesMap(60, (i) => `// second ${i}`),
+    });
+    expect(res.success).toBe(false);
+
+    flags.projectsPut = false;
+    expect((await manager.getProject(id)).projectFiles).toEqual(
+      makeFilesMap(75, (i) => `// first ${i}`)
+    );
+  });
+
+  it('the failure message says the earlier saved copy is unchanged', async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const flags = {};
+    const { manager, id } = await savedLargeProject(flags);
+    const events = [];
+    const onEvt = (e) => events.push(e.detail);
+    window.addEventListener('storage-quota-exceeded', onEvt);
+    flags.projectFilesPut = true;
+    try {
+      await manager.updateProject({ id, projectFiles: makeFilesMap(60) });
+    } finally {
+      window.removeEventListener('storage-quota-exceeded', onEvt);
+    }
+    expect(events).toHaveLength(1);
+    expect(events[0].message).toBe(
+      'Could not update the saved copy of "Large". The earlier saved copy is unchanged, and your open design is unaffected. Free up space or save again.'
+    );
+  });
+
+  it('a project saved before its files were marked opens with every text file, as before', async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { storeWrites, dbInstance } = setupBatchingHarness();
+    const manager = await importFreshManager();
+    await manager.initSavedProjectsDB();
+    const result = await manager.saveProject({
+      name: 'Earlier build',
+      originalName: 'earlier.zip',
+      kind: 'zip',
+      mainFilePath: 'main.scad',
+      content: '// main',
+      projectFiles: makeFilesMap(75),
+    });
+    // Rewrite its file records in the earlier shape, with an upload beside them.
+    const files = dbInstance.transaction(['projectFiles']).objectStore();
+    for (const row of storeWrites.projectFiles.filter((f) => f.projectId === result.id)) {
+      const { mapEntry: _mark, ...earlier } = row;
+      files.put(earlier);
+    }
+    files.put({
+      id: 'file-upload',
+      projectId: result.id,
+      path: 'svg-uploads/logo.svg',
+      kind: 'image',
+      textContent: '<svg/>',
+      assetId: null,
+      mimeType: null,
+      updatedAt: 1,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const before = await manager.getProject(result.id);
+    expect(before.projectFiles).toEqual({
+      ...makeFilesMap(75),
+      'svg-uploads/logo.svg': '<svg/>',
+    });
+
+    const next = makeFilesMap(60, (i) => `// second ${i}`);
+    expect(
+      (await manager.updateProject({ id: result.id, projectFiles: next })).success
+    ).toBe(true);
+    expect((await manager.getProject(result.id)).projectFiles).toEqual(next);
+    expect(await storedPaths(manager, result.id)).toContain('svg-uploads/logo.svg');
   });
 
   describe('with localStorage as the only store', () => {

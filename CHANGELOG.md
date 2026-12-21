@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Save no longer says a project was saved when the browser could not store
   it, and a first save that could not store a large project's files keeps no
   half-saved copy. Typing done while a save works stays marked unsaved.
+- A save of a large project that the browser stops partway no longer loses
+  the earlier saved copy, and saving a project no longer deletes the
+  drawings you uploaded to it or its overlay settings.
 
 ## [5.12.0] - 2026-12-13
 
