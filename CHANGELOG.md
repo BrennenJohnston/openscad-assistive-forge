@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project too large to keep whole restores its main file and says so.
 - The update banner's Refresh and Dismiss buttons are full-size targets:
   44 px tall on a touch screen, where they were 36.
+- A save of a large project that the browser stops partway no longer loses
+  the earlier saved copy, and saving a project no longer deletes the
+  drawings you uploaded to it or its overlay settings.
 
 ## [5.12.0] - 2026-12-13
 
