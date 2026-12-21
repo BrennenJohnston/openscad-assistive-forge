@@ -33,6 +33,17 @@ export const PREVIEW_STATE = {
 };
 
 /**
+ * The error a full render ends with when the design changed while it
+ * worked: its result belongs to a design that is no longer open.
+ * @returns {Error}
+ */
+export function renderSuperseded() {
+  const error = new Error('The design changed while this was rendering');
+  error.code = 'RENDER_SUPERSEDED';
+  return error;
+}
+
+/**
  * Auto-Preview Controller
  * Manages debounced auto-rendering with caching for progressive enhancement
  */
@@ -75,6 +86,10 @@ export class AutoPreviewController {
     this.currentPreviewKey = null;
     this.fullRenderParamHash = null;
     this.scadVersion = 0;
+    // Raised by every change a full render is made from (the code, the
+    // project's files, the libraries), so a render that ends after one is
+    // not taken as the design's.
+    this.renderInputsVersion = 0;
 
     // If params change while a render is in progress, keep the latest requested params here.
     this.pendingParameters = null;
@@ -218,6 +233,7 @@ export class AutoPreviewController {
    */
   setEnabledLibraries(libraries) {
     this.enabledLibraries = libraries || [];
+    this.renderInputsVersion += 1;
     // The full render was made against the libraries before this call.
     this.clearFullRender();
   }
@@ -334,6 +350,7 @@ export class AutoPreviewController {
   setScadContent(scadContent, { keepCamera = false } = {}) {
     // New file/content loaded: cancel any existing work and bump version so in-flight results are ignored.
     this.scadVersion += 1;
+    this.renderInputsVersion += 1;
     this.cancelPending();
     this.currentScadContent = scadContent;
     this.clearCache();
@@ -367,6 +384,7 @@ export class AutoPreviewController {
   setProjectFiles(projectFiles, mainFilePath) {
     this.projectFiles = projectFiles;
     this.mainFilePath = mainFilePath;
+    this.renderInputsVersion += 1;
 
     // BUG-A fix: companion file content changes affect geometry even when
     // parameters stay the same (e.g., preset aliasing swaps openings files).
@@ -1464,11 +1482,13 @@ export class AutoPreviewController {
       });
     }
 
+    const inputsVersion = this.renderInputsVersion;
     const result = await this.renderController.renderFull(
       scadContentForRender,
       parameters,
       renderOptions
     );
+    if (this.renderInputsVersion !== inputsVersion) throw renderSuperseded();
 
     if (fullOutputFormat === 'off') {
       console.log('[AutoPreview] Full render using OFF format');
@@ -1566,12 +1586,16 @@ export class AutoPreviewController {
             },
           }
         );
+        if (this.renderInputsVersion !== inputsVersion) {
+          throw renderSuperseded();
+        }
         this.fullQualitySTL = stlResult.stl;
         this.fullQualityFormat = stlResult.format || 'stl';
         this.fullQualityStats = stlResult.stats;
         this.fullQualityConsoleOutput = stlResult.consoleOutput || '';
         return stlResult;
       } catch (stlError) {
+        if (stlError.code === 'RENDER_SUPERSEDED') throw stlError;
         // Never leave OFF bytes where the download path expects STL: clear
         // the cached artifact entirely and fail loudly. Returning the OFF
         // result here would make the app silently save OFF bytes as .stl.
