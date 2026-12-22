@@ -110,10 +110,10 @@
     "transformation-matrix": "^3.1.0"
   },
   "overrides": {
-    "minimatch": "^10.2.1",
+    "minimatch": "^11.0.8",
     "fast-uri": "^3.1.7",
-    "@angular/common": "20.3.27",
-    "@angular/core": "20.3.27",
+    "@angular/common": "20.3.36",
+    "@angular/core": "20.3.36",
     "basic-ftp": "^5.3.0"
   }
 }
