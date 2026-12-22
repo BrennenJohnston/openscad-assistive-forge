@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A braille error that arrives while the Customizer is closed on a phone,
   or collapsed, also shows as a message outside it, so it is seen and heard
   without opening the Customizer.
+- Opening the Braille Sign on a phone in Chrome or Edge no longer tells a
+  screen reader that an unexpected error occurred when nothing is wrong.
 
 ## [5.12.0] - 2026-12-13
 
