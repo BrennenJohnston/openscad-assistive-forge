@@ -65,8 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quoting the engine's own error.
 - Opening the Braille Sign on a phone in Chrome or Edge no longer tells a
   screen reader that an unexpected error occurred when nothing is wrong.
-- On a slow connection, the hidden high-memory warning is no longer within a
-  screen reader's reach while the page loads.
 
 ## [5.12.0] - 2026-12-13
 
