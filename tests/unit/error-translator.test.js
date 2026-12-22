@@ -471,12 +471,26 @@ describe('Error Translator', () => {
       expect(toast.classList.contains('error-toast-exit')).toBe(true);
     });
 
-    test('a toast with no title says its message alone', () => {
+    test('a toast with no title holds its message alone', () => {
       showErrorToast({ message: 'Only the message.' });
+      const toast = document.querySelector('.error-toast');
+      expect(toast.querySelector('.error-toast-title')).toBeNull();
+      expect(toast.querySelector('.error-toast-text').textContent).toBe(
+        'Only the message.'
+      );
+    });
+
+    test('a toast is said once: its alert says it, the announcer does not', () => {
+      const region = document.getElementById('srAnnouncerAssertive');
+      showErrorToast({ title: 'First', message: 'One.' });
       vi.advanceTimersByTime(200);
-      const said = document.getElementById('srAnnouncerAssertive').textContent;
-      expect(said).toBe('Only the message.');
-      expect(document.querySelector('.error-toast-title')).toBeNull();
+      expect(region.textContent).toBe('');
+      showErrorToast({ message: 'Two.' });
+      vi.advanceTimersByTime(200);
+      expect(region.textContent).toBe('');
+      // Two that arrive together are both there to be read.
+      const alerts = [...document.querySelectorAll('[role="alert"]')];
+      expect(alerts.map((el) => el.querySelector('.error-toast-text').textContent)).toEqual(['FirstOne.', 'Two.']);
     });
 
     test('should stack multiple toasts', () => {

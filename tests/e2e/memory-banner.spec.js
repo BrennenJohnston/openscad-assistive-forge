@@ -289,7 +289,8 @@ test('banner Disable Auto-Preview actually turns auto-preview off', async ({
 });
 
 /**
- * Record every write to BOTH live regions, tagged with which one.
+ * Record every write to BOTH live regions, tagged with which one, and every
+ * error message that appears: it is an alert, which a screen reader says too.
  *
  * Counts mutation RECORDS rather than re-reading textContent in the callback:
  * the observer coalesces, so two writes landing in one frame produce one
@@ -315,6 +316,16 @@ async function watchBothRegions(page) {
         }
       }).observe(region, { childList: true, subtree: true });
     }
+    new MutationObserver((records) => {
+      for (const node of records.flatMap((r) => [...r.addedNodes])) {
+        if (node.matches?.('.error-toast[role="alert"]')) {
+          window.__said.push({
+            politeness: 'assertive',
+            text: node.textContent.trim(),
+          });
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
 
     // AF-MB: the status LINE is one slot - a later "Preview ready" from the
     // fixture's own render legitimately overwrites an advisory before an

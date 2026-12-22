@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A braille error that arrives while the Customizer is closed on a phone,
   or collapsed, also shows as a message outside it, so it is seen and heard
   without opening the Customizer.
+- A screen reader reads each pop-up error message once, where it read every
+  one twice.
 
 ## [5.12.0] - 2026-12-13
 

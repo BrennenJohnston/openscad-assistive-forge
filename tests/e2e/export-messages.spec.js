@@ -53,9 +53,13 @@ test('a PDF of a 3D model points at SVG and DXF, said once', async ({
     'PDF export needs a 2D model. For this 3D model, export SVG or DXF, which offer an approximate outline.'
   );
   await page.waitForTimeout(1_000);
-  const said = await announcementsSince(page, mark);
+  // A screen reader hears the announcer and the message's own alert alike.
+  const said = [
+    ...(await announcementsSince(page, mark)).map((a) => a.text),
+    ...(await page.locator('.error-toast[role="alert"]').allTextContents()),
+  ];
   expect(
-    said.filter((a) => /PDF export/i.test(a.text)),
+    said.filter((text) => /PDF export/i.test(text)),
     JSON.stringify(said)
   ).toHaveLength(1);
 });
