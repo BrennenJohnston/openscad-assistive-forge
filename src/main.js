@@ -2983,6 +2983,7 @@ async function initApp() {
               continue;
             }
             nextProjectFiles.set(path, text);
+            canonicalProjectFiles?.set(path, text);
             changedPaths.push(path);
             if (path === changeState.mainFilePath) {
               mainContent = text;
@@ -10692,10 +10693,21 @@ if (rounded) {
     if (!state?.uploadedFile) return;
     if (state.uploadedFile.content === code) return;
 
+    // A project of several files holds its main file in the list too, and the
+    // engine draws that one. A preset rebuilds the list from the snapshot.
+    const { mainFilePath } = state;
+    const projectFiles = state.projectFiles?.has(mainFilePath)
+      ? new Map(state.projectFiles).set(mainFilePath, code)
+      : null;
+    if (canonicalProjectFiles?.has(mainFilePath)) {
+      canonicalProjectFiles.set(mainFilePath, code);
+    }
+
     isApplyingEditorEdit = true;
     try {
       stateManager.setState({
         uploadedFile: { ...state.uploadedFile, content: code },
+        ...(projectFiles && { projectFiles }),
         sourceEdited: true,
         // The generated output belongs to the source it was rendered from.
         // Keeping it would let Download and the Export menu hand back the
@@ -10711,6 +10723,9 @@ if (rounded) {
     if (autoPreviewController) {
       const cameraSettled = autoPreviewController.initialPreviewDone;
       autoPreviewController.setScadContent(code);
+      if (projectFiles) {
+        autoPreviewController.setProjectFiles(projectFiles, mainFilePath);
+      }
       // An edit is not a new file — keep the user's viewpoint instead
       // of re-fitting to the model. setScadContent clears the preview cache
       // (which is keyed on parameters, not source) but also resets the

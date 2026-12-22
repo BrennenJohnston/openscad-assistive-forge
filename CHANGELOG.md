@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In a project of several files, an edit to the main file in the code editor
+  now reaches the preview, Generate and every export. Before, it was saved
+  but the earlier design was drawn. A project saved that way opens right.
 - Download and File > Export no longer hand over a file made before an edit
   in the code editor, a change to one of the project's files, or a library
   switched on or off. Those changes now ask for Generate again.
