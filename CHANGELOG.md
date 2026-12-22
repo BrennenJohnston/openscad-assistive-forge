@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the braille engine does not start, or cannot translate a text, the
   braille tools say so in plain words and say what to do, instead of
   quoting the engine's own error.
+- Opening the Braille Sign on a phone in Chrome or Edge no longer tells a
+  screen reader that an unexpected error occurred when nothing is wrong.
 
 ## [5.12.0] - 2026-12-13
 
