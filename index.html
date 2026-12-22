@@ -352,9 +352,12 @@
           </div>
         </div>
       </div>
-      <!-- Memory Warning Banner (Milestone 0: graceful degradation) -->
+      <!-- Memory Warning Banner (Milestone 0: graceful degradation).
+           hidden until the styles that keep it out of sight are in: main.js
+           lifts it. An alert, it would be read out before them. -->
       <div
         id="memoryBanner"
+        hidden
         class="memory-banner"
         role="alert"
         aria-live="assertive"

@@ -1269,6 +1269,9 @@ async function initApp() {
     },
   });
 
+  // This code runs with the styles in, and they hide the banner from here on.
+  document.getElementById('memoryBanner')?.removeAttribute('hidden');
+
   // Memory banner action handlers
   document
     .getElementById('memoryBannerDismiss')
