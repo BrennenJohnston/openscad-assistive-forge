@@ -506,6 +506,31 @@ test.describe('the memory banner when memory is normal', () => {
     await expect(banner).toBeHidden();
   });
 
+  test('it is never drawn while the page loads, before the styles are in', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.addInitScript(() => {
+      window.__bannerFrames = { drawn: 0, looks: 0 };
+      const look = () => {
+        const banner = document.getElementById('memoryBanner');
+        if (banner) {
+          const { display, visibility } = getComputedStyle(banner);
+          window.__bannerFrames.looks += 1;
+          if (display !== 'none' && visibility === 'visible') {
+            window.__bannerFrames.drawn += 1;
+          }
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await mainPage(page);
+    const { drawn, looks } = await page.evaluate(() => window.__bannerFrames);
+    expect(looks).toBeGreaterThan(0);
+    expect(drawn, `frames of ${looks} with the banner drawn`).toBe(0);
+  });
+
   test('once it shows, it is seen and reachable again', async ({ page }) => {
     test.setTimeout(240_000);
     await mainPage(page);
