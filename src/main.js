@@ -18116,8 +18116,14 @@ if (typeof window !== 'undefined') {
 
 // Global error handlers — catch uncaught exceptions and unhandled promise
 // rejections so screen reader users receive audible feedback.
+// The browser reports resize work it put off to the next frame the same way
+// as an error, in one of two wordings. Nothing failed, so it is not said.
+const RESIZE_NOTICE =
+  /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+
 window.onerror = (message) => {
   console.error('[Global]', message);
+  if (RESIZE_NOTICE.test(String(message))) return;
   _announceError('An unexpected error occurred.');
 };
 
