@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quoting the engine's own error.
 - Opening the Braille Sign on a phone in Chrome or Edge no longer tells a
   screen reader that an unexpected error occurred when nothing is wrong.
+- A screen reader reads each pop-up error message once, where it read every
+  one twice.
 
 ## [5.12.0] - 2026-12-13
 
