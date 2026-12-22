@@ -7,69 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.13.0] - 2026-12-22
+
 ### Added
 
-- **New class**, in the editor of a map from your drawing, raises one path
-  without changing its shape: Shape as drawn or a line class, at another
-  level under a name the key prints. The map warns when it feels the same as
-  another class on it.
-- **Shape as drawn**, the first choice under each level of a map's Class
-  menu, raises a shape just as it is to the floor, symbol or top level.
-- In a map's editor, Ctrl+click (Cmd+click on a Mac) chooses several shapes
-  as in most programs, one chosen row's Class menu sets them all, and a click
-  on empty ground lets them go; a click on a shape takes you to its row.
+- In the editor of a map from your drawing, **New class** raises one path at
+  another level under a name the key prints, and **Shape as drawn** raises a
+  shape just as it is. The map warns when two classes feel the same.
+- In a map's editor, Ctrl+click (Cmd+click on a Mac) chooses several shapes,
+  and one Class menu sets them all.
 
 ### Fixed
 
 - In a project of several files, an edit to the main file in the code editor
   now reaches the preview, Generate and every export. Before, it was saved
   but the earlier design was drawn. A project saved that way opens right.
-- Download and File > Export no longer hand over a file made before an edit
-  in the code editor, a change to one of the project's files, or a library
-  switched on or off. Those changes now ask for Generate again.
-- **Translate to braille** keeps the braille you corrected by hand on a sign
-  when the translation fails or the text changes while it works, and a press
-  right after typing translates the text you just typed on a sign, a card or
-  a charm.
-- A tactile map no longer uses map data that an Overpass server stopped
-  partway through its time or memory limit. The pull asks the next server,
-  then waits and tries again, as when a server does not answer.
-- Save no longer says a project was saved when the browser could not store
-  it, and a first save that could not store a large project's files keeps no
-  half-saved copy. Typing done while a save works stays marked unsaved.
-- After the site updates, opening a tool in a project that was already open
-  no longer reloads the page and loses work. The update banner appears
-  instead, and you choose when to refresh.
-- A Generate or Export that ends after the design changed no longer makes a
-  file from the earlier design or calls it ready. The status line says the
-  design changed, and a status too long for one line wraps instead of being
-  cut off.
-- A draft kept for a project of several files now keeps the other files too,
-  so restoring it no longer opens a main file that cannot find its parts. A
-  project too large to keep whole restores its main file and says so.
-- The update banner's Refresh and Dismiss buttons are full-size targets:
-  44 px tall on a touch screen, where they were 36.
-- A save of a large project that the browser stops partway no longer loses
-  the earlier saved copy, and saving a project no longer deletes the
-  drawings you uploaded to it or its overlay settings.
-- When part of the app does not load, after a site update or on a dropped
-  connection, the drawing editor, stencils, backups, project ZIPs, drawing
-  links and the map maker say what stopped and to reload the page. A map
-  design no longer fails to open when its panel did not load.
-- After a site update, a preview, Generate, 2D export or braille
-  translation whose part of the app did not load says what stopped and to
-  reload the page, not an engine error or the braille worker's name. The
-  braille message waits until the save prompt is answered.
-- A braille error that arrives while the Customizer is closed on a phone,
-  or collapsed, also shows as a message outside it, so it is seen and heard
-  without opening the Customizer.
+- Download, Generate and File > Export no longer hand over an earlier design
+  after a change to the code, a project file or a library, or a change made
+  while they work. The app says so and asks for Generate again.
+- Save says a project was saved only when the browser stored it. A save that
+  fails partway keeps the earlier copy, uploaded drawings and overlay
+  settings, and a restored draft brings back the project's other files.
+- After a site update, an open project stays open: a banner says when a new
+  version is there, with full-size buttons. A tool whose part of the app did
+  not load says what stopped and to reload the page.
+- **Translate to braille** keeps the braille you corrected by hand when it
+  fails, and translates the text you just typed.
 - When the braille engine does not start, or cannot translate a text, the
-  braille tools say so in plain words and say what to do, instead of
-  quoting the engine's own error.
-- Opening the Braille Sign on a phone in Chrome or Edge no longer tells a
-  screen reader that an unexpected error occurred when nothing is wrong.
-- A screen reader reads each pop-up error message once, where it read every
-  one twice.
+  braille tools say so in plain words, also with the Customizer closed.
+- A tactile map no longer uses map data that a server cut short; it asks the
+  next server, then waits and tries again.
+- A screen reader reads each pop-up error message once, not twice, and the
+  Braille Sign on a phone no longer reports an error when nothing is wrong.
+- A status too long for one line wraps instead of being cut off.
 
 ## [5.12.0] - 2026-12-13
 
