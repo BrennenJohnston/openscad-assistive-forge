@@ -45,7 +45,7 @@ import { charactersTheSignCannotDraw } from './braille-sign-glyphs.js';
 import { adaSignCapitals } from './braille-capitals.js';
 import { asciiToCells } from './braille-ascii.js';
 import { createSixKeyEntry, describeCell } from './braille-six-key.js';
-import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
+import { engineFailedSentence } from './braille-engine-words.js';
 import { modalOpen, waitForNoModal } from './modal-wait.js';
 import { showErrorToast } from './error-translator.js';
 
@@ -491,10 +491,10 @@ class BraillePanel {
     toBrailleBtn.setAttribute('aria-describedby', 'brailleFieldHelp');
     toBrailleBtn.addEventListener('click', () => {
       this.fillBrailleFieldFromText().catch((error) => {
+        console.error('[BraillePanel] Translate to braille failed:', error);
         this.setFieldStatus(
-          partDidNotLoad(error)
-            ? partNotLoaded(NOT_DONE.braille)
-            : `Translation failed: ${error.message}`
+          engineFailedSentence(error, 'toBraille') ??
+            `Translation failed: ${error.message}`
         );
       });
     });
@@ -584,7 +584,11 @@ class BraillePanel {
     toTextBtn.setAttribute('aria-describedby', 'brailleFieldHelp');
     toTextBtn.addEventListener('click', () => {
       this.fillTextFromBrailleField().catch((error) => {
-        this.setFieldStatus(`Back-translation failed: ${error.message}`);
+        console.error('[BraillePanel] Translate to text failed:', error);
+        this.setFieldStatus(
+          engineFailedSentence(error, 'toText') ??
+            `Back-translation failed: ${error.message}`
+        );
       });
     });
     toTextRow.appendChild(toTextBtn);
@@ -1540,9 +1544,9 @@ class BraillePanel {
           this.renderMessages([
             {
               type: 'engine-error',
-              message: partDidNotLoad(error)
-                ? partNotLoaded(NOT_DONE.braille)
-                : `Braille translation is unavailable: ${error.message}. Reload the page to try again.`,
+              message:
+                engineFailedSentence(error, 'toBraille') ??
+                `Braille translation is unavailable: ${error.message}. Reload the page to try again.`,
             },
           ]);
         };
