@@ -10,6 +10,12 @@
  */
 
 import { PART_NOT_LOADED, workerDidNotLoad } from './part-not-loaded.js';
+import {
+  BRAILLE_ENGINE_DOWN,
+  BRAILLE_TEXT_FAILED,
+} from './braille-engine-words.js';
+
+const withCode = (error, code) => Object.assign(error, { code });
 
 const WORKER_TIMEOUT_MS = 15000;
 // The first message waits for the worker's file too. After an update the
@@ -44,7 +50,13 @@ function createWorker() {
     if (result?.success) {
       entry.resolve(result);
     } else {
-      entry.reject(new Error(result?.error || 'liblouis worker error'));
+      // The first message starts the engine; any later one is a text.
+      entry.reject(
+        withCode(
+          new Error(result?.error || 'liblouis worker error'),
+          entry.type === 'init' ? BRAILLE_ENGINE_DOWN : BRAILLE_TEXT_FAILED
+        )
+      );
     }
   };
 
@@ -54,8 +66,9 @@ function createWorker() {
     for (const [id, entry] of pending) {
       clearTimeout(entry.timer);
       const error = new Error(`liblouis worker failed: ${event.message}`);
-      if (notLoaded) error.code = PART_NOT_LOADED;
-      entry.reject(error);
+      entry.reject(
+        withCode(error, notLoaded ? PART_NOT_LOADED : BRAILLE_ENGINE_DOWN)
+      );
       pending.delete(id);
     }
   };
@@ -71,10 +84,12 @@ function sendMessage(type, data) {
     const timer = setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
-        reject(new Error('liblouis worker timed out'));
+        reject(
+          withCode(new Error('liblouis worker timed out'), BRAILLE_ENGINE_DOWN)
+        );
       }
     }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
+    pending.set(id, { resolve, reject, timer, type });
     worker.postMessage({ id, type, data });
   });
 }
@@ -89,6 +104,7 @@ export function ensureReady() {
       worker = createWorker();
       await sendMessage('init');
     })().catch((error) => {
+      if (!error.code) error.code = BRAILLE_ENGINE_DOWN;
       // Allow a later retry instead of caching the failure forever.
       readyPromise = null;
       disposeTranslator();
