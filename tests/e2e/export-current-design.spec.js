@@ -5,6 +5,7 @@
  *
  * @license GPL-3.0-or-later
  */
+import { Buffer } from 'buffer';
 import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
@@ -198,5 +199,245 @@ test.describe('the file in hand follows the design', () => {
       else libraryManager.enable(id);
     });
     await expect(primary(page)).toHaveAttribute('data-action', 'generate');
+  });
+});
+
+// A project of several files holds its main file twice, as the open file and
+// in its list of files, and the engine draws the one in the list.
+test.describe('an edit to the main file of a project of several files', () => {
+  const MAIN =
+    'include <part.scad>\nsize = 10; // [5:20]\npart(size);\n';
+  const PART = 'module part(s) { cube(s); }\n';
+  const FAR_CUBE = '\ntranslate([300, 0, 0]) cube(5);\n';
+
+  async function openFile(page, file, { save = false } = {}) {
+    await skipIntro(page);
+    await page.goto('/');
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 120_000,
+    });
+    await page.locator('#fileInput').setInputFiles(file);
+    await page
+      .locator(save ? '#saveProjectSave' : '#saveProjectNotNow')
+      .click({ timeout: 30_000 });
+    await waitForPreview(page);
+  }
+
+  async function openProject(page, options) {
+    const zip = new JSZip();
+    zip.file('main.scad', MAIN);
+    zip.file('part.scad', PART);
+    await openFile(
+      page,
+      {
+        name: 'project.zip',
+        mimeType: 'application/zip',
+        buffer: await zip.generateAsync({ type: 'nodebuffer' }),
+      },
+      options
+    );
+  }
+
+  /** The triangles the status line counts for the drawn preview. */
+  const triangles = (page) =>
+    page.evaluate(() =>
+      Number(
+        (document.body.innerText.match(/([\d,]+) triangles/) || ['', '0'])[1]
+          .replace(/,/g, '')
+      )
+    );
+
+  async function changeSize(page) {
+    await page
+      .locator('.param-control[data-param-name="size"] input[type="range"]')
+      .evaluate((slider) => {
+        for (let el = slider; el; el = el.parentElement) {
+          if (el.tagName === 'DETAILS') el.open = true;
+        }
+        slider.value = '11';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+  }
+
+  test('is in the preview, the export and the generated file', async ({
+    page,
+  }) => {
+    await openProject(page);
+    const before = await triangles(page);
+    expect(before).toBeGreaterThan(0);
+    const editor = await openEditor(page);
+    await addFarCube(page, editor);
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
+
+    await page.locator('#expertModeToggle').click();
+    await changeSize(page);
+    await expect.poll(() => triangles(page), { timeout: 60_000 }).toBeGreaterThan(
+      before
+    );
+
+    await page.locator('#outputFormat').selectOption('obj');
+    await generate(page);
+    const download = page.waitForEvent('download');
+    await primary(page).click();
+    const file = await fs.promises.readFile(await (await download).path(), 'utf8');
+    expect(maxX(file)).toBe(305);
+  });
+
+  async function savePresetTen(page) {
+    await page.locator('#addPresetBtn').click();
+    const dialog = page.locator('.preset-modal');
+    await dialog.locator('#presetName').fill('Ten');
+    await dialog.locator('button[type="submit"]').first().click();
+    await dialog.waitFor({ state: 'detached' });
+  }
+
+  /** Move off the saved values, then choose the preset that holds them. */
+  async function choosePresetTen(page) {
+    await changeSize(page);
+    await page.locator('#presetSelect').evaluate((select) => {
+      const saved = [...select.options].find((o) =>
+        o.textContent.includes('Ten')
+      );
+      select.value = saved.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(
+      page.locator('.param-control[data-param-name="size"] input[type="range"]')
+    ).toHaveValue('10');
+  }
+
+  test('stays when a saved preset is chosen after it', async ({ page }) => {
+    await openProject(page);
+    await savePresetTen(page);
+    const editor = await openEditor(page);
+    await addFarCube(page, editor);
+    await page.waitForTimeout(1_500);
+    await page.locator('#expertModeToggle').click();
+    await choosePresetTen(page);
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
+  });
+
+  test('made on disk in a connected folder stays when a saved preset is chosen', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'a folder can be connected in Chromium only'
+    );
+    // The folder picker hands over a folder the test can write to.
+    await page.addInitScript(() => {
+      const folder = async () =>
+        (await navigator.storage.getDirectory()).getDirectoryHandle('proj', {
+          create: true,
+        });
+      window.showDirectoryPicker = folder;
+      window.__writeOnDisk = async (name, text) => {
+        const file = await (await folder()).getFileHandle(name, {
+          create: true,
+        });
+        const out = await file.createWritable();
+        await out.write(text);
+        await out.close();
+      };
+    });
+    await skipIntro(page);
+    await page.goto('/');
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 120_000,
+    });
+    await page.evaluate(
+      async ([main, part]) => {
+        await window.__writeOnDisk('main.scad', main);
+        await window.__writeOnDisk('part.scad', part);
+      },
+      [MAIN, PART]
+    );
+    await page.locator('#connectFolderBtn').click();
+    // main.scad is the file already chosen.
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await waitForPreview(page);
+    await advanced(page);
+    await savePresetTen(page);
+
+    await page.evaluate(
+      (text) => window.__writeOnDisk('main.scad', text),
+      MAIN + FAR_CUBE
+    );
+    // The app looks at the folder while the engine is idle.
+    await page.waitForFunction(
+      () =>
+        window.stateManager
+          .getState()
+          .uploadedFile.content.includes('translate([300'),
+      null,
+      { timeout: 60_000 }
+    );
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
+    await choosePresetTen(page);
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
+  });
+
+  test('is drawn after a file is added to a design of one file', async ({
+    page,
+  }) => {
+    await openFile(page, {
+      name: 'one.scad',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('size = 10; // [5:20]\ncube(size);\n'),
+    });
+    await advanced(page);
+    await page.locator('#addCompanionFileInput').setInputFiles({
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('notes'),
+    });
+    await expect(
+      page.locator('.project-file-name', { hasText: 'notes.txt' }).first()
+    ).toBeAttached({ timeout: 15_000 });
+    const editor = await openEditor(page);
+    await addFarCube(page, editor);
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
+  });
+
+  test('is drawn when a project saved without it in the list is opened', async ({
+    page,
+  }) => {
+    await openProject(page, { save: true });
+    // As the app saved it before: the edit in the source, not in the list.
+    const stored = await page.evaluate(async (edit) => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('openscad-forge-saved-projects');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const [project] = await new Promise((resolve) => {
+        const all = db.transaction('projects').objectStore('projects').getAll();
+        all.onsuccess = () => resolve(all.result);
+      });
+      project.content += edit;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('projects', 'readwrite');
+        tx.objectStore('projects').put(project);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      db.close();
+      return JSON.stringify(project.projectFiles);
+    }, FAR_CUBE);
+    expect(stored).toContain('main.scad');
+    expect(stored).not.toContain('300');
+
+    await page.goto('/');
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 120_000,
+    });
+    await page.locator('.btn-load-project').first().click();
+    await waitForPreview(page);
+    expect(maxX(await exportText(page, 'Export as OBJ…'))).toBe(305);
   });
 });

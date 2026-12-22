@@ -957,6 +957,15 @@ export function initFileHandler({
         paramTypes[pName] = pDef.type || 'string';
       }
 
+      // The engine draws the main file from the list. A project saved while a
+      // code edit did not reach the list still holds the older one there.
+      if (
+        projectFiles?.has(mainFilePath) &&
+        projectFiles.get(mainFilePath) !== fileContent
+      ) {
+        projectFiles = new Map(projectFiles).set(mainFilePath, fileContent);
+      }
+
       resetProjectUiState?.();
       stateManager.setState({
         uploadedFile: { name: originalFileName, content: fileContent },
