@@ -910,6 +910,8 @@ function _getToastContainer() {
 /**
  * Show a toast notification for non-blocking informational errors.
  * Auto-dismisses after the specified duration.
+ * A11Y: its role="alert" is what a screen reader says. Announcing the same
+ * words as well had every message read twice.
  * @param {Object} options
  * @param {string} options.title - Toast title
  * @param {string} options.message - Toast message
@@ -969,6 +971,4 @@ export function showErrorToast({ title, message, duration = 8000 }) {
   if (duration > 0) {
     timeoutId = setTimeout(dismiss, duration);
   }
-
-  announceError(title ? `${title}. ${message}` : message);
 }
