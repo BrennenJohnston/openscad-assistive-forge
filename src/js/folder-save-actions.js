@@ -2,8 +2,8 @@
  * Saving into the connected folder, on purpose.
  *
  * Folder sync watches a linked folder and re-renders when another program
- * edits a file in it. This is the other direction: Forge's exports and
- * edited companion files reaching the folder.
+ * edits a file in it. This is the other direction: Forge's exports reaching
+ * the folder. The project's own files are written by Save (folder-project.js).
  *
  * Every write here is something the person asked for by pressing a button,
  * every write goes through FolderWriteBack (which tells the watcher before
@@ -45,19 +45,6 @@ export function exportPathFor(mainFilePath, fileName) {
 }
 
 /**
- * The files a companion save should write: everything in the project EXCEPT
- * the main design, which Forge does not edit here and must not overwrite.
- *
- * @param {Map<string, string>|null} projectFiles
- * @param {string|null} mainFilePath
- * @returns {Array<[string, string]>}
- */
-export function companionWrites(projectFiles, mainFilePath) {
-  if (!projectFiles || projectFiles.size === 0) return [];
-  return [...projectFiles.entries()].filter(([path]) => path !== mainFilePath);
-}
-
-/**
  * Create the save-to-folder actions.
  *
  * @param {Object} deps
@@ -65,7 +52,7 @@ export function companionWrites(projectFiles, mainFilePath) {
  * @param {() => boolean} deps.isEnabled - Whether the write-back flag is lit
  * @param {Function} deps.announce - Speak a sentence
  * @param {Function} deps.onStatus - Show a status line (message, level)
- * @returns {{canSave: Function, saveExport: Function, saveCompanions: Function}}
+ * @returns {{canSave: Function, saveExport: Function}}
  */
 export function createFolderSaveActions({
   getWriteBack,
@@ -122,56 +109,5 @@ export function createFolderSaveActions({
     }
   }
 
-  /**
-   * Write the project's companion files into the connected folder.
-   *
-   * The main design is deliberately left alone: Forge is not the editor of
-   * record for it in this loop, and overwriting it is how a shared folder
-   * turns into an argument.
-   *
-   * @param {Object} input
-   * @param {Map<string, string>|null} input.projectFiles
-   * @param {string|null} input.mainFilePath
-   * @returns {Promise<{ok: boolean, written: string[], failed: string[]}>}
-   */
-  async function saveCompanions({ projectFiles, mainFilePath }) {
-    const written = [];
-    const failed = [];
-    if (!canSave()) {
-      return { ok: false, written, failed };
-    }
-
-    const writes = companionWrites(projectFiles, mainFilePath);
-    if (writes.length === 0) {
-      const message = 'There are no companion files to save.';
-      status(message);
-      say(message);
-      return { ok: true, written, failed };
-    }
-
-    for (const [path, content] of writes) {
-      try {
-        await getWriteBack().writeFile(path, content);
-        written.push(path);
-      } catch (err) {
-        console.warn('[FolderSave] companion write failed:', path, err);
-        failed.push(path);
-      }
-    }
-
-    // One announcement for the batch, naming the count and the failures.
-    // Announcing per file would flood the live region on a large project.
-    let message =
-      written.length === 1
-        ? `Saved ${written[0]} to the connected folder.`
-        : `Saved ${written.length} companion files to the connected folder.`;
-    if (failed.length > 0) {
-      message += ` ${failed.length} could not be written: ${failed.join(', ')}.`;
-    }
-    status(message, failed.length > 0 ? 'warning' : 'success');
-    say(message);
-    return { ok: failed.length === 0, written, failed };
-  }
-
-  return { canSave, saveExport, saveCompanions };
+  return { canSave, saveExport };
 }

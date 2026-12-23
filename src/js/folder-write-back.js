@@ -14,21 +14,20 @@
  * @license GPL-3.0-or-later
  */
 
+import { folderSegments } from './folder-change-watcher.js';
+
 /**
  * Resolve (and optionally create) the parent directory chain for a
  * project-relative path and return the file handle.
  *
  * @param {FileSystemDirectoryHandle} rootHandle
  * @param {string} relPath - webkitRelativePath style; a leading segment
- *   equal to the root folder's name is stripped
+ *   equal to the root folder's name is stripped (see folderSegments)
  * @param {{create?: boolean}} [options]
  * @returns {Promise<FileSystemFileHandle>}
  */
 async function resolveFileHandle(rootHandle, relPath, { create = true } = {}) {
-  const segments = relPath.split('/').filter(Boolean);
-  if (segments.length > 1 && segments[0] === rootHandle.name) {
-    segments.shift();
-  }
+  const segments = await folderSegments(rootHandle, relPath);
   if (segments.length === 0) {
     throw new Error(`Invalid path for write-back: "${relPath}"`);
   }

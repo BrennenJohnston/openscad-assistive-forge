@@ -217,6 +217,15 @@ Projects save everything: code, parameters, and metadata.
 2. Select a project from your saved list
 3. Everything restores: code, parameters, and settings
 
+### Working in a Folder on Your Computer
+
+In Chrome and Edge on a computer, **Connect Folder** on the Main Page opens a design straight from a folder. Nothing is copied: the folder holds the project.
+
+- What another program changes there shows here by itself.
+- **Save** writes what you edited into the folder: the code, the companion files, and your presets, in the file desktop OpenSCAD reads. Until you save, the folder stays as it was.
+- When both sides changed the same file, you are asked which one to keep.
+- When the folder cannot be written, you can download your version instead.
+
 ### Exporting and Importing Projects
 
 To move a project to another device, export it as a ZIP from the Saved Projects panel. To import, upload the ZIP using **Open File**.

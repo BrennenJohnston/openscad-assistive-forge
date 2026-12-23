@@ -240,18 +240,15 @@ export const FLAGS = {
     requires: ['local_folder_sync'],
   },
   // Write back into the connected folder.
-  //
-  // Off by default until tested on real Chrome/Edge with the watcher active,
-  // by hand: a native folder picker cannot be driven by a machine.
   folder_sync_writeback: {
     id: 'folder_sync_writeback',
     name: 'Folder Write-Back (Chromium only)',
     description:
-      'Let Forge save files back into the connected local folder: exports and ' +
-      'companion files when you ask for them, and preset sidecars as you save ' +
-      'presets. Requires Persistent Local Folder Sync.',
-    default: false,
-    rollout: 0,
+      'Save writes your changes into the connected local folder: the code, ' +
+      'the companion files and the presets. Exports go there when you ask. ' +
+      'Requires Persistent Local Folder Sync.',
+    default: true,
+    rollout: 100,
     userConfigurable: true,
     killSwitch: false,
     requires: ['local_folder_sync'],

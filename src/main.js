@@ -181,6 +181,7 @@ import {
   importProjectsBackup,
   linkProjectFromFiles,
   readProjectFilesFromList,
+  readAsProjectFile,
   findLinkedProjectForHandle,
 } from './js/storage-manager.js';
 import { startTutorial } from './js/tutorial-sandbox.js';
@@ -334,7 +335,11 @@ import {
   getClassicEditorToolbar,
   REASON_NEEDS_RENDER as CLASSIC_STL_NEEDS_RENDER_REASON,
 } from './js/classic-editor-toolbar.js';
-import { FolderChangeWatcher } from './js/folder-change-watcher.js';
+import {
+  FolderChangeWatcher,
+  getFileFromHandle,
+} from './js/folder-change-watcher.js';
+import { FolderProject, fileBytes } from './js/folder-project.js';
 import { FolderWriteBack } from './js/folder-write-back.js';
 import { createFolderSaveActions } from './js/folder-save-actions.js';
 // Toolbar Menu Controller - File|Edit|Design|View|Window|Help menu bar
@@ -1401,6 +1406,152 @@ async function initApp() {
     onStatus: (message, level) => updateStatus(message, level),
   });
 
+  // The project last read from a folder, with what that folder holds. It
+  // stays when another project is opened over it, so ask openFolderProject().
+  let folderProject = null;
+
+  /** @returns {FolderProject|null} The open project, if a folder holds it */
+  function openFolderProject() {
+    return folderProject && folderProject.id === currentSavedProjectId
+      ? folderProject
+      : null;
+  }
+
+  /** @returns {FolderProject|null} The same, while its folder is connected */
+  function connectedFolderProject() {
+    const project = openFolderProject();
+    const sync = getFolderSyncController();
+    return project?.handle === sync.getHandle() &&
+      sync.getState() === 'connected'
+      ? project
+      : null;
+  }
+
+  // Saving into the folder and taking a change over from it can each ask a
+  // question: one is done before the other starts.
+  let folderTurn = Promise.resolve();
+  function inFolderTurn(work) {
+    const done = folderTurn.then(work);
+    // Whoever asked for the work hears of its failure; the next goes ahead.
+    folderTurn = done.catch(() => {});
+    return done;
+  }
+
+  stateManager.unsavedFiles = () => openFolderProject()?.unsaved().length > 0;
+
+  /** The open design's own presets, as OpenSCAD keeps them, by name. */
+  function presetSets(state) {
+    return JSON.parse(
+      presetManager.exportOpenSCADNativeFormat(
+        presetModelKey(state),
+        state.schema?.hiddenParameters || {}
+      )
+    ).parameterSets;
+  }
+
+  /**
+   * The project just opened came from this folder.
+   * @param {string} id - The saved project's id
+   * @param {FileSystemDirectoryHandle} handle
+   * @param {Object<string, string>} files - As read from it
+   */
+  function noteFolderProject(id, handle, files) {
+    folderProject = new FolderProject({
+      id,
+      handle,
+      files,
+      presets: presetSets(stateManager.getState()),
+      readFile: async (path) => {
+        const file = await getFileFromHandle(handle, path);
+        return file ? ((await readAsProjectFile(file)) ?? file.text()) : null;
+      },
+      writeFile: (path, content) => folderWriteBack.writeFile(path, content),
+    });
+    refreshFolderSaveAffordances();
+  }
+
+  /**
+   * The part of Save that belongs to a folder's project: the edited files
+   * and the presets go into the folder. What cannot go there is offered as a
+   * download, never passed over.
+   * @returns {Promise<{saved: boolean, written: string[]}>}
+   */
+  async function saveIntoFolder() {
+    const state = stateManager.getState();
+    const files = openFolderProject().unsaved();
+    const project = connectedFolderProject();
+    if (!project || !isFlagEnabled('folder_sync_writeback')) {
+      if (files.length > 0) {
+        await offerUnwritten(
+          files.map(([path, content]) => ({ path, content })),
+          'The folder is not connected.'
+        );
+      }
+      return { saved: files.length === 0, written: [] };
+    }
+
+    const { refused, written, failed } = await project.write(files, (paths) =>
+      showConfirmDialog(
+        `Something else changed ${paths.join(', ')} in the folder since you opened it. Replace it with your version?`,
+        'Changed in the folder',
+        'Replace',
+        "Keep the folder's",
+        { destructive: true }
+      )
+    );
+    if (refused.length > 0) {
+      const said = `Not saved. The folder keeps its own ${refused.join(', ')}.`;
+      updateStatus(said, 'warning', { announce: false });
+      announceImmediate(said);
+      return { saved: false, written };
+    }
+    if (failed.length > 0) {
+      await offerUnwritten(failed, failed[0].error.message);
+      return { saved: false, written };
+    }
+
+    const presetsPath = state.mainFilePath?.replace(/\.scad$/i, '.json');
+    if (presetsPath && presetsPath !== state.mainFilePath) {
+      try {
+        const text = await project.writePresets(presetsPath, presetSets(state));
+        if (text !== null) {
+          written.push(presetsPath);
+          // The project holds that file too; it is no edit of the person's.
+          if (state.projectFiles?.has(presetsPath)) {
+            state.projectFiles.set(presetsPath, text);
+            canonicalProjectFiles?.set(presetsPath, text);
+          }
+        }
+      } catch (error) {
+        console.error('[FolderProject] Presets not written:', error);
+        showErrorToast({
+          title: 'Presets not written',
+          message: `Your presets are kept in this browser, but not in ${presetsPath}: ${error.message}.`,
+        });
+      }
+    }
+    return { saved: true, written };
+  }
+
+  /** @param {Array<{path: string, content: string}>} files */
+  async function offerUnwritten(files, reason) {
+    const names = files.map(({ path }) => path).join(', ');
+    const wanted = await showConfirmDialog(
+      `Your changes to ${names} are only on this page: they could not be written into the folder. ${reason}\n\nDownload them instead?`,
+      'Not saved into the folder',
+      'Download',
+      'Not now',
+      { focusConfirm: true }
+    );
+    if (!wanted) return;
+    for (const { path, content } of files) {
+      downloadFile(fileBytes(content), path.split('/').pop(), 'text');
+    }
+    announceImmediate(
+      handedOver(`${names} ${files.length === 1 ? 'is' : 'are'} ready`)
+    );
+  }
+
   /**
    * Show or hide the folder-saving affordances. Called wherever the answer
    * could have changed: a folder connects or disconnects, a render finishes,
@@ -1417,22 +1568,21 @@ async function initApp() {
     if (saveBtn) {
       saveBtn.classList.toggle('hidden', !(possible && Boolean(state.stl)));
     }
-
-    const companionBtn = document.getElementById('companionSaveToFolderBtn');
-    if (companionBtn) {
-      const hasCompanions = Boolean(
-        state.projectFiles && state.projectFiles.size > 1
-      );
-      companionBtn.classList.toggle('hidden', !(possible && hasCompanions));
-    }
   }
 
   function cloneProjectFiles(files) {
     return files ? new Map(files) : null;
   }
 
-  function setCanonicalProjectFiles(files) {
+  /**
+   * @param {Map<string, string>|null} files
+   * @param {string} [changed] - The file the person changed, if this is that
+   */
+  function setCanonicalProjectFiles(files, changed) {
     canonicalProjectFiles = cloneProjectFiles(files);
+    if (!changed) return;
+    openFolderProject()?.edit(changed, files.get(changed));
+    stateManager.onUnsavedWork?.();
   }
   let previewQualityMode = PREVIEW_QUALITY_DEFAULT;
   /**
@@ -1924,6 +2074,7 @@ async function initApp() {
           // Called by the UI after handleFile so the watcher snapshots the
           // freshly-loaded state, not the pre-load one.
           finishConnect: async () => {
+            noteFolderProject(project.id, handle, read.projectFiles);
             if (resumeFolderWatch) await resumeFolderWatch();
           },
         };
@@ -2857,6 +3008,8 @@ async function initApp() {
           );
         }
 
+        noteFolderProject(linkResult.id, handle, linkResult.projectFiles);
+
         await savedProjectsUI.renderSavedProjectsList();
         updateStatus(`Connected folder loaded: ${linkResult.projectName}`);
 
@@ -2917,6 +3070,8 @@ async function initApp() {
 
     disconnectBtn?.addEventListener('click', async () => {
       await folderSyncCtrl.disconnect();
+      // The button pressed is gone.
+      connectBtn?.focus();
       announceImmediate('Disconnected from folder');
       updateStatus('Disconnected from folder');
     });
@@ -2928,8 +3083,51 @@ async function initApp() {
         await folderWatcher.primeSnapshot();
         folderWatcher.start();
       };
+      /**
+       * The changed files to take over from the folder. A file with changes
+       * here that are not saved is asked about first.
+       * @param {string[]} found
+       * @returns {Promise<Array<{path: string, text: string}>>}
+       */
+      const takeFromFolder = async (found) => {
+        const project = connectedFolderProject();
+        if (!project) return [];
+        publishEditorEdits();
+        const mine = new Set(project.unsaved().map(([path]) => path));
+        const changes = [];
+        for (const path of found) {
+          try {
+            const text = await project.readFile(path);
+            // A Save done meanwhile has dealt with it.
+            if (text === null || text === project.onDisk.get(path)) continue;
+            changes.push({ path, text });
+            project.noteOnDisk(path, text);
+          } catch (err) {
+            console.warn('[FolderWatch] Could not read changed file:', err);
+          }
+        }
+        const still = new Set(project.unsaved().map(([path]) => path));
+        const both = changes
+          .map(({ path }) => path)
+          .filter((path) => mine.has(path) && still.has(path));
+        const keepMine =
+          both.length > 0 &&
+          !(await showConfirmDialog(
+            `${both.join(', ')} changed in the folder, and you have changes here that are not saved. Use the version from the folder, or keep yours?`,
+            'Changed in the folder',
+            "Use the folder's",
+            'Keep mine',
+            { destructive: true }
+          ));
+        if (connectedFolderProject() !== project) return [];
+        const taken = changes.filter(
+          ({ path }) => !(keepMine && both.includes(path))
+        );
+        for (const { path } of taken) project.edit(path);
+        return taken;
+      };
       folderWatcher = new FolderChangeWatcher({
-        getHandle: () => folderSyncCtrl.getHandle(),
+        getHandle: () => connectedFolderProject()?.handle ?? null,
         getWatchPaths: () => {
           const watchState = stateManager.getState();
           if (!watchState.projectFiles || watchState.projectFiles.size === 0) {
@@ -2951,7 +3149,10 @@ async function initApp() {
           );
           announceImmediate('Lost permission to the connected folder');
         },
-        onChange: async (changes) => {
+        onChange: async (found) => {
+          const changes = await inFolderTurn(() =>
+            takeFromFolder(found.map(({ path }) => path))
+          );
           const changeState = stateManager.getState();
           if (!changeState.uploadedFile) return;
 
@@ -2960,14 +3161,7 @@ async function initApp() {
             : new Map();
           let mainContent = null;
           const changedPaths = [];
-          for (const { path, file } of changes) {
-            let text;
-            try {
-              text = await file.text();
-            } catch (err) {
-              console.warn('[FolderWatch] Could not read changed file:', err);
-              continue;
-            }
+          for (const { path, text } of changes) {
             nextProjectFiles.set(path, text);
             canonicalProjectFiles?.set(path, text);
             changedPaths.push(path);
@@ -3021,50 +3215,14 @@ async function initApp() {
       });
     }
 
-    // ── Writing back into the folder (off by default) ────────────────────
+    // ── Writing into the folder ──────────────────────────────────────────
     //
-    // The instance is built regardless and the flag is checked at every use.
-    // The export and companion paths use it too, and they live far from this
-    // block; hoisting the object is what lets them share the one self-trigger
-    // contract instead of writing bytes of their own.
+    // Save and the exports share this one object, which tells the watcher of
+    // each write, and only ever write into the folder of the open project.
     folderWriteBack = new FolderWriteBack({
-      getHandle: () => folderSyncCtrl.getHandle(),
+      getHandle: () => connectedFolderProject()?.handle ?? null,
       getWatcher: () => folderWatcher,
     });
-
-    if (_isEnabled('folder_sync_writeback')) {
-      // OpenSCAD desktop convention: presets live in <design>.json next to
-      // the .scad. Case- and space-preserving (raw path, no slugging).
-      presetManager.subscribe((event, _preset, modelName) => {
-        if (!['save', 'delete', 'rename'].includes(event)) return;
-        if (!folderWriteBack.isAvailable()) return;
-        const wbState = stateManager.getState();
-        if (!wbState.uploadedFile || presetModelKey(wbState) !== modelName) {
-          return;
-        }
-        const mainPath = presetModelKey(wbState);
-        const sidecarPath = mainPath.replace(/\.scad$/i, '.json');
-        if (sidecarPath === mainPath) return;
-        const hiddenParams = wbState.schema?.hiddenParameters || {};
-        const json = presetManager.exportOpenSCADNativeFormat(
-          modelName,
-          hiddenParams
-        );
-        if (!json) return;
-        folderWriteBack
-          .writeFile(sidecarPath, json)
-          .then(() => {
-            consolePanel.addSystemLine(`Saved presets to ${sidecarPath}`);
-          })
-          .catch((err) => {
-            console.warn('[FolderWriteBack] Sidecar write failed:', err);
-            updateStatus(
-              `Could not write presets to folder: ${err.message}`,
-              'warning'
-            );
-          });
-      });
-    }
 
     // Probe IDB for a previously-stored handle. Does NOT call
     // requestPermission (no user gesture yet); just transitions to
@@ -3633,7 +3791,13 @@ async function initApp() {
   // Initialize parameter detail level controller (Show/Inline/Hide/Desc-only)
   initParamDetailController();
 
-  async function _saveCurrentProject(successMessage) {
+  function _saveCurrentProject(successMessage) {
+    return openFolderProject()
+      ? inFolderTurn(() => _saveNow(successMessage))
+      : _saveNow(successMessage);
+  }
+
+  async function _saveNow(successMessage) {
     // Save what the user can see. Without this, saving inside the editor's
     // write-back window persists the pre-edit source and then reports success.
     publishEditorEdits();
@@ -3646,6 +3810,10 @@ async function initApp() {
         : null;
       const savedContent = state.uploadedFile.content;
       const savedPoint = stateManager.projectPoint();
+      const folder = openFolderProject() ? await saveIntoFolder() : null;
+      const said = folder?.written.length
+        ? `${successMessage}. Written into the folder: ${folder.written.join(', ')}`
+        : successMessage;
       const result = await updateProject({
         id: currentSavedProjectId,
         content: savedContent,
@@ -3657,13 +3825,15 @@ async function initApp() {
       });
       if (result.success) {
         stateManager.markProjectSaved(savedPoint);
+        // The settings are kept; what the folder still lacks was said.
+        if (folder?.saved === false) return;
         // The dirty flag means "differs from the saved project", so
         // saving — and only saving — clears it, and only for what this save
         // stored: typing done while it worked stays unsaved.
         getEditorStateManager().markSaved(savedContent);
         companionFilesCtrl.updateCompanionSaveButton();
-        stateManager.announceChange(successMessage);
-        updateStatus(successMessage);
+        stateManager.announceChange(said);
+        updateStatus(said);
         await savedProjectsUI.renderSavedProjectsList();
       } else if (!result.reported) {
         // A failure the storage layer already showed is said once.
@@ -8925,7 +9095,9 @@ async function initApp() {
   const companionSaveBtn = document.getElementById('companionSaveBtn');
   if (companionSaveBtn) {
     companionSaveBtn.addEventListener('click', async () => {
-      if (currentSavedProjectId) {
+      if (openFolderProject()) {
+        await _saveCurrentProject('Project saved');
+      } else if (currentSavedProjectId) {
         // Update existing saved project
         await companionFilesCtrl.autoSaveCompanionFiles();
       } else {
@@ -8934,25 +9106,6 @@ async function initApp() {
         if (state.uploadedFile) {
           await savedProjectsUI.showSaveProjectPrompt(state);
         }
-      }
-    });
-  }
-
-  const companionSaveToFolderBtn = document.getElementById(
-    'companionSaveToFolderBtn'
-  );
-  if (companionSaveToFolderBtn) {
-    companionSaveToFolderBtn.addEventListener('click', async () => {
-      if (isBusy(companionSaveToFolderBtn)) return;
-      const state = stateManager.getState();
-      setBusy(companionSaveToFolderBtn, true);
-      try {
-        await folderSaveActions.saveCompanions({
-          projectFiles: state.projectFiles,
-          mainFilePath: state.mainFilePath,
-        });
-      } finally {
-        setBusy(companionSaveToFolderBtn, false);
       }
     });
   }
@@ -10706,6 +10859,7 @@ if (rounded) {
     if (canonicalProjectFiles?.has(mainFilePath)) {
       canonicalProjectFiles.set(mainFilePath, code);
     }
+    openFolderProject()?.edit(mainFilePath || state.uploadedFile.name, code);
 
     isApplyingEditorEdit = true;
     try {
@@ -12204,9 +12358,10 @@ if (rounded) {
           }
 
           if (projectFiles) {
-            projectFiles.set(`Screenshots/${record.name}`, record.dataUrl);
+            const path = `Screenshots/${record.name}`;
+            projectFiles.set(path, record.dataUrl);
             stateManager.setState({ projectFiles });
-            setCanonicalProjectFiles(projectFiles);
+            setCanonicalProjectFiles(projectFiles, path);
 
             // Auto-save to IndexedDB so screenshots persist across sessions
             await companionFilesCtrl.autoSaveCompanionFiles();

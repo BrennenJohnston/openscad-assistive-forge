@@ -1306,6 +1306,7 @@ body[data-mobile-toolbar='relocated']
 
 .folder-sync-status .btn {
   flex: 0 0 auto;
+  min-height: 44px;
 }
 
 /* Linked folders on the welcome screen.

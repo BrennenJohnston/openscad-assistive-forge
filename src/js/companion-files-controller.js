@@ -214,7 +214,7 @@ export function missingCompanionFiles(requiredFiles, projectFiles) {
  * @param {Object} deps.overlayGridCtrl - Overlay/grid controller instance
  * @param {Function} deps.updateStatus - Status message callback (message, type)
  * @param {Function} deps.getCurrentSavedProjectId - Returns current saved project ID (may be null)
- * @param {Function} deps.setCanonicalProjectFiles - Updates the canonical project files snapshot
+ * @param {Function} deps.setCanonicalProjectFiles - Updates the canonical project files snapshot, and names the file the person changed
  * @returns {Object} Controller API
  */
 export function initCompanionFilesController({
@@ -234,7 +234,7 @@ export function initCompanionFilesController({
   /**
    * Auto-save companion files to the current saved project (if tracked).
    */
-  async function autoSaveCompanionFiles() {
+  async function autoSaveCompanionFiles(removed) {
     const currentSavedProjectId = getCurrentSavedProjectId();
     if (!currentSavedProjectId) return;
     const state = stateManager.getState();
@@ -244,13 +244,20 @@ export function initCompanionFilesController({
     try {
       const projectFilesObj = Object.fromEntries(projectFiles);
       const kind = projectFiles.size > 1 ? 'zip' : 'scad';
-      await updateProject({
+      const { inFolder } = await updateProject({
         id: currentSavedProjectId,
         projectFiles: projectFilesObj,
         mainFilePath: mainFilePath || uploadedFile.name,
         kind,
       });
-      updateStatus('Project updated', 'success');
+      updateStatus(
+        inFolder
+          ? removed
+            ? `Removed on this page. The folder keeps ${removed}.`
+            : 'Changed on this page. Save writes it into the folder.'
+          : 'Project updated',
+        inFolder ? 'default' : 'success'
+      );
       console.log(
         '[CompanionFiles] Auto-saved companion files to project:',
         currentSavedProjectId
@@ -753,7 +760,7 @@ export function initCompanionFilesController({
         mainFilePath,
         projectFilesEdited: true,
       });
-      setCanonicalProjectFiles(projectFiles);
+      setCanonicalProjectFiles(projectFiles, fileName);
 
       if (isImage) {
         await SharedImageStore.addImageFromDataUrl(fileName, content);
@@ -830,7 +837,7 @@ export function initCompanionFilesController({
     projectFiles.delete(path);
 
     stateManager.setState({ projectFiles, projectFilesEdited: true });
-    setCanonicalProjectFiles(projectFiles);
+    setCanonicalProjectFiles(projectFiles, path);
 
     const requiredFiles = uploadedFile
       ? detectRequiredCompanionFiles(uploadedFile.content)
@@ -858,7 +865,7 @@ export function initCompanionFilesController({
     updateStatus(`Removed file: ${path}`, 'success');
     console.log(`[ProjectFiles] Removed file: ${path}`);
 
-    await autoSaveCompanionFiles();
+    await autoSaveCompanionFiles(path);
   }
 
   /**
@@ -953,7 +960,7 @@ export function initCompanionFilesController({
     projectFiles.set(path, newContent);
 
     stateManager.setState({ projectFiles, projectFilesEdited: true });
-    setCanonicalProjectFiles(projectFiles);
+    setCanonicalProjectFiles(projectFiles, path);
 
     const requiredFiles = state.uploadedFile
       ? detectRequiredCompanionFiles(state.uploadedFile.content)

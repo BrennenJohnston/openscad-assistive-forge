@@ -702,6 +702,24 @@ function bufferToBase64(buffer) {
 }
 
 /**
+ * A file as a project holds it: text, or a data URL for a picture or a mesh.
+ * @param {File} file
+ * @returns {Promise<string|null>} null for a kind the renderer cannot use
+ */
+export async function readAsProjectFile(file) {
+  const ext = file.name.includes('.')
+    ? `.${file.name.split('.').pop().toLowerCase()}`
+    : '';
+  if (FOLDER_IMPORT_TEXT_EXTS.has(ext)) return file.text();
+  const isImage = FOLDER_IMPORT_IMAGE_EXTS.has(ext);
+  if (!isImage && !FOLDER_IMPORT_MESH_EXTS.has(ext)) return null;
+  const mime = isImage
+    ? `image/${ext === '.jpg' ? 'jpeg' : ext.slice(1)}`
+    : 'application/octet-stream';
+  return `data:${mime};base64,${bufferToBase64(await file.arrayBuffer())}`;
+}
+
+/**
  * Read a folder FileList into the canonical projectFiles shape.
  * Pure (no persistence) so the binary-safety contract is unit-testable.
  *
@@ -731,24 +749,14 @@ export async function readProjectFilesFromList(fileList, mainFilePath) {
 
     if (baseName.startsWith('.')) continue; // hidden file
 
-    const ext = baseName.includes('.')
-      ? `.${baseName.split('.').pop().toLowerCase()}`
-      : '';
     const relPath = rootDir ? rel.replace(`${rootDir}/`, '') : rel;
-
-    if (FOLDER_IMPORT_TEXT_EXTS.has(ext)) {
-      projectFiles[relPath] = await f.text();
-    } else if (FOLDER_IMPORT_IMAGE_EXTS.has(ext)) {
-      const mime = ext === '.jpg' ? 'jpeg' : ext.slice(1);
-      projectFiles[relPath] =
-        `data:image/${mime};base64,${bufferToBase64(await f.arrayBuffer())}`;
-    } else if (FOLDER_IMPORT_MESH_EXTS.has(ext)) {
-      projectFiles[relPath] =
-        `data:application/octet-stream;base64,${bufferToBase64(await f.arrayBuffer())}`;
-    } else {
+    const content = await readAsProjectFile(f);
+    if (content === null) {
       console.log(
         `[FolderImport] Skipping companion (not usable by the renderer): ${rel}`
       );
+    } else {
+      projectFiles[relPath] = content;
     }
   }
 
