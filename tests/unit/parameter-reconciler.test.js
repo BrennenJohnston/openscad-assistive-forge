@@ -17,6 +17,7 @@ import {
   isEngineVariable,
   parameterValuesEqual,
   reconcileParameters,
+  followedSentence,
 } from '../../src/js/parameter-reconciler.js';
 
 /** Minimal extractParameters()-shaped schema. */
@@ -116,20 +117,43 @@ describe('reconcileParameters', () => {
     expect(result.changed).toBe(true);
   });
 
-  it('keeps a value the user set when the code default moves under it', () => {
+  it('takes the code default edited after the user set a value', () => {
     const result = reconcileParameters({
       previousSchema: schemaOf({ size: 10 }),
       nextSchema: schemaOf({ size: 44 }),
       parameters: { size: 33 },
       defaults: { size: 10 },
     });
-    expect(result.parameters.size).toBe(33);
+    expect(result.parameters.size).toBe(44);
     expect(result.defaults.size).toBe(44);
-    expect(result.retained).toEqual(['size']);
-    // Still user-modified afterwards, so it still passes as -D.
+    expect(result.followed).toEqual(['size']);
+    // The code's own again, so nothing overrides it.
     expect([
       ...collectUserModifiedKeys(result.parameters, result.defaults),
-    ]).toEqual(['size']);
+    ]).toEqual([]);
+  });
+
+  it('keeps a value the user set when another line of the code is edited', () => {
+    const result = reconcileParameters({
+      previousSchema: schemaOf({ size: 10, height: 5 }),
+      nextSchema: schemaOf({ size: 10, height: 7 }),
+      parameters: { size: 33, height: 5 },
+      defaults: { size: 10, height: 5 },
+    });
+    expect(result.parameters).toEqual({ size: 33, height: 7 });
+    expect(result.retained).toEqual(['size']);
+    expect(result.followed).toEqual([]);
+  });
+
+  it('says nothing followed when the code is given the value already in use', () => {
+    const result = reconcileParameters({
+      previousSchema: schemaOf({ size: 10 }),
+      nextSchema: schemaOf({ size: 33 }),
+      parameters: { size: 33 },
+      defaults: { size: 10 },
+    });
+    expect(result.parameters.size).toBe(33);
+    expect(result.followed).toEqual([]);
   });
 
   it('adds a parameter the code gained', () => {
@@ -204,5 +228,21 @@ describe('reconcileParameters', () => {
     });
     expect(result.ok).toBe(true);
     expect(result.changed).toBe(false);
+  });
+});
+
+describe('followedSentence', () => {
+  it('names one or two settings with their values, and counts more', () => {
+    const w = { label: 'Width', value: 80 };
+    const h = { label: 'Height', value: 0 };
+    expect(followedSentence([])).toBe('');
+    expect(followedSentence([w])).toBe('Width is now 80, as in the code.');
+    expect(followedSentence([w, h])).toBe(
+      'Width is now 80 and Height is now 0, as in the code.'
+    );
+    expect(followedSentence([w, h, w])).toBe('3 settings now follow the code.');
+    expect(followedSentence([{ label: 'Name', value: '' }])).toBe(
+      'Name is now empty, as in the code.'
+    );
   });
 });

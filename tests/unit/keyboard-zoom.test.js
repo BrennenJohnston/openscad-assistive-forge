@@ -131,13 +131,13 @@ describe('Editor zoom shortcuts (editorOnly)', () => {
   })
 
   it('non-editorOnly shortcuts are still blocked in regular input fields', () => {
-    const renderSpy = vi.fn()
-    kb.on('render', renderSpy)
+    const focusSpy = vi.fn()
+    kb.on('focusMode', focusSpy)
     const input = document.createElement('input')
     document.body.appendChild(input)
-    const event = makeKeydown('F6')
+    const event = makeKeydown('f')
     input.dispatchEvent(event)
-    expect(renderSpy).not.toHaveBeenCalled()
+    expect(focusSpy).not.toHaveBeenCalled()
   })
 
   // --- editorOnly is preserved through setShortcut / load / save ---
