@@ -196,7 +196,12 @@ import {
   handedOver,
   projectStem,
 } from '../download.js';
-import { changeWords, putWork, takeWork } from './map-history.js';
+import {
+  DRAWING_FIELDS,
+  changeWords,
+  putWork,
+  takeWork,
+} from './map-history.js';
 
 const DEBOUNCE_MS = 350;
 const CUSTOM_MIN_MM = 100;
@@ -556,6 +561,8 @@ class MapPanel {
     // The map paper: the plate shown, drawn flat with its names, laid on
     // the preview's reference overlay while the checkbox says so.
     this.getController = options.getAutoPreviewController || null;
+    // What a saved project or a draft kept of its map (see keptWork()).
+    this.kept = options.kept || null;
     // The preview's display options, whose model switch step 5 shows beside
     // the paper's: null until the app has made them.
     this.getDisplayOptions = options.getDisplayOptions || null;
@@ -807,12 +814,52 @@ class MapPanel {
       restore: (work, parameters) => this.restoreStep(work, parameters),
       holds: (work, parameters) =>
         work?.panel === this &&
-        !changeWords(work, this.noted) &&
+        !changeWords(work, this.noted || this.workNow()) &&
         !this.fileDiffers(parameters),
       own: () => this.writtenNames(),
+      choices: () => this.address?.getChoices(),
       unsaved: () => this.placeStarted(),
     });
+    stateManager.setPanelWork(() => this.keptWork());
+    if (this.kept) this.openKept(this.kept);
     this.schedule(0);
+  }
+
+  /**
+   * What a saved project or a draft keeps of the map: its work as a step of
+   * the history has it, the choices it was made with, the plate and the step
+   * on show. The ground's own data is read again when the map is made again.
+   * @returns {Object|null} null before a map type is chosen
+   */
+  keptWork() {
+    // The type chooser stands over the map last made, which is still it.
+    const work = this.mapType ? this.workNow() : this.noted;
+    if (!work?.mapType) return null;
+    const { panel: _panel, drawn: _drawn, ...kept } = work;
+    return {
+      ...kept,
+      edits: [...work.edits],
+      place: this.place,
+      frameSpot: this.frameSpot,
+      plate: this.plate,
+      choices: this.address.getChoices(),
+      step: this.steps?.index() ?? 0,
+    };
+  }
+
+  /** The map as keptWork() gave it, on a panel just mounted. */
+  openKept(kept) {
+    const { drawing } = kept;
+    const drawn = drawing
+      ? Object.fromEntries(DRAWING_FIELDS.map((name) => [name, drawing[name]]))
+      : {};
+    const work = { ...kept, edits: new Map(kept.edits), drawn, panel: this };
+    this.place = kept.place;
+    this.frameSpot = kept.frameSpot;
+    this.restoreStep(work, stateManager.getState().parameters);
+    this.address.putChoices(kept.choices);
+    this.plate = kept.plate;
+    this.steps?.show(kept.step, { focus: false });
   }
 
   /** Whether a place is typed or chosen, or its data read: no step of Undo. */
@@ -5532,6 +5579,7 @@ class MapPanel {
     }
     stateManager.setDerivedParameters(null);
     stateManager.setHistoryPartner(null);
+    stateManager.setPanelWork(null);
     if (this.el?.parentNode) this.el.parentNode.removeChild(this.el);
     this.el = null;
     this.address?.destroy();

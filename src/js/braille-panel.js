@@ -21,6 +21,7 @@
  * @license GPL-3.0-or-later
  */
 
+import { putControls, takeControls } from './kept-controls.js';
 import { stateManager } from './state.js';
 import { setParameterValue } from './ui-generator.js';
 import {
@@ -186,10 +187,12 @@ let panel = null;
  *   All-cards layout mode (cardLayout, rowsPerCard)
  * @param {Object} [config.multiCharmParams] - SCAD param names for the
  *   All-charms layout mode (charmParams, charmLayout, charmGap)
+ * @param {Object|null} [kept] - What keptWork() gave when the project was
+ *   saved; the settings saved with it are in the state already
  */
-export function initBraillePanel(config) {
+export function initBraillePanel(config, kept = null) {
   destroyBraillePanel();
-  panel = new BraillePanel(config);
+  panel = new BraillePanel(config, kept);
   panel.mount();
 }
 
@@ -248,8 +251,14 @@ export const ALT_VIEW_SENTENCE =
   'The braille designer is not available in the Alt View. Its controls return when the Alt View is off.';
 
 class BraillePanel {
-  constructor(config) {
+  constructor(config, kept) {
     this.config = config;
+    this.kept = kept;
+    // A saved project's settings are on show with the text they came from:
+    // the first layout fills the preview and writes nothing, so a setting
+    // changed by hand after it stays.
+    this.opening = kept?.settled === true;
+    this.settled = false;
     this.mode = config.mode || 'card';
     this.lineParams = config.lineParams || [];
     this.charParam = config.charParam || null;
@@ -314,6 +323,7 @@ class BraillePanel {
     }
 
     this.el = this.build();
+    if (this.kept) this.openKept();
     parametersContainer.parentNode.insertBefore(this.el, parametersContainer);
     // The braille designers step aside in the Alt View: the panel hides and
     // says so once; the tile's own controls stay.
@@ -331,6 +341,38 @@ class BraillePanel {
     // The first layout skips the parameter write when the SCAD defaults
     // already match, so loading the example does not queue a re-render.
     this.populateTables().then(() => this.scheduleLayout(0));
+    stateManager.setPanelWork(() => this.keptWork());
+  }
+
+  /** What a saved project or a draft keeps of this panel. */
+  keptWork() {
+    const { brailleSixKeyToggle: _typingMode, ...controls } = takeControls([
+      this.el,
+    ]);
+    return {
+      controls,
+      fieldDirty: this.fieldDirty,
+      page: this.mode === 'charm' ? this.currentCharm : this.currentCard,
+      settled: this.settled,
+    };
+  }
+
+  /** The panel as it was saved; its language waits for the table list. */
+  openKept() {
+    const { controls = {}, fieldDirty, page } = this.kept;
+    putControls([this.el], controls);
+    this.fieldDirty = fieldDirty === true;
+    this.currentCard = this.currentCharm = Number(page) || 0;
+    if (this.mode === 'charm')
+      this.generateAll = this.refs.renderAllInput.checked;
+    else if (this.refs.renderAllInput)
+      this.renderAll = this.refs.renderAllInput.checked;
+    // A change made before that first layout has run is the person's.
+    const theirs = () => {
+      this.opening = false;
+    };
+    for (const type of ['input', 'change', 'click'])
+      this.el.addEventListener(type, theirs, true);
   }
 
   build() {
@@ -1288,6 +1330,10 @@ class BraillePanel {
       }
       const preferred = this.defaultTable || catalog.defaultTable;
       if (preferred) select.value = preferred;
+      if (this.kept?.controls) {
+        const { brailleTableSelect } = this.kept.controls;
+        putControls([select], { brailleTableSelect });
+      }
     } catch (error) {
       console.warn('[BraillePanel] Failed to load table catalog:', error);
       // Fall back to the manifest default so translation still works.
@@ -1385,6 +1431,7 @@ class BraillePanel {
       const next = this.readWatchedValues();
       if (next === this.lastWatchedValues) return;
       this.lastWatchedValues = next;
+      this.opening = false;
 
       // Two-way sync: a direct edit of grid_rows or rows_per_card updates
       // "Max rows per card", and one of the margin updates "Margin" (the
@@ -1527,6 +1574,7 @@ class BraillePanel {
 
   scheduleLayout(delay = DEBOUNCE_MS) {
     if (this.destroyed) return;
+    this.settled = false;
     clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       const run = (this.layoutRun = (this.layoutRun || 0) + 1);
@@ -1559,9 +1607,13 @@ class BraillePanel {
   }
 
   async runLayout() {
-    if (this.mode === 'charm') return this.runCharmLayout();
-    if (this.mode === 'sign') return this.runSignLayout();
-    return this.runCardLayout();
+    const run = this.layoutRun;
+    if (this.mode === 'charm') await this.runCharmLayout();
+    else if (this.mode === 'sign') await this.runSignLayout();
+    else await this.runCardLayout();
+    if (run !== this.layoutRun) return;
+    this.opening = false;
+    this.settled = true;
   }
 
   /**
@@ -2539,7 +2591,7 @@ class BraillePanel {
    * @returns {boolean} Whether anything was written
    */
   writeParams(updates, { skipIfFirstLayout = false } = {}) {
-    if (this.destroyed) return false;
+    if (this.destroyed || this.opening) return false;
     const currentParams = stateManager.getState().parameters || {};
     const changed = Object.entries(updates).filter(
       ([name, value]) => String(currentParams[name] ?? '') !== String(value)
@@ -2810,6 +2862,7 @@ class BraillePanel {
 
   destroy() {
     this.destroyed = true;
+    stateManager.setPanelWork(null);
     this.altObserver?.disconnect();
     this.altObserver = null;
     clearTimeout(this.debounceTimer);

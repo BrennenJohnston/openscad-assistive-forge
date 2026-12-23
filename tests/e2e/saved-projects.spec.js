@@ -642,3 +642,145 @@ test.describe('a save the browser cannot store', () => {
     expect(stored).not.toContain('// an edit');
   });
 });
+
+/**
+ * A project is opened again as it was left: its settings, and the text or
+ * the drawing its own panel made them from.
+ */
+test.describe('A saved project keeps its settings', () => {
+  test.describe.configure({ timeout: 150_000 });
+
+  async function openExample(page, link) {
+    await page.goto(`/?example=${link}`);
+    await page
+      .locator('.param-control')
+      .first()
+      .waitFor({ state: 'attached', timeout: 60_000 });
+  }
+
+  /** Save under the name offered, by the prompt the example opens with. */
+  async function answerSavePrompt(page, button) {
+    const prompt = page.locator('.save-project-modal');
+    await prompt.waitFor({ state: 'visible', timeout: 60_000 });
+    await page.locator(button).click();
+    await expect(prompt).toBeHidden();
+  }
+
+  /** To the Main Page with no question asked, and the project opened there. */
+  async function leaveAndLoad(page) {
+    await page.locator('#clearFileBtn').click();
+    await expect(page.locator('#welcomeScreen')).toBeVisible();
+    await expect(page.locator('.confirm-modal')).toHaveCount(0);
+    await page.locator('.btn-load-project').first().click();
+    await expect(page.locator('#mainInterface')).toBeVisible();
+  }
+
+  /** A setting's control in the Customizer, whether its group is open or not. */
+  const setting = (page, name) => page.locator(`#param-${name}`);
+
+  test('a size typed in, with no question about it after the save', async ({
+    page,
+  }) => {
+    await openExample(page, 'simple-box');
+    await page.evaluate(() => {
+      for (const group of document.querySelectorAll('details.param-group'))
+        group.open = true;
+    });
+    const width = page.locator(
+      '.param-control:has(#param-width) input[type="number"]'
+    );
+    const typeWidth = async (value) => {
+      await width.fill(value);
+      await width.press('Tab');
+      await expect(setting(page, 'width')).toHaveValue(value);
+      await page.locator('#clearFileBtn').focus();
+      await page.keyboard.press('Control+s');
+    };
+    // Named at the first save, stored without a question at the next.
+    await typeWidth('60');
+    await answerSavePrompt(page, '#saveProjectSave');
+    await typeWidth('72');
+    await expect(page.locator('#statusArea')).toContainText(/saved/i);
+
+    await leaveAndLoad(page);
+    await expect(setting(page, 'width')).toHaveValue('72');
+  });
+
+  test('a size past its range: kept while the limits are unlocked, and said when it is changed', async ({
+    page,
+  }) => {
+    await openExample(page, 'simple-box');
+    const limits = (unlocked) =>
+      page.locator('#unlockLimitsToggle').evaluate((box, on) => {
+        if (box.checked !== on) box.click();
+      }, unlocked);
+    await limits(true);
+    await page.evaluate(() => {
+      for (const group of document.querySelectorAll('details.param-group'))
+        group.open = true;
+    });
+    const width = page.locator(
+      '.param-control:has(#param-width) input[type="number"]'
+    );
+    await width.fill('400');
+    await width.press('Tab');
+    await page.locator('#clearFileBtn').focus();
+    await page.keyboard.press('Control+s');
+    await answerSavePrompt(page, '#saveProjectSave');
+
+    await leaveAndLoad(page);
+    await expect(width).toHaveValue('400');
+    await expect(page.locator('#parameterNotices')).toBeHidden();
+
+    await limits(false);
+    await page.locator('#clearFileBtn').click();
+    await answerMainPageQuestion(page);
+    await page.locator('.btn-load-project').first().click();
+    await expect(page.locator('#parameterNotices')).toContainText(
+      'One saved value was changed to fit the design'
+    );
+    await expect(width).toHaveValue('100');
+  });
+
+  test("a sign's text, its raised letters and its braille", async ({
+    page,
+  }) => {
+    await openExample(page, 'braille-sign');
+    await answerSavePrompt(page, '#saveProjectNotNow');
+    await page.locator('#brailleTextInput').fill('Kitchen');
+    await expect(setting(page, 'sign_text_1')).toHaveValue('Kitchen');
+    const braille = await setting(page, 'Line_1').inputValue();
+    await page.locator('#clearFileBtn').focus();
+    await page.keyboard.press('Control+s');
+    await answerSavePrompt(page, '#saveProjectSave');
+
+    await leaveAndLoad(page);
+    await expect(page.locator('#brailleTextInput')).toHaveValue('Kitchen');
+    await expect(page.locator('#braillePreview')).toContainText(braille);
+    await expect(setting(page, 'sign_text_1')).toHaveValue('Kitchen');
+    await expect(setting(page, 'Line_1')).toHaveValue(braille);
+  });
+
+  test("a restored draft has the sign's text too", async ({ page }) => {
+    await openExample(page, 'braille-sign');
+    await answerSavePrompt(page, '#saveProjectNotNow');
+    await page.locator('#brailleTextInput').fill('Kitchen');
+    await expect(setting(page, 'sign_text_1')).toHaveValue('Kitchen');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Object.values(localStorage).some((kept) =>
+            kept.includes('"sign_text_1":"Kitchen"')
+          )
+        )
+      )
+      .toBe(true);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Restore draft' }).click();
+    await expect(page.locator('#brailleTextInput')).toHaveValue('Kitchen');
+    await expect(page.locator('#braillePreview')).not.toBeEmpty();
+    await expect(page.locator('#parameterNotices')).toBeHidden();
+    await expect(setting(page, 'sign_text_1')).toHaveValue('Kitchen');
+  });
+});

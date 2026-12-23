@@ -543,6 +543,49 @@ describe('the waiting plate and the status box', () => {
     expect(next().disabled).toBe(false);
   });
 
+  it('comes back from a saved project as it was: the map, its place, its choices and its step', async () => {
+    const editor = { open: vi.fn() };
+    const options = {
+      pullArea: vi.fn(async () => ({ ...DATA, elements: ELEMENTS() })),
+      getEditor: async () => editor,
+    };
+    mountWith(options);
+    await pickFirst();
+    next().click();
+    document.getElementById('tactileMapScale-block').click();
+    next().click();
+    next().click();
+    make().click();
+    await vi.waitFor(() => expect(editor.open).toHaveBeenCalled(), MADE);
+    const plan = JSON.parse(JSON.stringify(getMapPlan()));
+    expect(plan.features.length).toBeGreaterThan(0);
+    const kept = JSON.parse(
+      JSON.stringify(stateManager.projectSettings().panel)
+    );
+
+    mountWith({ ...options, kept });
+
+    expect(JSON.parse(JSON.stringify(getMapPlan()))).toEqual(plan);
+    expect(getMapPlace()).toEqual(PLACE);
+    expect(input().value).toBe('1000 4th Ave, Seattle, WA');
+    expect(document.getElementById('tactileMapScale-block').checked).toBe(true);
+    expect(document.getElementById('tactileMapSteps-heading').textContent).toBe(
+      'Step 4 of 5: Make the map'
+    );
+    expect(next().disabled).toBe(false);
+    // Nothing is lost by leaving a map just opened, until something changes.
+    stateManager.markProjectSaved(stateManager.projectPoint());
+    expect(stateManager.hasUnsavedWork()).toBe(false);
+    type('Pike Place Market');
+    expect(stateManager.hasUnsavedWork()).toBe(true);
+  });
+
+  it('keeps nothing of a map before its type is chosen', () => {
+    destroyMapPanel();
+    initMapPanel({ ...CONFIG, type: null }, { plan: sampleStationPlan() });
+    expect(stateManager.projectSettings().panel).toBeNull();
+  });
+
   it('shows a failed pull as a failure: the box marked failed, the failure first, Make still disabled with its reason', async () => {
     const busy = Object.assign(new Error('busy'), { code: 'busy' });
     mountWith({

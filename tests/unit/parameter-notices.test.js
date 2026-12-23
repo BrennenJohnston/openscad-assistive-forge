@@ -79,6 +79,18 @@ describe('describeAdjustments', () => {
     )
     expect(notice.lines).toHaveLength(2)
   })
+
+  it('says a saved value was changed, not one in a link', () => {
+    const width = { reason: 'max', value: 999, maximum: 100 }
+    const title = (adjustments) =>
+      describeAdjustments(adjustments, {}, { saved: true }).title
+    expect(title({ width })).toBe(
+      'One saved value was changed to fit the design'
+    )
+    expect(title({ width, height: width })).toBe(
+      '2 saved values were changed to fit the design'
+    )
+  })
 })
 
 describe('describeMissingPreset', () => {

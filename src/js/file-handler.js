@@ -24,6 +24,7 @@ import {
   getSvgPrepMetadata,
   setSvgPrepMetadata,
   setCustomizerFileId,
+  areLimitsUnlocked,
 } from './ui-generator.js';
 import {
   extractZipFiles,
@@ -650,7 +651,7 @@ export function initFileHandler({
     mainFilePathArg = null,
     source = 'user',
     originalFileNameArg = null,
-    { deferInitialPreview = false, startingValues = null } = {}
+    { deferInitialPreview = false, startingSettings = null } = {}
   ) {
     if (!file && !content) return;
 
@@ -1163,33 +1164,39 @@ export function initFileHandler({
         const loaded = await mapPanelModule.catch(() => null);
         loaded?.destroyMapPanel();
       }
-      if (pendingMapConfig) {
-        try {
-          const { initMapPanel } = await loadMapPanel();
-          initMapPanel(pendingMapConfig, {
-            getAutoPreviewController,
-            getDisplayOptions: existingDisplayOptionsController,
-          });
-        } catch (mapError) {
-          console.error(
-            '[TactileMap] Failed to initialize the plates panel:',
-            mapError
-          );
-          if (partDidNotLoad(mapError)) {
-            notLoadedSentences.push(partNotLoaded(NOT_DONE.mapMaker));
+      const mountPanels = async () => {
+        if (pendingMapConfig) {
+          try {
+            const { initMapPanel } = await loadMapPanel();
+            initMapPanel(pendingMapConfig, {
+              getAutoPreviewController,
+              getDisplayOptions: existingDisplayOptionsController,
+              kept: startingSettings?.panel,
+            });
+          } catch (mapError) {
+            console.error(
+              '[TactileMap] Failed to initialize the plates panel:',
+              mapError
+            );
+            if (partDidNotLoad(mapError)) {
+              notLoadedSentences.push(partNotLoaded(NOT_DONE.mapMaker));
+            }
           }
         }
-      }
-      if (pendingBrailleConfig) {
-        try {
-          initBraillePanel(pendingBrailleConfig);
-        } catch (brailleError) {
-          console.error(
-            '[Braille] Failed to initialize translation panel:',
-            brailleError
-          );
+        if (pendingBrailleConfig) {
+          try {
+            initBraillePanel(pendingBrailleConfig, startingSettings?.panel);
+          } catch (brailleError) {
+            console.error(
+              '[Braille] Failed to initialize translation panel:',
+              brailleError
+            );
+          }
         }
-      }
+      };
+      // Settings kept with a project go in first, below: a panel mounted
+      // before them would write its own starting values over them.
+      if (!startingSettings) await mountPanels();
 
       try {
         const projectPrefsKey = `openscad-forge-ui-prefs-${fileName}`;
@@ -1435,21 +1442,35 @@ export function initFileHandler({
 
       const urlParams = await stateManager.loadFromURL();
       const fromLink = urlParams ? Object.keys(urlParams) : [];
-      const fromDraft = startingValues ? Object.keys(startingValues) : [];
+      // A draft holds every setting; those at the design's own value are
+      // here already, so a default outside its own range is left alone.
+      const startingValues = Object.fromEntries(
+        Object.entries(startingSettings?.parameters || {}).filter(
+          ([key, value]) =>
+            JSON.stringify(value) !== JSON.stringify(currentValues[key])
+        )
+      );
+      const fromDraft = Object.keys(startingValues);
       if (fromLink.length > 0 || fromDraft.length > 0) {
         if (fromLink.length > 0) {
           console.log('Loaded parameters from URL:', urlParams);
         }
 
-        // A link's values win over a restored draft's: the address is the
-        // more explicit choice. Only a link's values are reported as changed
-        // to fit; a draft's were saved from this same file.
+        // A link's values win over saved ones: the address is the more
+        // explicit choice.
         const { sanitized, adjustments } = sanitizeUrlParams(extracted, {
           ...startingValues,
           ...urlParams,
         });
-        for (const key of Object.keys(adjustments)) {
-          if (!fromLink.includes(key)) delete adjustments[key];
+        // With the limits unlocked a saved value goes past its range, as it
+        // could when it was typed.
+        if (areLimitsUnlocked()) {
+          for (const [key, { reason, value }] of Object.entries(adjustments)) {
+            if (fromLink.includes(key) || !['min', 'max'].includes(reason))
+              continue;
+            sanitized[key] = value;
+            delete adjustments[key];
+          }
         }
 
         const updatedValues = renderParameterUI(
@@ -1491,7 +1512,13 @@ export function initFileHandler({
               document.getElementById('parameterNotices'),
               { announce: (message) => announceImmediate(message) }
             );
-            notices.show(describeAdjustments(adjustments, updatedValues));
+            notices.show(
+              describeAdjustments(adjustments, updatedValues, {
+                saved: !Object.keys(adjustments).some((key) =>
+                  fromLink.includes(key)
+                ),
+              })
+            );
           } catch (error) {
             if (!partDidNotLoad(error)) throw error;
             console.error('[Parameters] The notices did not load:', error);
@@ -1501,6 +1528,7 @@ export function initFileHandler({
       } else {
         updateStatus(`Ready - ${paramCount} parameters loaded`);
       }
+      if (startingSettings) await mountPanels();
 
       const presetControlsEl = document.getElementById('presetControls');
       if (presetControlsEl && !presetControlsEl.open) {

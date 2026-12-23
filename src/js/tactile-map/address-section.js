@@ -29,6 +29,7 @@
  *
  * @license GPL-3.0-or-later
  */
+import { putControls, takeControls } from '../kept-controls.js';
 import { DETAIL_LEVELS, SWITCHES, switchesFor } from './detail-levels.js';
 import { BUILT_IN_SETS } from './symbol-library.js';
 import {
@@ -963,6 +964,12 @@ export function createAddressSection({
     symbolSet: [symbolSet],
   };
 
+  /** The parts a person chooses in, the lists a search found left out. */
+  const choiceParts = () =>
+    Object.values(parts)
+      .flat()
+      .filter((part) => part !== results && part !== toResults);
+
   let mode = 'place';
   let place = null;
   let dest = null;
@@ -1740,6 +1747,33 @@ export function createAddressSection({
         }
       }
       markChanged();
+    },
+    /** The places and the choices of these steps, for a saved project. */
+    getChoices() {
+      return {
+        place,
+        dest,
+        journeys: byTransit() ? journeys : [],
+        journey: journeys.indexOf(journey),
+        controls: takeControls(choiceParts()),
+      };
+    },
+    /** Put getChoices()' answer back, once setMode() has built the choices. */
+    putChoices(kept) {
+      ({ place = null, dest = null, journeys = [] } = kept);
+      showJourneys();
+      journey = journeys[kept.journey] || null;
+      const picked = journeysBox.querySelector(
+        `#tactileMapJourney-${kept.journey + 1}`
+      );
+      if (picked) picked.checked = true;
+      whichWalk.hidden = !journey;
+      putControls(choiceParts(), kept.controls || {});
+      transitBox.hidden = !byTransit();
+      markChanged();
+      refreshScale();
+      if (place) tell(FROM, S.picked(place.name));
+      if (dest) tell(TO, S.toPicked(short(dest)));
     },
     getPlace: () => place,
     getDest: () => (mode === 'route' ? dest : null),

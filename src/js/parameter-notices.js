@@ -55,16 +55,24 @@ export function adjustmentSentence(name, adjustment, applied) {
  *
  * @param {Object} adjustments - name -> adjustment, from sanitizeUrlParams
  * @param {Object} [appliedValues] - The values now in use
+ * @param {{saved?: boolean}} [from] - Whether they came with a saved project
+ *   or a draft rather than a link
  * @returns {{title: string, lines: string[]}|null} null when nothing changed
  */
-export function describeAdjustments(adjustments, appliedValues = {}) {
+export function describeAdjustments(
+  adjustments,
+  appliedValues = {},
+  { saved = false } = {}
+) {
   const names = Object.keys(adjustments || {});
   if (names.length === 0) return null;
+  const one = saved ? 'One saved value' : 'One value in this link';
+  const several = saved ? 'saved values' : 'values in this link';
   return {
     title:
       names.length === 1
-        ? 'One value in this link was changed to fit the design'
-        : `${names.length} values in this link were changed to fit the design`,
+        ? `${one} was changed to fit the design`
+        : `${names.length} ${several} were changed to fit the design`,
     lines: names.map((name) =>
       adjustmentSentence(name, adjustments[name], appliedValues[name])
     ),

@@ -1573,8 +1573,10 @@ export function initSavedProjectsUI({
         linked.projectFiles,
         linked.mainFilePath,
         'saved',
-        project.name
+        project.name,
+        { startingSettings: project.settings }
       );
+      stateManager.markProjectSaved(stateManager.projectPoint());
 
       applyProjectUiPreferences(project);
 
@@ -1661,8 +1663,10 @@ export function initSavedProjectsUI({
         projectFiles,
         mainFilePath,
         'saved',
-        project.name
+        project.name,
+        { startingSettings: project.settings }
       );
+      stateManager.markProjectSaved(stateManager.projectPoint());
 
       applyProjectUiPreferences(project);
 
@@ -1798,6 +1802,7 @@ export function initSavedProjectsUI({
           ? Object.fromEntries(projectFiles)
           : null;
 
+        const savedPoint = stateManager.projectPoint();
         let result;
         let savedProjectId = null;
         if (overwriteProject) {
@@ -1809,6 +1814,7 @@ export function initSavedProjectsUI({
               projectFilesObj !== null
                 ? JSON.stringify(projectFilesObj)
                 : undefined,
+            settings: stateManager.projectSettings(),
           });
           if (result.success) {
             savedProjectId = overwriteProject.id;
@@ -1824,6 +1830,7 @@ export function initSavedProjectsUI({
             projectFiles: projectFilesObj,
             notes,
             sourceExampleKey: sourceExampleKey || undefined,
+            settings: stateManager.projectSettings(),
           });
           if (result.success) {
             savedProjectId = result.id;
@@ -1832,6 +1839,7 @@ export function initSavedProjectsUI({
         }
 
         if (result.success) {
+          stateManager.markProjectSaved(savedPoint);
           updateCompanionSaveButton();
           stateManager.announceChange(`Project saved: ${projectName}`);
           updateStatus(`Saved: ${projectName}`);

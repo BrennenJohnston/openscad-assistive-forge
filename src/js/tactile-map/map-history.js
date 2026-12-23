@@ -45,7 +45,7 @@ const FIELDS = [
 ];
 
 /** What the editor changes on the drawing held, which stays one object. */
-const DRAWING_FIELDS = [
+export const DRAWING_FIELDS = [
   'shapes',
   'regions',
   'classes',
