@@ -418,7 +418,7 @@ export const STORAGE_KEY_TOUR_NUDGE_SUPPRESSED = getAppPrefKey(
 // --- Preset dropdown sort order ---
 export const PRESET_SORT_KEY = 'openscad-forge-preset-sort';
 
-// --- WASM crash-detection flags (set before/after init; cleared on recovery) ---
+// --- WASM starts that never ended (read and written by start-attempts.js) ---
 export const STORAGE_KEY_WASM_INIT_STARTED = 'openscad-forge-wasm-init-started';
 export const STORAGE_KEY_WASM_INIT_COMPLETED =
   'openscad-forge-wasm-init-completed';

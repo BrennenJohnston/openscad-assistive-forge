@@ -139,6 +139,11 @@ import {
   writeAutoPreviewChoice,
 } from './js/auto-preview-choice.js';
 import {
+  noteEngineStarted,
+  noteEngineStarting,
+  startsKeepFailing,
+} from './js/start-attempts.js';
+import {
   translateError,
   previewFailureSentence,
   findFailedCheck,
@@ -227,7 +232,6 @@ import {
   isDebugPrefEnabled,
   safeGetItem,
   safeSetItem,
-  STORAGE_KEY_AUTO_PREVIEW_ENABLED,
   STORAGE_KEY_PREVIEW_QUALITY,
   STORAGE_KEY_RECOVERY_SOURCE,
   STORAGE_KEY_RECOVERY_TIMESTAMP,
@@ -245,8 +249,6 @@ import {
   STORAGE_KEY_LAYOUT_SIZES,
   STORAGE_KEY_MANIFOLD_ENGINE,
   STORAGE_KEY_SOUNDS,
-  STORAGE_KEY_WASM_INIT_STARTED,
-  STORAGE_KEY_WASM_INIT_COMPLETED,
   PRESET_SORT_KEY,
 } from './js/storage-keys.js';
 import { isPhoneLayout, isSidewaysPhone } from './js/phone-drawers.js';
@@ -1132,38 +1134,13 @@ async function initApp() {
 
   // Recovery Mode: Detect if we're recovering from a memory-related crash
   const urlParams = new URLSearchParams(window.location.search);
-  const isRecoveryMode = urlParams.get('recovery') === 'true';
-
-  // Crash detection: If WASM init started but never completed, we may have crashed.
-  // The flag is set before WASM init and cleared after success.
-  const wasmCrashDetected =
-    localStorage.getItem(STORAGE_KEY_WASM_INIT_STARTED) === 'true' &&
-    localStorage.getItem(STORAGE_KEY_WASM_INIT_COMPLETED) !== 'true';
-
-  if (wasmCrashDetected && !isRecoveryMode) {
-    console.warn(
-      '[Recovery] Detected unclean WASM shutdown — offering recovery mode'
-    );
-    // Clear the flags so we don't loop
-    localStorage.removeItem(STORAGE_KEY_WASM_INIT_STARTED);
-    localStorage.removeItem(STORAGE_KEY_WASM_INIT_COMPLETED);
-    // Auto-enter recovery mode
-    window.location.href = window.location.pathname + '?recovery=true';
-    return; // stop initialization
-  }
+  // It lasts this visit alone: nothing the person chose is written over, and
+  // the design in the address opens as ever.
+  const isRecoveryMode =
+    urlParams.get('recovery') === 'true' || startsKeepFailing();
 
   if (isRecoveryMode) {
     console.log('[Recovery] Recovery mode activated');
-
-    // Apply conservative settings for recovery mode:
-    // - Auto-preview OFF (no automatic renders)
-    // - Quality set to fast (minimum quality settings)
-    localStorage.setItem(STORAGE_KEY_AUTO_PREVIEW_ENABLED, 'false');
-    localStorage.setItem(STORAGE_KEY_PREVIEW_QUALITY, 'fast');
-
-    // Clean up crash detection flags
-    localStorage.removeItem(STORAGE_KEY_WASM_INIT_STARTED);
-    localStorage.removeItem(STORAGE_KEY_WASM_INIT_COMPLETED);
 
     // Check for recovery data
     const recoverySource = localStorage.getItem(STORAGE_KEY_RECOVERY_SOURCE);
@@ -1369,8 +1346,8 @@ async function initApp() {
 
   let statusArea = null;
   let cameraPanelController = null; // Declared here, initialized later
-  // The person's choice, read back at every start (recovery mode writes it off).
-  let autoPreviewEnabled = readAutoPreviewChoice();
+  // The person's choice, read back at every start; off in recovery mode.
+  let autoPreviewEnabled = !isRecoveryMode && readAutoPreviewChoice();
   // Runtime mapping from preset name to companion file paths (built on ZIP load).
   // Stores path references only — content is resolved lazily on preset activation.
   let presetCompanionMap = null;
@@ -6386,11 +6363,7 @@ async function initApp() {
       const wasmLoadingOverlay = showWasmLoadingIndicator();
 
       try {
-        // Set crash detection flag BEFORE WASM init.
-        // If the page crashes during init, the flag remains set and
-        // recovery mode will auto-activate on next load.
-        localStorage.setItem(STORAGE_KEY_WASM_INIT_STARTED, 'true');
-        localStorage.removeItem(STORAGE_KEY_WASM_INIT_COMPLETED);
+        noteEngineStarting();
 
         const assetBaseUrl = new URL(
           import.meta.env.BASE_URL,
@@ -6409,8 +6382,7 @@ async function initApp() {
         hideWasmLoadingIndicator(wasmLoadingOverlay);
         wasmInitialized = true;
 
-        // Clear crash detection flag — WASM init succeeded
-        localStorage.setItem(STORAGE_KEY_WASM_INIT_COMPLETED, 'true');
+        noteEngineStarted();
 
         // Start worker health monitoring
         renderController.startHealthMonitoring();
@@ -7399,14 +7371,14 @@ async function initApp() {
   if (previewQualitySelect) {
     // Restore the persisted choice; fall back to the shared default
     // (PREVIEW_QUALITY_DEFAULT is the single source; index.html's `selected`
-    // only covers pre-JS paint). Recovery mode writes 'fast' to this key so a
-    // crashed session reboots at low cost — honoring it here is intended.
+    // only covers pre-JS paint). Recovery mode opens at 'fast'.
     let savedQualityMode = null;
     try {
       savedQualityMode = localStorage.getItem(STORAGE_KEY_PREVIEW_QUALITY);
     } catch {
       // Private browsing / storage disabled — use the default.
     }
+    if (isRecoveryMode) savedQualityMode = 'fast';
     const validQualityMode =
       savedQualityMode &&
       previewQualitySelect.querySelector(`option[value="${savedQualityMode}"]`)
