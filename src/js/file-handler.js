@@ -655,7 +655,8 @@ export function initFileHandler({
   ) {
     if (!file && !content) return;
 
-    if (source !== 'example' && source !== 'program-example') {
+    // A design opened again keeps what its manifest gave it: its panel.
+    if (!['example', 'program-example', 'reload'].includes(source)) {
       currentExampleKey = null;
       pendingBrailleConfig = null;
       pendingMapConfig = null;
