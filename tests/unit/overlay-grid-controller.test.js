@@ -115,3 +115,60 @@ describe('Auto-rotate speed', () => {
     expect(pm.setAutoRotateSpeed).toHaveBeenCalledWith(0.5)
   })
 })
+
+describe('The grid size list', () => {
+  const list = () => document.getElementById('gridPresetSelect')
+
+  function connect(size, own = []) {
+    const pm = {
+      ...previewManagerStub(),
+      overlayConfig: {},
+      getGridSize: () => size,
+      getGridOpacity: () => 100,
+      loadCustomGridPresets: () => own,
+      setOverlayOpacity: vi.fn(),
+      setOverlaySize: vi.fn(),
+    }
+    let current = null
+    const controller = initOverlayGridController({
+      getPreviewManager: () => current,
+      updateStatus: vi.fn(),
+    })
+    current = pm
+    controller.connectPreviewManager(pm)
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setReducedMotion(false)
+    document.body.innerHTML = `
+      <select id="gridPresetSelect">
+        <option value="220x220">220</option>
+        <option value="300x300">300</option>
+        <option value="custom">Custom</option>
+      </select>
+      <span id="gridSizeDims" hidden></span>
+      <input id="gridWidthInput" /><input id="gridHeightInput" />
+    `
+  })
+
+  it('shows the remembered printer', () => {
+    connect({ widthMm: 300, heightMm: 300 })
+    expect(list().value).toBe('300x300')
+    expect(document.getElementById('gridSizeDims').hidden).toBe(true)
+  })
+
+  it('shows a size of the person\'s own by its name', () => {
+    connect({ widthMm: 180, heightMm: 170 }, [
+      { name: 'My printer', widthMm: 180, heightMm: 170 },
+    ])
+    expect(list().value).toBe('user:My printer')
+  })
+
+  it('shows Custom, with its boxes, for any other size', () => {
+    connect({ widthMm: 123, heightMm: 45 })
+    expect(list().value).toBe('custom')
+    expect(document.getElementById('gridSizeDims').hidden).toBe(false)
+    expect(document.getElementById('gridWidthInput').value).toBe('123')
+  })
+})

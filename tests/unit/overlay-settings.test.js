@@ -107,15 +107,20 @@ describe('serializeOverlaySettings', () => {
 });
 
 describe('applyOverlaySettings', () => {
-  it('restores the aspect lock before the size', () => {
-    // setOverlaySize recomputes the other dimension from the lock, so doing
-    // this in the wrong order re-derives one of the two numbers the person
-    // saved and silently loses their placement.
+  it('restores the size with the aspect lock off, then the lock', () => {
+    // setOverlaySize recomputes the other dimension while the lock is on, so
+    // the saved numbers go in first and the saved lock after them.
     const pm = fakePreview();
-    applyOverlaySettings(pm, serializeOverlaySettings(CONFIG, null));
-    const order = pm.calls.map((c) => c[0]);
-    expect(order.indexOf('aspect')).toBeLessThan(order.indexOf('size'));
-    expect(pm.calls.find((c) => c[0] === 'aspect')[1]).toBe(false);
+    applyOverlaySettings(
+      pm,
+      serializeOverlaySettings({ ...CONFIG, lockAspect: true }, null)
+    );
+    const lockAndSize = pm.calls.filter(([n]) => n === 'aspect' || n === 'size');
+    expect(lockAndSize).toEqual([
+      ['aspect', false],
+      ['size', { width: 80, height: 40 }],
+      ['aspect', true],
+    ]);
   });
 
   it('puts placement, size, z and opacity back', () => {
@@ -234,6 +239,28 @@ describe('saving', () => {
     expect(written).toHaveLength(1);
   });
 
+  it('writes a change into the project it was made in', async () => {
+    vi.useFakeTimers();
+    let open = 'first';
+    let config = CONFIG;
+    registerOverlaySettingsHost({
+      getProjectId: () => open,
+      getConfig: () => config,
+      writeFile: async (a) => written.push(a),
+    });
+    noteOverlayChanged();
+    open = 'second';
+    config = { ...CONFIG, offsetX: 99 };
+    noteOverlayChanged();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(
+      written.map((w) => [w.projectId, JSON.parse(w.textContent).offsetX])
+    ).toEqual([
+      ['first', 12],
+      ['second', 99],
+    ]);
+  });
+
   it('a failing store does not throw at the caller', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     registerOverlaySettingsHost({
@@ -252,6 +279,31 @@ describe('saving', () => {
     resetOverlaySettingsHost();
     noteOverlayChanged();
     expect(await saveOverlaySettingsNow()).toBe(false);
+  });
+});
+
+describe('a project with several records', () => {
+  const at = (offsetX, more) => ({
+    path: OVERLAY_SETTINGS_PATH,
+    textContent: JSON.stringify({ version: 1, offsetX }),
+    ...more,
+  });
+
+  it('the newest is read, wherever it stands in the list', () => {
+    const files = [
+      at(1, { updatedAt: 10 }),
+      at(3, { updatedAt: 30 }),
+      at(2, { updatedAt: 20 }),
+    ];
+    expect(readOverlaySettings(files).offsetX).toBe(3);
+  });
+
+  it("the design's own file of that name counts only alone", () => {
+    const shipped = at(5, { updatedAt: 99, mapEntry: true });
+    expect(readOverlaySettings([shipped]).offsetX).toBe(5);
+    expect(
+      readOverlaySettings([shipped, at(6, { updatedAt: 1 })]).offsetX
+    ).toBe(6);
   });
 });
 

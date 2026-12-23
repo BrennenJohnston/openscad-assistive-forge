@@ -13,7 +13,9 @@
  */
 
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 
 // A raster the repo already ships, so this spec does not depend on a
 // screenshot's name staying put.
@@ -161,6 +163,8 @@ test.describe('Reference image placement', () => {
       .locator('#overlaySourceSelect option')
       .allTextContents();
     expect(options.some((o) => o.includes('-crop'))).toBe(true);
+    expect(options.some((o) => o.includes('bird-drawing.png'))).toBe(true);
+    await expect(page.locator('#overlaySourceSelect')).toBeEnabled();
     await expect(page.locator('#overlaySourceSelect')).toHaveValue(/-crop\./);
 
     // Focus goes back to the button that opened the dialog, never to <body>.
@@ -319,7 +323,67 @@ test.describe('Reference image placement', () => {
     await expect(cropBtn).toBeFocused({ timeout: 10000 });
   });
 
-  test('placement is remembered with the project, and comes back on reload', async ({
+  test('a picture of the project comes back where it was put', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    const zip = new JSZip();
+    zip.file('plate.scad', 'width = 60; // [10:100]\ncube([width, 40, 5]);\n');
+    zip.file('photo.png', fs.readFileSync(RASTER));
+    await boot(page);
+    await page.setInputFiles('#fileInput', {
+      name: 'plate.zip',
+      mimeType: 'application/zip',
+      buffer: await zip.generateAsync({ type: 'nodebuffer' }),
+    });
+    await page.locator('#saveProjectSave').click({ timeout: 60000 });
+    await openOverlayPanel(page);
+
+    await page.locator('#overlaySourceSelect').selectOption('photo.png');
+    await page.locator('label:has(#overlayToggle)').click();
+    await page.evaluate(() => {
+      const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el.type === 'checkbox') el.checked = value;
+        else el.value = String(value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      set('overlayManualOverrideToggle', true);
+      set('overlayWidthInput', 90);
+      set('overlayOffsetXInput', 12);
+      set('overlayRotationInput', 5);
+      set('overlayZPresetSelect', 'build-plate');
+    });
+    const before = await placement(page);
+    expect(before).toMatchObject({
+      enabled: true,
+      width: 90,
+      offsetX: 12,
+      rotationDeg: 5,
+      zPreset: 'build-plate',
+    });
+    // The write follows the last change by most of a second.
+    await page.waitForTimeout(2000);
+
+    await page.reload();
+    await page
+      .locator('.saved-project-card .btn-load-project')
+      .first()
+      .click({ timeout: 60000 });
+    await expect
+      .poll(async () => (await placement(page))?.enabled, { timeout: 60000 })
+      .toBe(true);
+    await expect.poll(() => placement(page)).toEqual(before);
+    await openOverlayPanel(page);
+    await expect(page.locator('#overlaySourceSelect')).toHaveValue('photo.png');
+    await expect(page.locator('#overlayWidthInput')).toHaveValue('90');
+    await expect(page.locator('#overlayOffsetXInput')).toHaveValue('12');
+    await expect(page.locator('#overlayRotationInput')).toHaveValue('5');
+    await expect(page.locator('#overlayStatus')).toHaveText('On');
+  });
+
+  test('placement is written into the project', async ({
     page,
   }) => {
     test.setTimeout(240000);
