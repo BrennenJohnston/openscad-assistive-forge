@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Reloading the page while the engine starts keeps the design and settings of
-  the link. Recovery mode opens only after two starts in a row that did not
-  finish, keeps the address, and lasts that visit alone; it turned automatic
-  preview off and the quality down for good.
-
 ## [5.13.0] - 2026-12-22
 
 ### Added

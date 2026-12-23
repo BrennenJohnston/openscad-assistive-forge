@@ -200,15 +200,15 @@ test.describe('Recovery Mode after an interrupted start', () => {
     await expect(page.locator('#param-width')).toHaveValue('72')
     await expect(page.locator('#autoPreviewToggle')).not.toBeChecked()
 
-    await page.goto('about:blank')
-    await page.goto(LINK)
-    await expect(page.locator('.preview-state-indicator')).toHaveClass(
+    const next = await page.context().newPage()
+    await next.goto(LINK)
+    await expect(next.locator('.preview-state-indicator')).toHaveClass(
       /state-current/,
       { timeout: 180000 }
     )
-    await expect(page.locator('#recoveryBanner')).toBeHidden()
-    await expect(page.locator('#param-width')).toHaveValue('72')
-    await expect(page.locator('#previewQualitySelect')).toHaveValue('fidelity')
+    await expect(next.locator('#recoveryBanner')).toBeHidden()
+    await expect(next.locator('#param-width')).toHaveValue('72')
+    await expect(next.locator('#previewQualitySelect')).toHaveValue('fidelity')
   })
 
   test('its button draws a file that was opened and never drawn', async ({
