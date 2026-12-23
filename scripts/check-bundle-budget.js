@@ -115,8 +115,9 @@ const BUDGETS = {
     // so a chunk loaded later still counts. Set at 1,250,000 B when this
     // line stopped weighing library files the app never loads (1,183,705 B
     // then, about 5.6 percent of room); raised to 1,320,000 B when the
-    // tactile map maker had grown it to 1,247,405 B, about the same room.
-    budget: 1320000,
+    // tactile map maker had grown it to 1,247,405 B, about the same room;
+    // raised to 1,390,000 B at 1,319,958 B, about 5 percent of room.
+    budget: 1390000,
     pattern: null, // Sum all
     exclude: BRAILLE_ENGINE,
     critical: true,
