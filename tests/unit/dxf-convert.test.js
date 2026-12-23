@@ -99,7 +99,7 @@ describe('parseDxfExtents', () => {
 describe('translateConversionError', () => {
   it('turns the engine 2D complaint into a sentence about the file', () => {
     const engine = new Error(
-      'Your model produces 3D geometry, but SVG, DXF and PDF export all require 2D output. Enable "use Laser Cutting best practices" or ensure your model uses projection() to produce 2D geometry.'
+      'Your model produces 3D geometry, but SVG and DXF export both require 2D output. Enable "use Laser Cutting best practices" or ensure your model uses projection() to produce 2D geometry.'
     );
     const message = translateConversionError(engine, 'label.dxf').message;
     // Nothing about projection() or 3D models: the person chose a drawing.
@@ -150,7 +150,7 @@ describe('dxfToSvg', () => {
     const render = vi
       .fn()
       .mockRejectedValue(
-        new Error('SVG, DXF and PDF export all require 2D output')
+        new Error('SVG and DXF export both require 2D output')
       );
     await expect(
       dxfToSvg({ dxfText: HEADER, fileName: 'text-only.dxf', render })

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- PDF in the Export menu is shown as unavailable, with the reason. The engine
+  cannot write PDF, so it failed for every model.
+
 ## [5.13.0] - 2026-12-22
 
 ### Added

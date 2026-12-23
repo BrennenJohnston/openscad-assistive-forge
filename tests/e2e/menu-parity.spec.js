@@ -1359,15 +1359,17 @@ test.describe('Design menu and Export submenu parity', () => {
     // can produce is offered, not disabled behind a "Press Generate" notice.
     for (const item of items) {
       if (item.label === '---' || item.label === 'Export as Image…') continue
-      if (item.label === 'Export as 3MF…') continue
+      if (/^Export as (3MF|PDF)…$/.test(item.label)) continue
       expect(item.disabled, `${item.label} should be offered`).toBe(false)
     }
 
-    // Measured: this WASM build traps on 3MF, so the item says so rather
-    // than failing every time it is pressed.
-    const threeMf = items.find((i) => i.label === 'Export as 3MF…')
-    expect(threeMf.disabled).toBe(true)
-    expect(threeMf.title).toContain('not available in this browser build')
+    // Measured: this WASM build traps on 3MF and has no PDF writer, so the
+    // items say so rather than failing every time they are pressed.
+    for (const label of ['Export as 3MF…', 'Export as PDF…']) {
+      const item = items.find((i) => i.label === label)
+      expect(item.disabled, label).toBe(true)
+      expect(item.title, label).toContain('not available in this browser build')
+    }
     expect(
       items.some((i) => /Press Generate/.test(i.label))
     ).toBe(false)

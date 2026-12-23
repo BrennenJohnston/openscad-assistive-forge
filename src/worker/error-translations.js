@@ -25,12 +25,9 @@ export const MODEL_NOT_2D_SUGGESTION =
 
 /**
  * Explanation for MODEL_NOT_2D — single source for the same three copies.
- * PDF is named alongside SVG and DXF because it is a real 2D export that
- * refuses a 3D-only model in exactly the same way; naming only two of the
- * three told a user who chose PDF about formats they had not picked.
  */
 export const MODEL_NOT_2D_EXPLANATION =
-  'Your model produces 3D geometry, but SVG, DXF and PDF export all require 2D output.';
+  'Your model produces 3D geometry, but SVG and DXF export both require 2D output.';
 
 /**
  * The words for an engine crash: the single source for the worker's message
