@@ -912,8 +912,9 @@ export class RenderController {
    * - $fa: Minimum angle (degrees) per segment (default 12°)
    * - $fs: Minimum size (mm) per segment (default 2mm)
    *
-   * For FULL/DESKTOP_DEFAULT quality, we only SET defaults if the model
-   * doesn't define them. For PREVIEW/DRAFT, we enforce constraints.
+   * FULL and DESKTOP_DEFAULT add nothing of their own: a value sent to the
+   * engine beats the same line in a file the model includes, and OpenSCAD
+   * has these defaults already. PREVIEW and DRAFT enforce their limits.
    *
    * @param {Object} parameters - Original parameters
    * @param {Object} quality - Quality preset (RENDER_QUALITY.PREVIEW or RENDER_QUALITY.FULL)
@@ -938,30 +939,21 @@ export class RenderController {
     }
 
     // Handle $fa (minimum angle)
-    // For full quality: Only set if model doesn't define it (respect model's choices)
-    // For preview/draft: Enforce minimum for performance
-    if (quality.minFa !== null && quality.minFa !== undefined) {
-      if (adjusted.$fa === undefined) {
-        // Model doesn't define $fa - use our default
-        adjusted.$fa = quality.minFa;
-      } else if (!isFullQuality) {
-        // For preview modes, enforce minimum $fa for performance
-        adjusted.$fa = Math.max(adjusted.$fa, quality.minFa);
-      }
-      // For full quality, respect the model's $fa setting
+    if (
+      !isFullQuality &&
+      quality.minFa !== null &&
+      quality.minFa !== undefined
+    ) {
+      adjusted.$fa = Math.max(adjusted.$fa ?? quality.minFa, quality.minFa);
     }
 
     // Handle $fs (minimum size)
-    // Same logic as $fa
-    if (quality.minFs !== null && quality.minFs !== undefined) {
-      if (adjusted.$fs === undefined) {
-        // Model doesn't define $fs - use our default
-        adjusted.$fs = quality.minFs;
-      } else if (!isFullQuality) {
-        // For preview modes, enforce minimum $fs for performance
-        adjusted.$fs = Math.max(adjusted.$fs, quality.minFs);
-      }
-      // For full quality, respect the model's $fs setting
+    if (
+      !isFullQuality &&
+      quality.minFs !== null &&
+      quality.minFs !== undefined
+    ) {
+      adjusted.$fs = Math.max(adjusted.$fs ?? quality.minFs, quality.minFs);
     }
 
     return adjusted;

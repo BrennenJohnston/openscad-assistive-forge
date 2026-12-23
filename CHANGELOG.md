@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `$fa` and `$fs` set in an included file or a library are used, in the
+  preview and in the file made, as desktop OpenSCAD does. Before, only the
+  main file's counted, and curves came out coarser.
+
 ## [5.13.0] - 2026-12-22
 
 ### Added
