@@ -1130,7 +1130,6 @@ export function initFileHandler({
         extracted,
         parametersContainer,
         (values) => {
-          stateManager.recordParameterState();
           stateManager.setState({ parameters: values });
           clearPresetSelection(values);
           if (getAutoPreviewController()) {
@@ -1477,7 +1476,6 @@ export function initFileHandler({
           extracted,
           parametersContainer,
           (values) => {
-            stateManager.recordParameterState();
             stateManager.setState({ parameters: values });
             clearPresetSelection(values);
             if (getAutoPreviewController()) {

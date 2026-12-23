@@ -15,6 +15,7 @@ import {
 } from './image-import.js';
 import { isEnabled } from './feature-flags.js';
 import { stateManager } from './state.js';
+import { continuesPress, watchPresses } from './held-change.js';
 // The drawing geometry loads when a picture first needs it; the numbers the
 // customizer needs while it renders come from svg-limits.js.
 import {
@@ -196,7 +197,7 @@ function createLabelContainer(param, options = {}) {
 
   // Add individual reset button if requested
   if (includeResetButton && onChange) {
-    const resetBtn = createParameterResetButton(param, onChange);
+    const resetBtn = createParameterResetButton(param);
     labelContainer.appendChild(resetBtn);
   }
 
@@ -1620,10 +1621,9 @@ function createSliderControl(param, onChange) {
 /**
  * Create a parameter reset button
  * @param {Object} param - Parameter definition
- * @param {Function} onChange - Change handler
  * @returns {HTMLElement} Reset button element
  */
-function createParameterResetButton(param, onChange) {
+function createParameterResetButton(param) {
   const resetBtn = document.createElement('button');
   resetBtn.type = 'button';
   resetBtn.className = 'param-reset-btn';
@@ -1638,7 +1638,8 @@ function createParameterResetButton(param, onChange) {
   resetBtn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    resetParameter(param.name, onChange);
+    // The control reports the change itself, as for any other.
+    resetParameter(param.name);
   });
 
   return resetBtn;
@@ -5561,7 +5562,8 @@ function createRawControl(param, onChange) {
  *
  * @param {Object} extractedParams - Output from extractParameters()
  * @param {HTMLElement} container - Container to render into
- * @param {Function} onChange - Called when parameter changes
+ * @param {Function} onChange - Called when parameter changes; the change is
+ *   already recorded for Undo
  * @param {Object} [initialValues] - Optional initial values to override defaults
  * @param {Object} [options]
  * @param {Set<string>|null} [options.openGroupIds]
@@ -5623,6 +5625,7 @@ export function renderParameterUI(
   // controls may apply.
   const generation = ++parameterUiGeneration;
   container.innerHTML = '';
+  watchPresses(container);
 
   const { groups, parameters } = extractedParams;
 
@@ -5810,6 +5813,7 @@ export function renderParameterUI(
         // hold a reference to our mutable currentValues object — this is
         // critical for undo/redo: recordParameterState() must snapshot the
         // *previous* state.parameters before the next mutation.
+        if (!continuesPress(name)) stateManager.recordParameterState();
         onChange({ ...currentValues });
       };
 
