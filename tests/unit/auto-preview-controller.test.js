@@ -805,6 +805,7 @@ describe('AutoPreviewController', () => {
       const params = { width: 20 }
       const hash = controller.hashParams(params)
       controller.fullRenderParamHash = hash
+      controller.fullQualityKey = 'full'
       controller.fullQualitySTL = new ArrayBuffer(8)
       controller.fullQualityStats = { triangles: 10 }
       
@@ -832,6 +833,36 @@ describe('AutoPreviewController', () => {
       
       expect(result).toBeNull()
     })
+  })
+
+  describe('a full render at one export quality', () => {
+    const params = { width: 20 }
+    const low = { name: 'standard-export-low' }
+    const high = { name: 'standard-export-high' }
+
+    beforeEach(async () => {
+      renderController.renderFull = vi.fn().mockResolvedValue({
+        stl: new ArrayBuffer(16),
+        stats: { triangles: 42 },
+        format: 'stl'
+      })
+      await controller.renderFull(params, { quality: low })
+    })
+
+    it('is offered at that quality', () => {
+      expect(controller.getCurrentFullSTL(params, low)).not.toBeNull()
+      expect(controller.getCurrentFullOutput(params, low)).not.toBeNull()
+      expect(controller.needsFullRender(params, low)).toBe(false)
+    })
+
+    it.each([['another', high], ["the model's own", null]])(
+      'is not offered at %s',
+      (_name, quality) => {
+        expect(controller.getCurrentFullSTL(params, quality)).toBeNull()
+        expect(controller.getCurrentFullOutput(params, quality)).toBeNull()
+        expect(controller.needsFullRender(params, quality)).toBe(true)
+      }
+    )
   })
 
   describe('a full render after its files or libraries change', () => {
@@ -2635,6 +2666,7 @@ describe('AutoPreviewController', () => {
       controller.fullQualityFormat = 'off'
       controller.fullQualityStats = { triangles: 0, size: 8 }
       controller.fullRenderParamHash = controller.hashParams(params)
+      controller.fullQualityKey = 'full'
 
       expect(controller.getCurrentFullSTL(params)).toBeNull()
       // The format-agnostic accessor still reports it, with its format.

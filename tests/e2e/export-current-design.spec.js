@@ -202,6 +202,66 @@ test.describe('the file in hand follows the design', () => {
   });
 });
 
+test.describe('a file is made at the Export Quality chosen', () => {
+  async function openBall(page) {
+    await skipIntro(page);
+    await page.goto('/');
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 120_000,
+    });
+    await page.locator('#fileInput').setInputFiles({
+      name: 'ball.scad',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('size = 20; // [10:40]\nsphere(d = size);\n'),
+    });
+    await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
+    await waitForPreview(page);
+  }
+
+  async function chooseQuality(page, label) {
+    await advanced(page);
+    await page.locator('#fileMenuBtn').click();
+    await page
+      .locator('#fileMenuItems button')
+      .filter({ has: page.getByText('Export Quality', { exact: true }) })
+      .click();
+    await page.getByRole('menuitemradio', { name: label }).click();
+  }
+
+  async function downloadSize(page) {
+    const download = page.waitForEvent('download');
+    await primary(page).click();
+    const file = await (await download).path();
+    return (await fs.promises.stat(file)).size;
+  }
+
+  test('a new quality turns Download back into Generate, and the file follows', async ({
+    page,
+  }) => {
+    await openBall(page);
+    await chooseQuality(page, 'Low (fast)');
+    await generate(page);
+    const low = await downloadSize(page);
+
+    await chooseQuality(page, 'High (smooth)');
+    await expect(primary(page)).toHaveAttribute('data-action', 'generate');
+    await generate(page);
+    expect(await downloadSize(page)).toBeGreaterThan(low * 2);
+  });
+
+  test('the Export menu makes its file at that quality, each time it changes', async ({
+    page,
+  }) => {
+    await openBall(page);
+    await chooseQuality(page, 'Low (fast)');
+    const low = await exportText(page, 'Export as OBJ…');
+    await chooseQuality(page, 'High (smooth)');
+    const high = await exportText(page, 'Export as OBJ…');
+    expect(high.length).toBeGreaterThan(low.length * 2);
+  });
+});
+
 // A project of several files holds its main file twice, as the open file and
 // in its list of files, and the engine draws the one in the list.
 test.describe('an edit to the main file of a project of several files', () => {

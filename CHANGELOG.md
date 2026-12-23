@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a new Export Quality is chosen, the button goes back to Generate and
+  the file is made at that quality. It handed over the earlier file again.
+- Files made from the Export menu follow Export Quality.
+
 ## [5.13.0] - 2026-12-22
 
 ### Added

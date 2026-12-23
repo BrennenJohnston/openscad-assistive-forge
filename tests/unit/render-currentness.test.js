@@ -36,6 +36,17 @@ describe('isOutputCurrent', () => {
     expect(isOutputCurrent(made, { ...now, format: 'off' })).toBe(false);
   });
 
+  it('is not current for another export quality', () => {
+    const low = { ...made, quality: 'standard-export-low' };
+    expect(isOutputCurrent(low, { ...now, quality: 'standard-export-low' })).toBe(
+      true
+    );
+    expect(isOutputCurrent(low, { ...now, quality: 'standard-export-high' })).toBe(
+      false
+    );
+    expect(isOutputCurrent(low, now)).toBe(false);
+  });
+
   it('is never current without data or without the inputs it was made from', () => {
     expect(isOutputCurrent(null, now)).toBe(false);
     expect(isOutputCurrent({ ...made, data: null }, now)).toBe(false);
