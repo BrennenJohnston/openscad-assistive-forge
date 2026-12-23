@@ -2435,7 +2435,11 @@ async function initApp() {
 
       if (result.success) {
         await savedProjectsUI.renderSavedProjectsList();
-        const msg = `Imported ${result.imported} project${result.imported !== 1 ? 's' : ''}`;
+        const count = `Imported ${result.imported} project${result.imported !== 1 ? 's' : ''}`;
+        const msg =
+          result.presetsLeftOut.length > 0
+            ? `${count}. Presets not added, because this design already has one of that name or is full: ${result.presetsLeftOut.join(', ')}`
+            : count;
         updateStatus(msg, 'success');
         stateManager.announceChange(msg);
 

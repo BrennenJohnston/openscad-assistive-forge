@@ -16,6 +16,7 @@ import {
   exportSingleProject,
   importProjectsBackup,
 } from '../../src/js/storage-manager.js'
+import { presetManager } from '../../src/js/preset-manager.js'
 
 const BOX = {
   name: 'Box',
@@ -70,5 +71,84 @@ describe('The settings of a saved project', () => {
     expect(await importProjectsBackup(blob)).toMatchObject({ imported: 1 })
     const [{ id: back }] = await listSavedProjects()
     expect((await getProject(back)).settings).toEqual(SETTINGS)
+  })
+})
+
+describe('The presets of a saved project', () => {
+  const ZIPPED = {
+    name: 'Sign',
+    originalName: 'sign-v2.zip',
+    kind: 'zip',
+    mainFilePath: 'src/sign.scad',
+    content: 'width = 50;\ncube(width);\n',
+    projectFiles: { 'src/sign.scad': 'width = 50;\ncube(width);\n' },
+  }
+  const kept = (model) =>
+    presetManager
+      .getPresetsForModel(model)
+      .map(({ name, parameters }) => [name, parameters.width])
+
+  beforeEach(async () => {
+    localStorage.clear()
+    presetManager.presets = {}
+    await initSavedProjectsDB()
+    for (const { id } of await listSavedProjects()) await deleteProject(id)
+  })
+
+  it.each([
+    ['every project', () => exportProjectsBackup()],
+    ['one project', (id) => exportSingleProject(id)],
+  ])('go with a backup of %s', async (_what, backup) => {
+    const { id } = await saveProject(BOX)
+    await saveProject(ZIPPED)
+    presetManager.savePreset('box.scad', 'Wide', { width: 90 })
+    presetManager.savePreset('src/sign.scad', 'Door', { width: 70 })
+    presetManager.savePreset('other.scad', 'Not this', { width: 1 })
+    const { blob } = await backup(id)
+
+    presetManager.presets = {}
+    expect(await importProjectsBackup(blob)).toMatchObject({
+      success: true,
+      presetsLeftOut: [],
+    })
+    expect(kept('box.scad')).toEqual([['Wide', 90]])
+    expect(kept('other.scad')).toEqual([])
+    if (_what === 'every project') {
+      expect(kept('src/sign.scad')).toEqual([['Door', 70]])
+    }
+  })
+
+  it('do not replace one of the same name, and say which was kept', async () => {
+    const { id } = await saveProject(BOX)
+    presetManager.savePreset('box.scad', 'Wide', { width: 90 })
+    presetManager.savePreset('box.scad', 'Small', { width: 20 })
+    const { blob } = await exportSingleProject(id)
+
+    presetManager.savePreset('box.scad', 'Wide', { width: 99 })
+    const { presetsLeftOut } = await importProjectsBackup(blob)
+    expect(presetsLeftOut).toEqual(['Wide'])
+    expect(kept('box.scad')).toEqual([
+      ['Wide', 99],
+      ['Small', 20],
+    ])
+  })
+
+  it('from a project of an older archive name go too', async () => {
+    const { id } = await saveProject(ZIPPED)
+    presetManager.savePreset('sign-v2.zip', 'Old', { width: 30 })
+    const { blob } = await exportSingleProject(id)
+    presetManager.presets = {}
+    await importProjectsBackup(blob)
+    expect(kept('src/sign.scad')).toEqual([['Old', 30]])
+  })
+
+  it('that are not presets are left out', async () => {
+    await presetManager.addPresetsFromBackup('box.scad', [
+      { name: 'Wide', path: 'presets/Wide.json' },
+      { name: '', parameters: { width: 1 } },
+      null,
+      { name: 'Good', parameters: { width: 2 } },
+    ])
+    expect(kept('box.scad')).toEqual([['Good', 2]])
   })
 })

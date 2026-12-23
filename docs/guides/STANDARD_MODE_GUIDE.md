@@ -219,7 +219,9 @@ Projects save everything: code, parameters, and metadata.
 
 ### Exporting and Importing Projects
 
-To move a project to another device, export it as a ZIP from the Saved Projects panel. To import, upload the ZIP using **Open File**.
+To move a project to another device, press **Export** on it under Saved Projects. On the other device, press **Import** there and choose the ZIP.
+
+The project's presets travel with it. If the other device already has a preset of the same name for that design, it keeps its own.
 
 ### Project vs Preset
 
