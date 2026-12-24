@@ -4043,6 +4043,18 @@ body.high-contrast .param-tooltip {
   min-width: 25px;
 }
 
+/* What two settings add up to, and how much of it the model allows */
+.param-total-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.param-total-note.is-refused {
+  color: var(--color-error-text);
+}
+
 /* High contrast mode - enhanced visibility */
 @media (prefers-contrast: more) {
   .slider-spinbox {

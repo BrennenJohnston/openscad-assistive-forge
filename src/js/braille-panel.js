@@ -48,6 +48,7 @@ import { asciiToCells } from './braille-ascii.js';
 import { createSixKeyEntry, describeCell } from './braille-six-key.js';
 import { engineFailedSentence } from './braille-engine-words.js';
 import { modalOpen, waitForNoModal } from './modal-wait.js';
+import { watchDotHeight } from './braille-dot-height.js';
 import { showErrorToast } from './error-translator.js';
 
 const DEBOUNCE_MS = 400;
@@ -166,6 +167,7 @@ const CAPACITY_WATCH_KEYS = [
 ];
 
 let panel = null;
+let stopDotHeight = null;
 
 /**
  * Create and mount the braille translation panel.
@@ -194,10 +196,13 @@ export function initBraillePanel(config, kept = null) {
   destroyBraillePanel();
   panel = new BraillePanel(config, kept);
   panel.mount();
+  stopDotHeight = watchDotHeight();
 }
 
 /** Remove the panel and release the liblouis worker. */
 export function destroyBraillePanel() {
+  stopDotHeight?.();
+  stopDotHeight = null;
   if (panel) {
     panel.destroy();
     panel = null;
