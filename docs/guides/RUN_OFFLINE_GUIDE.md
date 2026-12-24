@@ -6,7 +6,7 @@ OpenSCAD Assistive Forge is a Progressive Web App (PWA). You can install it from
 
 1. Visit `https://openscad-assistive-forge.pages.dev/` in Chrome or Edge.
 2. Click the install icon in the right side of the address bar (or open the browser menu and choose **Install OpenSCAD Assistive Forge**).
-3. The app opens in its own window. It is now in your Start menu (Windows), Applications folder (macOS), or app launcher (Linux), and works offline from this point on.
+3. The app opens in its own window. It is now in your Start menu (Windows), Applications folder (macOS), or app launcher (Linux), and works offline once it has finished loading.
 
 ---
 
@@ -14,7 +14,8 @@ OpenSCAD Assistive Forge is a Progressive Web App (PWA). You can install it from
 
 - A Start menu / dock / launcher icon for the app
 - Its own window with no browser address bar or tabs
-- Full offline use after the first visit -- WASM, fonts, libraries, and examples are cached locally
+- Offline use after the first visit: the engine, the fonts, every example and every part of the app are stored on your device
+- An OpenSCAD library is stored once a design has used it. Before you go offline, open each design that needs one, with the library switched on, and let it draw
 - A tactile map of an address needs a connection for its map data; a map from a file you already have does not.
 - Automatic updates whenever you are online (with an in-app banner before the update applies)
 - No installer file to download
@@ -74,7 +75,7 @@ After installing on Windows, the app appears under **Microsoft Edge -> Apps** in
 
 You only need to do this once after installing.
 
-1. Open the installed app at least once while online and let it finish loading (the page should be fully interactive and the example model should render).
+1. Open the installed app at least once while online and let it finish loading. Open an example and wait until it is drawn; the other examples are stored in the meantime.
 2. Disable wifi / unplug the network cable / put the device in airplane mode.
 3. Re-launch the app from the Start menu (Windows), Applications folder (macOS), or app launcher (Linux).
 4. The app should load and still let you open an example, change parameters, and render. Exporting STL/OBJ works too.
@@ -119,7 +120,7 @@ If you are running a workshop, training day, or any session where the venue's ne
 1. At your home or office, on the laptop you will use:
    - Visit `https://openscad-assistive-forge.pages.dev/`.
    - Install the app via the browser address bar (see Chrome / Edge sections above).
-   - Open the installed app once and wait until the example model finishes rendering. This guarantees the WASM, fonts, libraries, and example files are fully cached.
+   - Open the installed app once and wait until the example model finishes rendering. The engine, the fonts and the examples are then stored. If your session uses an OpenSCAD library, open a design that uses it too.
 2. Disable your wifi and re-launch the installed app. Confirm it still loads and renders.
 3. Re-enable wifi.
 4. The laptop is now ready for the workshop -- the app will work without internet at the venue.

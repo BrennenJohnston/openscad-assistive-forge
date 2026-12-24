@@ -39,6 +39,9 @@ function recordPageLoads(page) {
 }
 
 async function openCharm(page) {
+  // Without its list the service worker stores nothing ahead of time: a tab
+  // that has only the files it used itself.
+  host.missing('offline-files.json', 10 * 60_000);
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
     localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');

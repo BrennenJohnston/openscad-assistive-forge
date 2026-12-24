@@ -6640,6 +6640,13 @@ async function initApp() {
         // Expose WASM readiness as a DOM attribute so E2E tests
         // can wait for it without race-prone overlay checks.
         document.body.setAttribute('data-wasm-ready', 'true');
+        // Now that nothing waits for the network any more: the examples and
+        // the parts of the app not opened yet, for use without a connection.
+        if (import.meta.env.PROD) {
+          navigator.serviceWorker?.ready.then((registration) =>
+            registration.active?.postMessage({ type: 'KEEP_FOR_OFFLINE' })
+          );
+        }
         // Start memory usage polling
         startMemoryPolling();
         return true;
