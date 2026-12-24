@@ -189,12 +189,14 @@ for (const vp of VIEWPORTS) {
       })
       expect(isScrollable).toBe(true)
 
+      // The sheet slides in; the strip past its grip is judged once it stands.
+      await expect.poll(async () => (await drawer.boundingBox()).x).toBe(0)
       const previewReachable = await page.evaluate(() => {
         const r = document
           .getElementById('previewContainer')
           .getBoundingClientRect()
         const hit = document.elementFromPoint(
-          r.x + r.width / 2,
+          r.right - 4,
           r.y + r.height / 2
         )
         return !!hit?.closest('#previewContainer')

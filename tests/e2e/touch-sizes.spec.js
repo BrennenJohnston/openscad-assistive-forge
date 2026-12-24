@@ -16,8 +16,12 @@ test.use({
   colorScheme: 'dark',
 });
 
-test.beforeEach(async ({ page, browserName }) => {
-  test.skip(browserName === 'firefox', 'Firefox has no touch emulation here');
+test.skip(
+  ({ browserName }) => browserName !== 'chromium',
+  'only Chromium emulates a phone, with touch'
+);
+
+test.beforeEach(async ({ page }) => {
   test.setTimeout(240_000);
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
