@@ -8,12 +8,64 @@ import {
   translateError,
   createFriendlyErrorDisplay,
   findFailedCheck,
+  previewFailureSentence,
   showErrorModal,
   showErrorToast,
 } from '../../src/js/error-translator.js';
 import { libraryManager } from '../../src/js/library-manager.js';
 
 describe('Error Translator', () => {
+  describe('the cause the engine names, before the symptom', () => {
+    // What the browser engine printed for a model without its include file, a
+    // loop past the engine's limit, and a function that calls itself forever.
+    const MISSING =
+      "WARNING: Can't open include file 'not-there.scad', import file 'not-there.scad'.\n" +
+      "WARNING: Ignoring unknown module 'rounded_plate' in file missing.scad, line 3\n" +
+      'Current top level object is empty.';
+    const LOOP =
+      'WARNING: Bad range parameter in for statement: too many elements (20000001) in file loop.scad, line 2\n' +
+      'Current top level object is empty.';
+    const ENDLESS =
+      "ERROR: Recursion detected calling function 'f' in file f.scad, line 1\n" +
+      'Current top level object is empty.';
+
+    test.each([
+      ['UNKNOWN_MODULE', MISSING, 'Missing File', '"not-there.scad"'],
+      ['EMPTY_GEOMETRY', MISSING, 'Missing File', '"not-there.scad"'],
+      ['EMPTY_GEOMETRY', LOOP, 'Loop Too Long', '20,000,001 steps'],
+      ['EMPTY_GEOMETRY', ENDLESS, 'Model Too Deep', 'inside itself'],
+    ])('%s', (code, details, title, words) => {
+      const told = translateError('Told by its symptom.', { code, details });
+      expect(told.title).toBe(title);
+      expect(told.explanation).toContain(words);
+      expect(told.suggestion).toBeTruthy();
+      expect(
+        previewFailureSentence(
+          Object.assign(new Error('Told by its symptom.'), { code, details })
+        )
+      ).toContain(`Preview failed: ${title}`);
+    });
+
+    test('a missing file does not take the blame for a stop at the time limit', () => {
+      expect(
+        translateError('x', { code: 'RENDER_TIMEOUT', details: MISSING }).title
+      ).toBe('Taking Too Long');
+    });
+
+    test('the explanation under a preview is no live region and holds the engine\'s own lines', () => {
+      const shown = createFriendlyErrorDisplay('Told by its symptom.', {
+        code: 'EMPTY_GEOMETRY',
+        details: LOOP,
+        live: false,
+      });
+      expect(shown.hasAttribute('role')).toBe(false);
+      expect(shown.hasAttribute('aria-live')).toBe(false);
+      expect(shown.querySelector('.error-technical').textContent).toBe(
+        LOOP.split('\n')[0]
+      );
+    });
+  });
+
   describe('translateError', () => {
     test('should translate syntax errors', () => {
       const result = translateError('syntax error at line 42');

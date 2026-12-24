@@ -124,7 +124,9 @@ export async function extractZipFiles(zipFile) {
     mainFile = detectMainFile(scadFiles, files);
 
     if (!mainFile) {
-      throw new Error('No .scad files found in ZIP archive');
+      throw Object.assign(new Error('No .scad files found in ZIP archive'), {
+        code: 'NO_SCAD_IN_ZIP',
+      });
     }
 
     console.log(`[ZIP] Main file detected: ${mainFile}`);
@@ -144,7 +146,10 @@ export async function extractZipFiles(zipFile) {
     return { files, mainFile };
   } catch (error) {
     console.error('[ZIP] Extraction failed:', error);
-    throw new Error(`Failed to extract ZIP file: ${error.message}`);
+    throw Object.assign(
+      new Error(`Failed to extract ZIP file: ${error.message}`),
+      { code: error.code }
+    );
   }
 }
 
