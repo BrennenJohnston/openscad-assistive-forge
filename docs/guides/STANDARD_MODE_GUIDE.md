@@ -740,6 +740,8 @@ model has more than one design slot, you choose which one.
 
 The image's position, rotation, size and chosen surface are saved **with the
 project**, so reopening it later puts the reference back where you left it.
+The image comes back too when it is one of the project's own files. One you
+uploaded in this panel is not stored with the project, so choose it again.
 Opacity and color are settings for how you like to work, so they stay the
 same across every project rather than traveling with one.
 

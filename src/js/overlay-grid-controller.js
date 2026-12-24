@@ -216,6 +216,28 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
     }
   }
 
+  /** Show the size the grid has: in the boxes, and as a choice in the list. */
+  function showGridSize() {
+    const previewManager = getPreviewManager();
+    if (!previewManager) return;
+    const { widthMm, heightMm } = previewManager.getGridSize();
+    if (gridWidthInput) gridWidthInput.value = widthMm;
+    if (gridHeightInput) gridHeightInput.value = heightMm;
+    if (!gridPresetSelect) return;
+
+    _populateCustomGridPresets();
+    const own = previewManager
+      .loadCustomGridPresets()
+      .find((p) => p.widthMm === widthMm && p.heightMm === heightMm);
+    gridPresetSelect.value = own
+      ? `${USER_GRID_PREFIX}${own.name}`
+      : `${widthMm}x${heightMm}`;
+    if (gridPresetSelect.selectedIndex === -1) {
+      gridPresetSelect.value = 'custom';
+    }
+    _updateGridPresetActionRows();
+  }
+
   function _updateGridPresetActionRows() {
     if (!gridPresetSelect) return;
     const val = gridPresetSelect.value;
@@ -229,14 +251,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
   }
 
   if (gridPresetSelect) {
-    const previewManager = getPreviewManager();
-    if (previewManager) {
-      const saved = previewManager.getGridSize();
-      if (gridWidthInput) gridWidthInput.value = saved.widthMm;
-      if (gridHeightInput) gridHeightInput.value = saved.heightMm;
-    }
-
-    _populateCustomGridPresets();
+    showGridSize();
 
     gridPresetSelect.addEventListener('change', () => {
       const val = gridPresetSelect.value;
@@ -392,6 +407,18 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       opt.textContent = `\uD83D\uDCF7 ${rec.name}`;
       opt.dataset.shared = '1';
       overlaySourceSelect.appendChild(opt);
+    }
+
+    for (const name of uploadedOverlayFiles.keys()) {
+      if (projectFiles?.has(name)) continue;
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = `📤 ${name}`;
+      overlaySourceSelect.appendChild(opt);
+    }
+    // A design of one file has none of its own, but may have these.
+    if (imgs.size > 0 || uploadedOverlayFiles.size > 0) {
+      overlaySourceSelect.disabled = false;
     }
 
     if (previousVal) {
@@ -719,10 +746,10 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
             if (!overlayToggle?.checked) {
               overlayToggle.checked = true;
               previewManager.setOverlayEnabled(true);
-              noteOverlayChanged();
             }
             updateOverlayUIFromConfig();
             overlaySourceSelect.value = fileName;
+            noteOverlayChanged();
             localStorage.setItem(STORAGE_KEY_OVERLAY_SOURCE, fileName);
             console.log(`[App] Screenshot overlay loaded: ${imageName}`);
           } catch (error) {
@@ -733,6 +760,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       }
 
       await loadOverlayFromProjectFile(fileName);
+      noteOverlayChanged();
     });
   }
 
@@ -761,24 +789,11 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
 
         uploadedOverlayFiles.set(fileName, { content, isSvg });
 
-        if (overlaySourceSelect) {
-          let optionExists = false;
-          for (const opt of overlaySourceSelect.options) {
-            if (opt.value === fileName) {
-              optionExists = true;
-              break;
-            }
-          }
-          if (!optionExists) {
-            const option = document.createElement('option');
-            option.value = fileName;
-            option.textContent = `📤 ${fileName}`;
-            overlaySourceSelect.appendChild(option);
-          }
-          overlaySourceSelect.value = fileName;
-        }
+        updateOverlaySourceDropdown();
+        if (overlaySourceSelect) overlaySourceSelect.value = fileName;
 
         await loadOverlayFromUploadedFile(fileName);
+        noteOverlayChanged();
         updateStatus(`Overlay image loaded: ${fileName}`);
       } catch (error) {
         console.error('[App] Failed to load overlay file:', error);
@@ -957,6 +972,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       const previewManager = getPreviewManager();
       if (previewManager) {
         previewManager.fitOverlayToModelXY();
+        noteOverlayChanged();
         updateOverlayUIFromConfig();
       }
     });
@@ -995,6 +1011,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       const previewManager = getPreviewManager();
       if (!isNaN(w) && !isNaN(h) && previewManager) {
         previewManager.fitOverlayToScreenDimensions(w, h);
+        noteOverlayChanged();
         updateOverlayUIFromConfig();
         updateStatus(`Overlay sized to ${opt.text}: ${w} × ${h} mm`);
       }
@@ -1054,6 +1071,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       const previewManager = getPreviewManager();
       if (previewManager) {
         previewManager.setOverlayAspectLock(newLocked);
+        noteOverlayChanged();
       }
     });
   }
@@ -1426,11 +1444,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
    * @param {Object} pm - The PreviewManager instance
    */
   function connectPreviewManager(pm) {
-    // Sync grid size inputs
-    const savedGrid = pm.getGridSize();
-    if (gridWidthInput) gridWidthInput.value = savedGrid.widthMm;
-    if (gridHeightInput) gridHeightInput.value = savedGrid.heightMm;
-
+    showGridSize();
     syncGridOpacitySlider();
 
     // Restore overlay opacity

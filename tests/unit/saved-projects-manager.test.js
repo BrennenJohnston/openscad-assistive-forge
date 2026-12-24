@@ -985,6 +985,25 @@ describe('Large import batching', () => {
     expect((await manager.getProject(id)).projectFiles).toEqual(next);
   });
 
+  it('a file added again under the same path replaces the first', async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { manager, id } = await savedLargeProject();
+    for (const place of ['old', 'new']) {
+      await manager.addProjectFile({
+        projectId: id,
+        path: 'overlay-settings.json',
+        kind: 'json',
+        textContent: place,
+      });
+    }
+    const kept = (await manager.getProjectFiles(id)).filter(
+      (f) => f.path === 'overlay-settings.json'
+    );
+    expect(kept.map((f) => f.textContent)).toEqual(['new']);
+    expect(await storedPaths(manager, id)).toHaveLength(76);
+  });
+
   it("a large project's update whose files cannot be stored keeps the earlier files", async () => {
     vi.resetModules();
     localStorage.clear();

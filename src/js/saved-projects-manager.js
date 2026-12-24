@@ -2105,7 +2105,8 @@ export async function getProjectsInFolder(folderId = null) {
 // ============================================================================
 
 /**
- * Add a file to a project
+ * Add a file to a project. One added before under the same path is replaced;
+ * a file of the design itself is not.
  * @param {Object} options - File details
  * @param {string} options.projectId - Parent project ID
  * @param {string} options.path - File path within project (e.g., 'presets/foo.json', 'overlays/ref.png')
@@ -2143,13 +2144,29 @@ export async function addProjectFile({
     };
 
     if (storageType === 'indexeddb' && db) {
+      const replacedAssets = [];
       await new Promise((resolve, reject) => {
         const transaction = db.transaction([PROJECT_FILES_STORE], 'readwrite');
         const store = transaction.objectStore(PROJECT_FILES_STORE);
-        const request = store.put(fileRecord);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
+        const cursorRequest = store.index('projectId').openCursor(projectId);
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) {
+            store.put(fileRecord);
+            return;
+          }
+          const { path: storedPath, mapEntry, assetId: asset } = cursor.value;
+          if (storedPath === path && mapEntry !== true) {
+            if (asset && asset !== assetId) replacedAssets.push(asset);
+            cursor.delete();
+          }
+          cursor.continue();
+        };
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
       });
+      for (const asset of replacedAssets) await deleteAsset(asset);
     }
 
     if (import.meta.env.DEV)

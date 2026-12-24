@@ -27,6 +27,8 @@ export const OVERLAY_SETTINGS_VERSION = 1;
 const SAVE_DEBOUNCE_MS = 800;
 
 let saveTimer = null;
+/** The placement waiting to be written, taken when it changed. */
+let waiting = null;
 let host = null;
 
 /**
@@ -72,9 +74,8 @@ function numberOr(value, fallback) {
 /**
  * Put a saved record back onto a preview manager.
  *
- * Deliberately does not switch the overlay's image: choosing the source is
- * the person's act and the file may not be in this project at all. Sizes and
- * placement are restored; the picture is whatever they pick.
+ * Sizes and placement only. The picture itself is the caller's to show, and
+ * goes first: an SVG brings a size of its own.
  *
  * @param {Object} previewManager
  * @param {Object|null} settings
@@ -85,15 +86,15 @@ export function applyOverlaySettings(previewManager, settings) {
     return false;
   if (settings.version !== OVERLAY_SETTINGS_VERSION) return false;
 
-  // The aspect lock goes back first. setOverlaySize recomputes the other
-  // dimension from the lock, so restoring a size while the lock is in the
-  // wrong state re-derives one of the two numbers and quietly loses the
-  // placement the person saved.
-  previewManager.setOverlayAspectLock?.(settings.lockAspect !== false);
+  // The size goes back with the lock off: setOverlaySize derives one number
+  // from the other while it is on, by the proportions of whatever picture is
+  // loaded, and the saved numbers would not both survive that.
+  previewManager.setOverlayAspectLock?.(false);
   previewManager.setOverlaySize?.({
     width: numberOr(settings.width, undefined),
     height: numberOr(settings.height, undefined),
   });
+  previewManager.setOverlayAspectLock?.(settings.lockAspect !== false);
   previewManager.setOverlayTransform?.({
     offsetX: numberOr(settings.offsetX, 0),
     offsetY: numberOr(settings.offsetY, 0),
@@ -110,13 +111,21 @@ export function applyOverlaySettings(previewManager, settings) {
 }
 
 /**
- * Find and parse the settings out of a project's file list.
- * @param {Array<{path: string, textContent?: string}>} files
+ * Find and parse the settings out of a project's file list: the newest, as
+ * an earlier build added a record at each change. A file of the same name
+ * that came with the design itself counts only when there is no other.
+ * @param {Array<{path: string, textContent?: string, updatedAt?: number, mapEntry?: boolean}>} files
  * @returns {Object|null}
  */
 export function readOverlaySettings(files) {
   if (!Array.isArray(files)) return null;
-  const entry = files.find((f) => f && f.path === OVERLAY_SETTINGS_PATH);
+  const records = files.filter((f) => f && f.path === OVERLAY_SETTINGS_PATH);
+  const own = records.filter((f) => f.mapEntry !== true);
+  const entry = (own.length > 0 ? own : records).reduce(
+    (newest, f) =>
+      newest && (newest.updatedAt ?? 0) > (f.updatedAt ?? 0) ? newest : f,
+    null
+  );
   if (!entry || !entry.textContent) return null;
   try {
     return JSON.parse(entry.textContent);
@@ -148,41 +157,25 @@ export function registerOverlaySettingsHost(deps) {
 /** Forget the host. Used by tests so one case cannot leak into the next. */
 export function resetOverlaySettingsHost() {
   host = null;
+  waiting = null;
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
 }
 
-/**
- * Note that the overlay moved, and write it out shortly.
- *
- * Debounced because a drag on the opacity slider is dozens of changes and the
- * project store is a 2 MB localStorage lane - writing per event would spend
- * the budget on keystrokes.
- */
-export function noteOverlayChanged() {
-  if (!host) return;
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    void saveOverlaySettingsNow();
-  }, SAVE_DEBOUNCE_MS);
-}
-
-/**
- * Write the current overlay settings into the open project, now.
- * @returns {Promise<boolean>} Whether anything was written
- */
-export async function saveOverlaySettingsNow() {
-  if (!host) return false;
-  const projectId = host.getProjectId?.();
-  if (!projectId) return false;
+/** The open project and its placement as they stand; null with neither. */
+function takePlacement() {
+  const projectId = host?.getProjectId?.();
+  if (!projectId) return null;
   const record = serializeOverlaySettings(
     host.getConfig?.(),
     host.getCalibration?.() ?? null
   );
-  if (!record) return false;
+  return record ? { projectId, record } : null;
+}
+
+async function writePlacement({ projectId, record }) {
   try {
     await host.writeFile({
       projectId,
@@ -196,4 +189,38 @@ export async function saveOverlaySettingsNow() {
     console.warn('[Overlay settings] Could not save:', err);
     return false;
   }
+}
+
+function writeWaiting() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const placement = waiting;
+  waiting = null;
+  if (placement && host) void writePlacement(placement);
+}
+
+/**
+ * Note that the overlay moved, and write it out shortly.
+ *
+ * Debounced because a drag on the opacity slider is dozens of changes and the
+ * project store is a 2 MB localStorage lane - writing per event would spend
+ * the budget on keystrokes. The placement is taken now, with the project it
+ * belongs to: another one may be open by the time it is written.
+ */
+export function noteOverlayChanged() {
+  const placement = takePlacement();
+  if (!placement) return;
+  if (waiting && waiting.projectId !== placement.projectId) writeWaiting();
+  waiting = placement;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(writeWaiting, SAVE_DEBOUNCE_MS);
+}
+
+/**
+ * Write the current overlay settings into the open project, now.
+ * @returns {Promise<boolean>} Whether anything was written
+ */
+export async function saveOverlaySettingsNow() {
+  const placement = takePlacement();
+  return placement ? writePlacement(placement) : false;
 }

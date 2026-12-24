@@ -1869,7 +1869,8 @@ export function initFileHandler({
    * Put a project's saved reference-overlay placement back.
    *
    * A project with no settings file is the ordinary case and is left alone:
-   * the app-level overlay preferences apply.
+   * the app-level overlay preferences apply. The picture comes back with it
+   * when it is one of the project's own files.
    *
    * @param {string} projectId
    */
@@ -1880,7 +1881,15 @@ export function initFileHandler({
       const files = await getProjectFiles(projectId);
       const settings = readOverlaySettings(files);
       if (!settings) return;
+      const overlayCtrl = getOverlayGridCtrl();
+      const picture = settings.sourceFileName;
+      if (picture && stateManager.getState().projectFiles?.has(picture)) {
+        overlayCtrl.updateOverlaySourceDropdown();
+        previewManager.setOverlayEnabled(settings.enabled === true);
+        await overlayCtrl.loadOverlayFromProjectFile(picture);
+      }
       applyOverlaySettings(previewManager, settings);
+      overlayCtrl.updateOverlayUIFromConfig();
       console.log(`[Overlay settings] Restored for project ${projectId}`);
     } catch (err) {
       console.warn('[Overlay settings] Could not restore:', err);
