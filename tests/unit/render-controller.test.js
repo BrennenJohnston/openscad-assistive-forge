@@ -510,9 +510,27 @@ describe('RenderController', () => {
       const generate = controller.renderFull('slow();').catch((e) => e)
       await vi.waitFor(() => expect(controller.restart).toHaveBeenCalled())
       controller.cancelAll()
-      started()
+      // At once: starting an engine takes seconds on a slow device.
       expect((await generate).code).toBe('RENDER_CANCELLED')
       expect(controller.isBusy()).toBe(false)
+
+      const next = controller.renderFull('cube(1);')
+      await Promise.resolve()
+      expect(controller.isBusy()).toBe(false)
+      controller.ready = true
+      started()
+      await vi.waitFor(() => expect(controller.isBusy()).toBe(true))
+      expect(controller.restart).toHaveBeenCalledTimes(1)
+      expect(renders(controller.worker)).toHaveLength(1)
+      controller.handleMessage({
+        type: 'COMPLETE',
+        payload: {
+          requestId: controller.currentRequest.id,
+          data: new ArrayBuffer(1),
+          stats: { triangles: 1 },
+        },
+      })
+      expect((await next).stats.triangles).toBe(1)
     })
   })
 

@@ -247,6 +247,8 @@ export class RenderController {
     this.renderQueue = Promise.resolve();
     // Raised by cancelAll(): a render that was waiting then does not start.
     this._cancelCount = 0;
+    // Answers each render not finished yet, for cancelAll().
+    this._stopWaiting = new Set();
     this.memoryUsage = null;
     this.onMemoryWarning = null;
     this._moduleUsed = false;
@@ -1249,7 +1251,15 @@ export class RenderController {
 
     const queued = this.renderQueue.then(run, run);
     this.renderQueue = queued.catch(() => {});
-    return queued;
+    // A cancel is answered at once, also while the engine starts. Only the
+    // queue waits for the start, so the next render has a whole engine.
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(cancelledError('Render canceled'));
+      this._stopWaiting.add(stop);
+      queued
+        .then(resolve, reject)
+        .finally(() => this._stopWaiting.delete(stop));
+    });
   }
 
   /**
@@ -1459,6 +1469,7 @@ export class RenderController {
   cancelAll() {
     this._cancelCount += 1;
     this.cancel();
+    for (const stop of this._stopWaiting) stop();
   }
 
   /**
