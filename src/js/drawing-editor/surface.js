@@ -243,13 +243,21 @@ export function createDrawingEditor({
   paintGroup.className = 'drawing-editor-paint';
   paintGroup.append(paintSelect, paintSelectionBtn);
 
-  const undoBtn = button(S.undo, 'btn btn-secondary', 'undo');
-  undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z');
-  const redoBtn = button(S.redo, 'btn btn-secondary', 'redo');
-  redoBtn.setAttribute('aria-keyshortcuts', 'Control+Y Control+Shift+Z');
-  const historyGroup = document.createElement('div');
-  historyGroup.className = 'drawing-editor-history';
-  historyGroup.append(undoBtn, redoBtn);
+  const historyPair = () => {
+    const undoBtn = button(S.undo, 'btn btn-secondary', 'undo');
+    undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z');
+    const redoBtn = button(S.redo, 'btn btn-secondary', 'redo');
+    redoBtn.setAttribute('aria-keyshortcuts', 'Control+Y Control+Shift+Z');
+    const group = document.createElement('div');
+    group.className = 'drawing-editor-history';
+    group.append(undoBtn, redoBtn);
+    return { group, undoBtn, redoBtn };
+  };
+  const toolbarHistory = historyPair();
+  const historyGroup = toolbarHistory.group;
+  // The relief purpose's own pair stands over the shape list, where its
+  // choices are made: its toolbar has no room for two more words.
+  const listHistory = historyPair();
 
   const fitBtn = button(S.fit, 'btn btn-secondary', 'fit');
   const zoomInBtn = button('+', 'btn btn-secondary', 'zoom-in');
@@ -318,6 +326,7 @@ export function createDrawingEditor({
   viewGroup.hidden = true;
   zoomGroup.hidden = true;
   historyGroup.hidden = true;
+  listHistory.group.hidden = true;
 
   const viewControls = document.createElement('div');
   viewControls.className = 'drawing-editor-view-controls';
@@ -1083,6 +1092,7 @@ export function createDrawingEditor({
   shapesBlock.append(
     refs.thinNotice,
     refs.thinFix,
+    listHistory.group,
     refs.bulkBar,
     mapGroups,
     chooseBlock,
@@ -1597,6 +1607,7 @@ export function createDrawingEditor({
         },
         // Delete turns a shape off: a class here, a role on the charm.
         onDeleteKey: purpose === 'map' ? deleteKeyOnRows : null,
+        onHistoryChange: () => updateHistoryButtons(),
         // The arrow keys' walk says where it is, as the canvas's does. The
         // status line only: a polite region reads its own changes.
         onPictureWalk: (row) => {
@@ -1654,7 +1665,9 @@ export function createDrawingEditor({
             : null;
         say(
           openedSentence ||
-            (asLeft ? S.openedAsLeft(asLeft.on, asLeft.off) : S.opened)
+            (asLeft
+              ? S.openedAsLeft(asLeft.on, asLeft.cutOut, asLeft.off)
+              : S.opened)
         );
       }
     }
@@ -1854,8 +1867,9 @@ export function createDrawingEditor({
       placeConeBtn.hidden = true;
     }
     viewGroup.hidden = !stencil;
-    // Undo and Redo belong to the two purposes with a command stack.
     historyGroup.hidden = !(stencil || map);
+    listHistory.group.hidden = stencil || map;
+    updateHistoryButtons();
     // The region canvas is the picture of the two purposes that work on
     // shapes one by one: the stencil paints them, the map classes them.
     canvas.root.hidden = !(stencil || map);
@@ -2433,30 +2447,57 @@ export function createDrawingEditor({
     );
   }
 
+  /** The relief purpose's choices, and so its steps, are the workspace's. */
+  const steps = () => (purpose === 'relief' ? workspace : stack);
+
   function undo() {
-    const cmd = stack.undo();
+    const cmd = steps().undo();
     say(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
   }
 
   function redo() {
-    const cmd = stack.redo();
+    const cmd = steps().redo();
     say(cmd ? S.redone(cmd.label) : S.nothingToRedo);
   }
 
+  /**
+   * Ctrl+Z and Ctrl+Y belong to the editor while it has the keyboard. In a
+   * text box they are the browser's own, and stop there: the app's undo is
+   * for the design behind the editor, and would take the drawing out from
+   * under it.
+   * @returns {boolean} Whether the press was one of them
+   */
+  function handleHistoryKey(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return false;
+    event.stopPropagation();
+    if (isTextField(event.target)) return true;
+    event.preventDefault();
+    if (key === 'y' || event.shiftKey) redo();
+    else undo();
+    return true;
+  }
+
   function updateHistoryButtons() {
-    const canUndo = stack.canUndo();
-    const canRedo = stack.canRedo();
+    const canUndo = steps().canUndo();
+    const canRedo = steps().canRedo();
     // Enable before disabling: the step that turns one off turns its partner
     // on, and a focused button that disables itself hands focus to it, not to
     // the page body. The table's Undo has no Redo beside it: the toolbar's.
-    if (canUndo) undoBtn.disabled = false;
     if (canUndo) tableUndoBtn.disabled = false;
-    if (canRedo) redoBtn.disabled = false;
-    if (!canUndo) {
-      disableKeepingFocus(undoBtn, canRedo ? redoBtn : null);
-      disableKeepingFocus(tableUndoBtn, canRedo ? redoBtn : null);
+    for (const { undoBtn, redoBtn } of [toolbarHistory, listHistory]) {
+      if (canUndo) undoBtn.disabled = false;
+      if (canRedo) redoBtn.disabled = false;
+      if (!canUndo) disableKeepingFocus(undoBtn, canRedo ? redoBtn : null);
+      if (!canRedo) disableKeepingFocus(redoBtn, canUndo ? undoBtn : null);
     }
-    if (!canRedo) disableKeepingFocus(redoBtn, canUndo ? undoBtn : null);
+    if (!canUndo) {
+      disableKeepingFocus(
+        tableUndoBtn,
+        canRedo ? toolbarHistory.redoBtn : null
+      );
+    }
   }
 
   function setTool(id) {
@@ -4161,8 +4202,10 @@ export function createDrawingEditor({
     }
     assign([...selected], paintSelect.value);
   });
-  undoBtn.addEventListener('click', undo);
-  redoBtn.addEventListener('click', redo);
+  for (const { undoBtn, redoBtn } of [toolbarHistory, listHistory]) {
+    undoBtn.addEventListener('click', undo);
+    redoBtn.addEventListener('click', redo);
+  }
   tableUndoBtn.addEventListener('click', undo);
   fitBtn.addEventListener('click', () => pictureView().fit());
   zoomInBtn.addEventListener('click', () => pictureView().zoomIn());
@@ -4243,6 +4286,7 @@ export function createDrawingEditor({
   // feet.
   root.addEventListener('keydown', (event) => {
     if (purpose === 'relief') {
+      if (handleHistoryKey(event)) return;
       // On the picture: V and H pick the tools. The workspace keeps the rest.
       const onPicture =
         event.target === refs.resultPane || event.target === refs.sourcePane;
@@ -4285,14 +4329,7 @@ export function createDrawingEditor({
       }
       // Undo and Redo only: the workspace keeps Delete and Ctrl+A on its
       // rows, and the menus keep their own keys.
-      const mod = event.ctrlKey || event.metaKey;
-      if (!mod || isTextField(event.target)) return;
-      const key = event.key.toLowerCase();
-      if (key !== 'z' && key !== 'y') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (key === 'y' || event.shiftKey) redo();
-      else undo();
+      handleHistoryKey(event);
       return;
     }
     if (purpose !== 'stencil' || !plan) return;

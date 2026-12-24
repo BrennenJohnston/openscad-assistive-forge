@@ -27,6 +27,7 @@ import {
   zoomedView,
 } from './drawing-editor/navigation.js';
 import { onlyFootMoved } from './drawing-editor/messages-bar-foot.js';
+import { createCommandStack } from './drawing-editor/undo.js';
 import { createDocumentFocusTrap, disableKeepingFocus } from './focus-trap.js';
 import { announce } from './announcer.js';
 import {
@@ -2209,7 +2210,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // give those counts; this picture stands behind its canvas.
     if (sayUpdated && currentCallbacks.purpose !== 'map') {
       const fgCount = elements.filter(
-        (el) => el.role !== 'ignore' && el.pathData
+        (el) => el.role === 'foreground' && el.pathData
       ).length;
       const ignoredCount = elements.filter((el) => el.role === 'ignore').length;
       liveRegion.textContent = isCompound
@@ -3009,7 +3010,10 @@ export function createSvgPrepWorkspace(containerEl) {
         hostHooks.onDeleteKey(rows);
         return true;
       }
-      applyRole(rows, 'ignore', { announce: true });
+      const off = roleWord('ignore', currentRoleOptions());
+      step(rowsNamed(rows, `set to ${off}`), () =>
+        applyRole(rows, 'ignore', { announce: true })
+      );
       return true;
     }
     return false;
@@ -3343,11 +3347,12 @@ export function createSvgPrepWorkspace(containerEl) {
     // the whole selection: the row's own switch is the action that reaches
     // them all, and the announcement counts the rows it changed. A row outside
     // the selection is just itself, and the radio says its own name and state.
-    if (selected.size > 1 && selected.has(idx)) {
-      applyRole([...selected], e.target.value, { announce: true });
-      return;
-    }
-    applyRole([idx], e.target.value);
+    const many = selected.size > 1 && selected.has(idx);
+    const rows = many ? [...selected] : [idx];
+    const word = roleWord(e.target.value, currentRoleOptions());
+    step(rowsNamed(rows, `set to ${word}`), () =>
+      applyRole(rows, e.target.value, { announce: many })
+    );
   }
 
   /**
@@ -3397,23 +3402,25 @@ export function createSvgPrepWorkspace(containerEl) {
     const rows = selected.size > 1 && selected.has(idx) ? [...selected] : [idx];
     const layer = target.value.match(/^layer-(\d+)$/);
     const role = layer ? 'foreground' : target.value;
-    if (layer) {
-      const n = parseInt(layer[1], 10);
-      for (const i of rows) layers[i] = n;
-      if (n > 1) layersTouched = true;
-      updateLayerSummary();
-      refreshLayerPaint();
-    }
-    // A new layer on a shape already on is paint only; the combine runs
-    // for the rows whose role changed.
-    const changing = rows.filter((i) => roles[i] !== role);
-    if (changing.length) applyRole(changing, role);
-    for (const i of rows) {
-      const item = refs.objects.querySelector(
-        `.svg-prep-object[data-index="${i}"]`
-      );
-      if (item) syncRow(item, i);
-    }
+    step(rowsNamed(rows, `set to ${rowWord(idx)}`), () => {
+      if (layer) {
+        const n = parseInt(layer[1], 10);
+        for (const i of rows) layers[i] = n;
+        if (n > 1) layersTouched = true;
+        updateLayerSummary();
+        refreshLayerPaint();
+      }
+      // A new layer on a shape already on is paint only; the combine runs
+      // for the rows whose role changed.
+      const changing = rows.filter((i) => roles[i] !== role);
+      if (changing.length) applyRole(changing, role);
+      for (const i of rows) {
+        const item = refs.objects.querySelector(
+          `.svg-prep-object[data-index="${i}"]`
+        );
+        if (item) syncRow(item, i);
+      }
+    });
     if (rows.length > 1) {
       liveRegion.textContent = `${rows.length} shapes set to ${rowWord(idx)}.`;
     }
@@ -3488,7 +3495,16 @@ export function createSvgPrepWorkspace(containerEl) {
       e.target.name && e.target.name.match(/^svg-prep-offset-(\d+)$/);
     if (!match) return;
     const idx = parseInt(match[1], 10);
-    offsets[idx] = parseFloat(e.target.value) || 0;
+    const mm = parseFloat(e.target.value) || 0;
+    if (offsetStep?.idx === idx) {
+      offsets[idx] = mm;
+      offsetStep.made.after = choicesNow();
+    } else {
+      const made = step(`offset of ${rowName(idx)}`, () => {
+        offsets[idx] = mm;
+      });
+      if (made) offsetStep = { idx, made };
+    }
 
     clearTimeout(offsetDebounceTimer);
     offsetDebounceTimer = setTimeout(() => {
@@ -3502,6 +3518,11 @@ export function createSvgPrepWorkspace(containerEl) {
         liveRegion.textContent = `Offset for ${nameText} updated to ${offsets[idx]} mm`;
       }
     }, 300);
+  }
+
+  /** Leaving the box ends the step its keys were part of. */
+  function handleOffsetDone() {
+    offsetStep = null;
   }
 
   /**
@@ -3571,6 +3592,137 @@ export function createSvgPrepWorkspace(containerEl) {
     // announcement).
     flattenRunner.cancel();
     announce('Combining canceled');
+  }
+
+  // ── Undo and Redo ──────────────────────────────────────────────────────
+  //
+  // A step is what a person had chosen before a change and after it. Putting
+  // the choices back whole, rather than reversing each kind of change, is what
+  // lets one press undo a role on fifty shapes, a Reset or a removal alike.
+
+  const history = createCommandStack({
+    onChange: () => hostHooks.onHistoryChange?.(),
+  });
+  // Typing in one Offset box is one step, however many keys it took.
+  let offsetStep = null;
+
+  function choicesNow() {
+    return {
+      elements: liveElements,
+      originalIndex,
+      roles: [...roles],
+      offsets: [...offsets],
+      layers: [...layers],
+      layersTouched,
+      lastDeletion,
+      lastIgnore,
+      lastThicken,
+      modelOffsetMm: modelOffset()?.mm ?? null,
+    };
+  }
+
+  const isSameList = (a, b) =>
+    a.length === b.length && a.every((value, i) => value === b[i]);
+
+  const isSameChoice = (a, b) =>
+    a.originalIndex === b.originalIndex &&
+    a.modelOffsetMm === b.modelOffsetMm &&
+    isSameList(a.roles, b.roles) &&
+    isSameList(a.offsets, b.offsets) &&
+    isSameList(a.layers, b.layers);
+
+  /**
+   * Make a change a person can take back.
+   *
+   * @param {string} label - What it did, in the words Undo and Redo say
+   * @param {Function} change
+   * @returns {{before: object, after: object}|null} null when it changed nothing
+   */
+  function step(label, change) {
+    offsetStep = null;
+    const before = choicesNow();
+    change();
+    const made = { before, after: choicesNow() };
+    if (isSameChoice(before, made.after)) return null;
+    let isDone = true;
+    history.run({
+      label,
+      do: () => {
+        if (!isDone) putBack(made.after, made.before);
+        isDone = true;
+      },
+      undo: () => {
+        putBack(made.before, made.after);
+        isDone = false;
+      },
+      isNothing: () => isSameChoice(made.before, made.after),
+    });
+    return made;
+  }
+
+  /** The person's choices as they stood, on the rows, the picture and the result. */
+  function putBack(choices, from) {
+    const rowsChange = choices.originalIndex !== originalIndex;
+    liveElements = choices.elements;
+    originalIndex = choices.originalIndex;
+    roles = [...choices.roles];
+    offsets = [...choices.offsets];
+    layers = [...choices.layers];
+    ({ layersTouched, lastDeletion, lastIgnore, lastThicken } = choices);
+    if (choices.modelOffsetMm !== from.modelOffsetMm) {
+      modelOffset()?.set(choices.modelOffsetMm);
+    }
+    if (rowsChange) {
+      const row = document.activeElement?.closest?.('.svg-prep-object');
+      rebuildRows();
+      // The rows are new, so the keyboard goes to the one in the same place.
+      if (row) {
+        const place = Math.min(Number(row.dataset.index), roles.length - 1);
+        refs.objects
+          .querySelector(`.svg-prep-object[data-index="${place}"]`)
+          ?.focus();
+      }
+    } else {
+      syncRows();
+    }
+    updateDeleteUi();
+    if (lastIgnore) refs.undoIgnoreBtn.disabled = false;
+    else disableKeepingFocus(refs.undoIgnoreBtn, refs.ignoreThinBtn);
+  }
+
+  /** Every row's controls, the picture and the result, from the choices. */
+  function syncRows() {
+    refs.objects.querySelectorAll('.svg-prep-object').forEach((item, i) => {
+      syncRow(item, i);
+      const offsetInput = item.querySelector('.svg-prep-offset-input');
+      if (offsetInput) {
+        offsetInput.value = String(offsets[i]);
+        offsetInput.disabled = roles[i] === 'ignore';
+      }
+    });
+    if (layersEnabled && layerCount > 0) {
+      updateLayerSummary();
+      refreshLayerPaint();
+    }
+    renderRoleLayer();
+    refreshThinMarks();
+    updateThinNotice({ quiet: true });
+    requestResultPreview();
+  }
+
+  /** One step back or forward, past any that ended where it began. */
+  function moveInHistory(direction) {
+    offsetStep = null;
+    let cmd = history[direction]();
+    while (cmd?.isNothing()) cmd = history[direction]();
+    return cmd;
+  }
+
+  /** What a change to these rows is called: the one by name, several by count. */
+  function rowsNamed(rows, what) {
+    return rows.length === 1
+      ? `${rowName(rows[0])} ${what}`
+      : `${rows.length} shapes ${what}`;
   }
 
   // ── Deleting rows, and keeping the saved metadata honest ────────────────
@@ -3664,18 +3816,23 @@ export function createSvgPrepWorkspace(containerEl) {
   function deleteRows(positions, what) {
     if (!currentAnalysis || positions.length === 0) return;
     const doomed = new Set(positions);
-    lastDeletion = {
-      elements: [...liveElements],
-      roles: [...roles],
-      offsets: [...offsets],
-      originalIndex: [...originalIndex],
-    };
-    const keep = (arr) => arr.filter((_, i) => !doomed.has(i));
-    liveElements = keep(liveElements);
-    roles = keep(roles);
-    offsets = keep(offsets);
-    originalIndex = keep(originalIndex);
-    rebuildRows();
+    step(rowsNamed(positions, 'removed from the list'), () => {
+      lastDeletion = {
+        elements: liveElements,
+        roles: [...roles],
+        offsets: [...offsets],
+        layers: [...layers],
+        originalIndex,
+      };
+      const keep = (arr) => arr.filter((_, i) => !doomed.has(i));
+      liveElements = keep(liveElements);
+      roles = keep(roles);
+      offsets = keep(offsets);
+      layers = keep(layers);
+      originalIndex = keep(originalIndex);
+      forgetLastIgnore();
+      rebuildRows();
+    });
     updateDeleteUi();
     const message =
       positions.length === 1
@@ -3687,15 +3844,25 @@ export function createSvgPrepWorkspace(containerEl) {
   /** Put the last deletion back. One level, by design. */
   function undoDelete() {
     if (!lastDeletion) return;
-    liveElements = lastDeletion.elements;
-    roles = lastDeletion.roles;
-    offsets = lastDeletion.offsets;
-    originalIndex = lastDeletion.originalIndex;
-    lastDeletion = null;
-    rebuildRows();
+    step('removed shapes put back', () => {
+      liveElements = lastDeletion.elements;
+      roles = lastDeletion.roles;
+      offsets = lastDeletion.offsets;
+      layers = lastDeletion.layers;
+      originalIndex = lastDeletion.originalIndex;
+      lastDeletion = null;
+      forgetLastIgnore();
+      rebuildRows();
+    });
     updateDeleteUi();
     const message = `Undone. ${liveElements.length} ${liveElements.length === 1 ? 'shape' : 'shapes'}.`;
     liveRegion.textContent = message;
+  }
+
+  /** Its rows are numbered as the list was, and the list is another now. */
+  function forgetLastIgnore() {
+    lastIgnore = null;
+    disableKeepingFocus(refs.undoIgnoreBtn, refs.ignoreThinBtn);
   }
 
   // ── The shapes too thin to print ─────────────────────────────────────────
@@ -3812,8 +3979,10 @@ export function createSvgPrepWorkspace(containerEl) {
     const plan = thickenPlan();
     if (!plan) return;
     const hadFocus = document.activeElement === refs.thickenBtn;
-    modelOffset().set(plan.to);
-    lastThicken = plan;
+    step('lines thickened', () => {
+      modelOffset().set(plan.to);
+      lastThicken = plan;
+    });
     refreshThinMarks();
     const notice = updateThinNotice({ quiet: true });
     const floor = thinFloorMm();
@@ -3832,8 +4001,10 @@ export function createSvgPrepWorkspace(containerEl) {
     if (!lastThicken) return;
     const hadFocus = document.activeElement === refs.undoThickenBtn;
     const { from } = lastThicken;
-    modelOffset()?.set(from);
-    lastThicken = null;
+    step('lines as thin as they were', () => {
+      modelOffset()?.set(from);
+      lastThicken = null;
+    });
     refreshThinMarks();
     const notice = updateThinNotice({ quiet: true });
     liveRegion.textContent = `Undone. Offset is back to ${offsetWords(from)}.${notice ? ` ${notice}` : ''}`;
@@ -3939,8 +4110,14 @@ export function createSvgPrepWorkspace(containerEl) {
       liveRegion.textContent = nothing;
       return;
     }
-    lastIgnore = { rows, roles: rows.map((i) => roles[i]) };
-    applyRole(rows, 'ignore');
+    const label =
+      rows.length === 1
+        ? '1 thin shape turned off'
+        : `${rows.length} thin shapes turned off`;
+    step(label, () => {
+      lastIgnore = { rows, roles: rows.map((i) => roles[i]) };
+      applyRole(rows, 'ignore');
+    });
     refs.undoIgnoreBtn.disabled = false;
     const sentence =
       rows.length === 1
@@ -3958,9 +4135,11 @@ export function createSvgPrepWorkspace(containerEl) {
       if (!groups.has(role)) groups.set(role, []);
       groups.get(role).push(i);
     });
-    for (const [role, rows] of groups) applyRole(rows, role);
     const n = lastIgnore.rows.length;
-    lastIgnore = null;
+    step('thin shapes turned back on', () => {
+      for (const [role, rows] of groups) applyRole(rows, role);
+      lastIgnore = null;
+    });
     // Pressed, it turns itself off: focus to the button that does the reverse.
     disableKeepingFocus(refs.undoIgnoreBtn, refs.ignoreThinBtn);
     const sentence =
@@ -4134,36 +4313,24 @@ export function createSvgPrepWorkspace(containerEl) {
       close();
     } else if (btn.dataset.action === 'reset') {
       if (currentAnalysis) {
-        roles = liveElements.map((el) => {
-          let role = el.autoRole || 'ignore';
-          if (currentAnalysis.isCompoundPathOnly && role !== 'ignore') {
-            role = 'foreground';
+        step('Reset', () => {
+          roles = liveElements.map((el) => {
+            let role = el.autoRole || 'ignore';
+            if (currentAnalysis.isCompoundPathOnly && role !== 'ignore') {
+              role = 'foreground';
+            }
+            return role;
+          });
+          offsets = liveElements.map(() => 0);
+          // The layers go back to 1 with the rest, or Reset would leave a
+          // stack standing that the sentence never mentions. A column of ones
+          // is no stack: the summary says so again and Apply emits none.
+          if (layersEnabled && layerCount > 0) {
+            layers = liveElements.map(() => 1);
+            layersTouched = false;
           }
-          return role;
+          syncRows();
         });
-        offsets = liveElements.map(() => 0);
-        // The layers go back to 1 with the rest, or Reset would leave a
-        // stack standing that the sentence never mentions.
-        if (layersEnabled && layerCount > 0) layers = liveElements.map(() => 1);
-        const items = refs.objects.querySelectorAll('.svg-prep-object');
-        items.forEach((item, i) => {
-          const role = roles[i];
-          syncRow(item, i);
-          const offsetInput = item.querySelector('.svg-prep-offset-input');
-          if (offsetInput) {
-            offsetInput.value = '0';
-            offsetInput.disabled = role === 'ignore';
-          }
-        });
-        if (layersEnabled && layerCount > 0) {
-          // A column of ones is no stack: the summary says so again
-          // and Apply emits none.
-          layersTouched = false;
-          updateLayerSummary();
-          refreshLayerPaint();
-        }
-        renderRoleLayer();
-        requestResultPreview();
       }
       // The sentence names what the editor has.
       liveRegion.textContent =
@@ -4322,6 +4489,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
     currentCallbacks = callbacks;
     lastThicken = null;
+    lastIgnore = null;
     currentSourceName = callbacks.sourceName || null;
     hostMode = callbacks.mode === 'file' ? 'file' : 'parameter';
     hosted = callbacks.hosted === true;
@@ -4330,7 +4498,10 @@ export function createSvgPrepWorkspace(containerEl) {
       onPictureWalk: callbacks.onPictureWalk,
       onSelectionChange: callbacks.onSelectionChange,
       onDeleteKey: callbacks.onDeleteKey,
+      onHistoryChange: callbacks.onHistoryChange,
     };
+    offsetStep = null;
+    history.clear();
     walkIndex = null;
     swallowClick = false;
     pictureView.setTool('select');
@@ -4494,7 +4665,9 @@ export function createSvgPrepWorkspace(containerEl) {
         })
       ) {
         openedAsLeft = {
-          on: classified.filter((el) => el.role !== 'ignore' && el.pathData)
+          on: classified.filter((el) => el.role === 'foreground' && el.pathData)
+            .length,
+          cutOut: classified.filter((el) => el.role === 'hole' && el.pathData)
             .length,
           off: classified.filter((el) => el.role === 'ignore').length,
         };
@@ -4524,6 +4697,7 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.objects.addEventListener('change', handleRoleChange);
     refs.objects.addEventListener('change', handleChoiceChange);
     refs.objects.addEventListener('input', handleOffsetChange);
+    refs.objects.addEventListener('focusout', handleOffsetDone);
     refs.designWidthInput.addEventListener('input', handleDesignWidthChange);
     refs.thinInput.addEventListener('input', measureThickness);
     refs.footer.addEventListener('click', handleFooterClick);
@@ -4624,11 +4798,14 @@ export function createSvgPrepWorkspace(containerEl) {
     refs.objects.removeEventListener('change', handleRoleChange);
     refs.objects.removeEventListener('change', handleChoiceChange);
     refs.objects.removeEventListener('input', handleOffsetChange);
+    refs.objects.removeEventListener('focusout', handleOffsetDone);
     refs.designWidthInput.removeEventListener('input', handleDesignWidthChange);
     refs.thinInput.removeEventListener('input', measureThickness);
     thickness = null;
     lastIgnore = null;
     lastThicken = null;
+    offsetStep = null;
+    history.clear();
     refs.undoIgnoreBtn.disabled = true;
     clearTimeout(thinNoticeQuietTimer);
     thinNoticeQuietTimer = null;
@@ -4767,6 +4944,14 @@ export function createSvgPrepWorkspace(containerEl) {
     getLayerAssignments,
     /** The rows selected, in the list's own numbering. */
     getSelectedIndices: () => [...selected],
+    /**
+     * Take the last change to the shapes back, or bring it again.
+     * @returns {{label: string}|null} What it was; null when there is none
+     */
+    undo: () => moveInHistory('undo'),
+    redo: () => moveInHistory('redo'),
+    canUndo: () => history.canUndo(),
+    canRedo: () => history.canRedo(),
     /** Select exactly these rows; the hosting editor says so itself. */
     setSelectedIndices: (indices) => {
       selectionAnchor = null;

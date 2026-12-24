@@ -1200,7 +1200,7 @@ test.describe('the draft map', () => {
     ).toHaveText(`Area: ${areas - before} shapes on.`);
     await page
       .locator(
-        '#drawingEditorSurface .drawing-editor-history [data-action="undo"]'
+        '#drawingEditorSurface .drawing-editor-history [data-action="undo"]:visible'
       )
       .click();
     expect(await onAreas()).toBe(before);
