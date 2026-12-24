@@ -18,7 +18,7 @@ on:
 jobs:
   # Edge E2E tests - Tier 1 browser.
   #
-  # The suite runs as four shards side by side, each with the whole ceiling
+  # The suite runs as six shards side by side, each with the whole ceiling
   # below, so a shard that comes close to the ceiling calls for another
   # shard rather than a bigger ceiling. The summary job after this one gives
   # the lane a single check name, whatever the shard count.
@@ -28,7 +28,7 @@ jobs:
   # There are no serial-mode describes in tests/e2e, so nothing depends on
   # two cases landing on the same machine.
   e2e-tests-edge:
-    name: E2E Tests (Edge ${{ matrix.shard }}/4)
+    name: E2E Tests (Edge ${{ matrix.shard }}/6)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -37,10 +37,9 @@ jobs:
       # is in one half or both is most of the diagnosis.
       fail-fast: false
       matrix:
-        # Four: the cost model put two Edge shards at 43.7 projected
-        # minutes, past any honest ceiling, and three at 34.9 of 35 once the
-        # suite grew again.
-        shard: [1, 2, 3, 4]
+        # Six: with four, green runs took 22 to 32 minutes a shard and a slow
+        # runner reached the 40-minute clock with 11 to 27 tests not started.
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: Checkout code
@@ -96,7 +95,7 @@ jobs:
           fi
           npx playwright install ffmpeg
       
-      - name: Run E2E tests (Edge shard ${{ matrix.shard }} of 4)
+      - name: Run E2E tests (Edge shard ${{ matrix.shard }} of 6)
         # scripts/e2e-shard.mjs divides the files, as on Chromium and for the
         # same reason: Playwright's own --shard follows the alphabet, which
         # left this lane lopsided (32m32s against 15m14s on one green board).
@@ -104,8 +103,8 @@ jobs:
         # but the packing works off the ratios between files, and those are a
         # property of what the tests do rather than of the browser.
         run: |
-          FILES=$(node scripts/e2e-shard.mjs ${{ matrix.shard }} 4 msedge)
-          echo "shard ${{ matrix.shard }}/4 runs: $FILES"
+          FILES=$(node scripts/e2e-shard.mjs ${{ matrix.shard }} 6 msedge)
+          echo "shard ${{ matrix.shard }}/6 runs: $FILES"
           npx playwright test --project=msedge $FILES
         env:
           # Playwright's whole-run clock: 40 minutes, inside the 45-minute
