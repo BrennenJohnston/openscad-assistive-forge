@@ -122,6 +122,10 @@ export class StateManager {
     // A project's panel with work of its own for Undo to bring back, what
     // each step of the history kept of it, and whether that panel is writing.
     this.historyPartner = null;
+    // The settings and the panel's work as last saved in Saved Projects.
+    this.savedPoint = null;
+    // Asked at each save: what the open design's own panel keeps with it.
+    this.panelWork = null;
     this.partnerWork = new WeakMap();
     this.quietWrites = 0;
     // The parameters the step last shown can set in the controls as they
@@ -363,6 +367,7 @@ export class StateManager {
         defaults: this.state.defaults,
         manifestOrigin: this.state.manifestOrigin || null,
         mainFilePath: this.state.mainFilePath || null,
+        panel: this.panelWork?.() ?? null,
       };
 
       // A project of several files needs them all to open again. Past the
@@ -620,7 +625,78 @@ export class StateManager {
    * @returns {boolean}
    */
   hasUnsavedWork() {
+    if (this.savedPoint && this.matchesSavedPoint()) return false;
     return this.canUndo() || Boolean(this.historyPartner?.unsaved());
+  }
+
+  /**
+   * A design's own panel (the braille translation, the map maker) says what
+   * a saved project and a draft keep of it, as plain data.
+   * @param {(() => Object|null)|null} take - null when the panel has gone
+   */
+  setPanelWork(take) {
+    this.panelWork = take;
+  }
+
+  /**
+   * What a saved project keeps: the settings changed from the design's own,
+   * and its panel's work. The other settings follow the design, so a linked
+   * file edited elsewhere still decides them.
+   * @returns {{parameters: Object, panel: Object|null}}
+   */
+  projectSettings() {
+    const { parameters = {}, defaults = {} } = this.state;
+    return {
+      parameters: Object.fromEntries(
+        Object.entries(parameters).filter(
+          ([name, value]) =>
+            JSON.stringify(value) !== JSON.stringify(defaults[name])
+        )
+      ),
+      panel: this.panelWork?.() ?? null,
+    };
+  }
+
+  /** The settings, and a panel's work, as they stand when a save starts. */
+  projectPoint() {
+    return {
+      parameters: this.state.parameters,
+      work: this.historyPartner?.work(),
+      choices: this.historyPartner?.choices?.(),
+    };
+  }
+
+  /**
+   * The project was saved as it stood at `point`. Taken before the save, so
+   * a change made while it worked stays unsaved.
+   * @param {{parameters: Object, work: object|undefined}} point
+   */
+  markProjectSaved(point) {
+    this.savedPoint = point;
+    this.updateUndoRedoButtons();
+  }
+
+  /** Whether the settings, and a panel's work, are still as last saved. */
+  matchesSavedPoint() {
+    const { parameters, work, choices } = this.savedPoint;
+    const partner = this.historyPartner;
+    // What the panel writes by itself follows its work, compared below.
+    const own = new Set(partner?.own() || []);
+    const names = Object.keys({ ...parameters, ...this.state.parameters });
+    if (
+      names.some(
+        (name) =>
+          !own.has(name) &&
+          JSON.stringify(parameters[name]) !==
+            JSON.stringify(this.state.parameters[name])
+      )
+    )
+      return false;
+    return (
+      !partner ||
+      (partner.holds(work, parameters) &&
+        JSON.stringify(choices) === JSON.stringify(partner.choices?.()))
+    );
   }
 
   /**
@@ -628,6 +704,7 @@ export class StateManager {
    */
   clearHistory() {
     this.history.clear();
+    this.savedPoint = null;
     this.updateUndoRedoButtons();
   }
 

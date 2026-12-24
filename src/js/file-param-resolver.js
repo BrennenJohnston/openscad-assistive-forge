@@ -49,7 +49,11 @@ export function sanitizeUrlParams(extracted, urlParams) {
     }
 
     if (Array.isArray(schema.enum)) {
-      if (!schema.enum.includes(value)) {
+      // The parser gives each choice as { value, label }, its value as text.
+      const offered = schema.enum.some(
+        (choice) => String(choice?.value ?? choice) === String(value)
+      );
+      if (!offered) {
         adjustments[key] = { reason: 'enum', value, allowed: schema.enum };
         continue;
       }

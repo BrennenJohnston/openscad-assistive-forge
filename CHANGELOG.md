@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A saved project keeps its settings, with the text of a braille sign, card
+  or charm and the finished map of the Tactile Map Designer, and a backup
+  carries them to another device. Before, a project opened at the design's
+  own values.
+- A restored draft keeps the text of a braille sign, card or charm, and a
+  finished map.
+- A shared link keeps the choices made from a list. Before, each one went
+  back to the design's own.
+- The Main Page no longer warns about unsaved changes right after a save.
+
 ## [5.13.0] - 2026-12-22
 
 ### Added

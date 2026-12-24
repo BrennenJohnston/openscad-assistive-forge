@@ -171,6 +171,88 @@ function mountCardPanel(extra = {}) {
   initBraillePanel({ ...CARD_CONFIG, ...extra });
 }
 
+describe('a braille card saved in a project and opened again', () => {
+  const byId = (id) => document.getElementById(id);
+  const settledSoon = () =>
+    vi.waitFor(
+      () => expect(stateManager.projectSettings().panel.settled).toBe(true),
+      SETTLE
+    );
+
+  /** Save as a project does, take the panel down, and open both again. */
+  function openAgain(change = (kept) => kept) {
+    const { parameters, panel } = JSON.parse(
+      JSON.stringify(change(stateManager.projectSettings()))
+    );
+    destroyBraillePanel();
+    const { defaults } = stateManager.getState();
+    stateManager.setState({ parameters: { ...defaults, ...parameters } });
+    initBraillePanel(CARD_CONFIG, panel);
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mountCardPanel();
+    await settledSoon();
+  });
+
+  afterEach(() => {
+    destroyBraillePanel();
+    document.body.innerHTML = '';
+  });
+
+  it('has its text, its choices and its braille, not the starting text', async () => {
+    byId('brailleCapsToggle').checked = false;
+    byId('brailleAutoWrap').checked = false;
+    await typeText('Kitchen', () => expect(params().Line_2).toBe(''));
+    await settledSoon();
+    const saved = { ...params() };
+
+    openAgain();
+    await settledSoon();
+
+    expect(byId('brailleTextInput').value).toBe('Kitchen');
+    expect(byId('brailleCapsToggle').checked).toBe(false);
+    expect(byId('brailleAutoWrap').checked).toBe(false);
+    expect(params()).toEqual(saved);
+  });
+
+  it('keeps braille corrected by hand', async () => {
+    await typeBraille('⠿⠿⠿', () => expect(params().Line_1).toBe('⠿⠿⠿'));
+    await settledSoon();
+    openAgain();
+    await settledSoon();
+    expect(byId('brailleFieldInput').value).toBe('⠿⠿⠿');
+    expect(params().Line_1).toBe('⠿⠿⠿');
+    // Still the person's own: a change of the text leaves it alone.
+    byId('brailleTextInput').value = 'other';
+    byId('brailleTextInput').dispatchEvent(new Event('input'));
+    expect(byId('brailleFieldInput').value).toBe('⠿⠿⠿');
+  });
+
+  it('keeps a row changed in the Customizer after the text was laid out', async () => {
+    stateManager.setState({ parameters: { ...params(), Line_1: '⠓⠊' } });
+    openAgain();
+    await settledSoon();
+    expect(params().Line_1).toBe('⠓⠊');
+  });
+
+  it('lays out text saved before its braille was ready', async () => {
+    byId('brailleTextInput').value = 'Kitchen';
+    byId('brailleTextInput').dispatchEvent(new Event('input'));
+    const before = params().Line_1;
+    openAgain();
+    await settledSoon();
+    expect(params().Line_1).not.toBe(before);
+  });
+
+  it('follows text typed before its first layout has run', async () => {
+    openAgain();
+    const before = params().Line_1;
+    await typeText('Kitchen', () => expect(params().Line_1).not.toBe(before));
+  });
+});
+
 describe('braille panel card mode — braille editor (Unicode)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

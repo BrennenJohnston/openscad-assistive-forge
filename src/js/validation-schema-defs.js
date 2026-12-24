@@ -76,6 +76,7 @@ const draftStateSchema = {
       additionalProperties: { type: 'string' },
     },
     projectFilesLeftOut: { type: 'boolean' },
+    panel: { type: ['object', 'null'] },
   },
 };
 
@@ -165,6 +166,16 @@ const savedProjectSchema = {
     forkedFrom: { type: ['object', 'null'], default: null },
     // v2 sidecar: per-project UI preferences (Basic/Advanced mode + hidden panels)
     uiPreferences: { type: ['object', 'null'], default: null },
+    // The settings the person changed, by name, and what the design's own
+    // panel keeps; null in a project saved before they were kept.
+    settings: {
+      type: ['object', 'null'],
+      properties: {
+        parameters: { type: 'object' },
+        panel: { type: ['object', 'null'] },
+      },
+      default: null,
+    },
     sourceExampleKey: { type: ['string', 'null'], default: null },
     savedAt: { type: 'number', minimum: 0 },
     lastLoadedAt: { type: 'number', minimum: 0 },

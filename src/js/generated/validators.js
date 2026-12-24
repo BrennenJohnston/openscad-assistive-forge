@@ -510,6 +510,7 @@ const schema13 = {
     mainFilePath: { type: ['string', 'null'] },
     projectFiles: { type: 'object', additionalProperties: { type: 'string' } },
     projectFilesLeftOut: { type: 'boolean' },
+    panel: { type: ['object', 'null'] },
   },
 };
 function validate12(
@@ -911,8 +912,42 @@ function validate12(
         }
       }
     }
+    if (data.panel !== undefined) {
+      let data10 = data.panel;
+      if (
+        !(data10 && typeof data10 == 'object' && !Array.isArray(data10)) &&
+        data10 !== null
+      ) {
+        let coerced7 = undefined;
+        if (!(coerced7 !== undefined)) {
+          if (data10 === '' || data10 === 0 || data10 === false) {
+            coerced7 = null;
+          } else {
+            const err15 = {
+              instancePath: instancePath + '/panel',
+              schemaPath: '#/properties/panel/type',
+              keyword: 'type',
+              params: { type: schema13.properties.panel.type },
+              message: 'must be object,null',
+            };
+            if (vErrors === null) {
+              vErrors = [err15];
+            } else {
+              vErrors.push(err15);
+            }
+            errors++;
+          }
+        }
+        if (coerced7 !== undefined) {
+          data10 = coerced7;
+          if (data !== undefined) {
+            data['panel'] = coerced7;
+          }
+        }
+      }
+    }
   } else {
-    const err15 = {
+    const err16 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
@@ -920,9 +955,9 @@ function validate12(
       message: 'must be object',
     };
     if (vErrors === null) {
-      vErrors = [err15];
+      vErrors = [err16];
     } else {
-      vErrors.push(err15);
+      vErrors.push(err16);
     }
     errors++;
   }
@@ -1543,6 +1578,14 @@ const schema17 = {
     notes: { type: 'string', maxLength: 5000, default: '' },
     forkedFrom: { type: ['object', 'null'], default: null },
     uiPreferences: { type: ['object', 'null'], default: null },
+    settings: {
+      type: ['object', 'null'],
+      properties: {
+        parameters: { type: 'object' },
+        panel: { type: ['object', 'null'] },
+      },
+      default: null,
+    },
     sourceExampleKey: { type: ['string', 'null'], default: null },
     savedAt: { type: 'number', minimum: 0 },
     lastLoadedAt: { type: 'number', minimum: 0 },
@@ -1581,6 +1624,9 @@ function validate16(
     }
     if (data.uiPreferences === undefined) {
       data.uiPreferences = null;
+    }
+    if (data.settings === undefined) {
+      data.settings = null;
     }
     if (data.sourceExampleKey === undefined) {
       data.sourceExampleKey = null;
@@ -2542,24 +2588,22 @@ function validate16(
         }
       }
     }
-    let data18 = data.sourceExampleKey;
-    if (typeof data18 !== 'string' && data18 !== null) {
-      let dataType16 = typeof data18;
+    let data18 = data.settings;
+    if (
+      !(data18 && typeof data18 == 'object' && !Array.isArray(data18)) &&
+      data18 !== null
+    ) {
       let coerced16 = undefined;
       if (!(coerced16 !== undefined)) {
-        if (dataType16 == 'number' || dataType16 == 'boolean') {
-          coerced16 = '' + data18;
-        } else if (data18 === null) {
-          coerced16 = '';
-        } else if (data18 === '' || data18 === 0 || data18 === false) {
+        if (data18 === '' || data18 === 0 || data18 === false) {
           coerced16 = null;
         } else {
           const err42 = {
-            instancePath: instancePath + '/sourceExampleKey',
-            schemaPath: '#/properties/sourceExampleKey/type',
+            instancePath: instancePath + '/settings',
+            schemaPath: '#/properties/settings/type',
             keyword: 'type',
-            params: { type: schema17.properties.sourceExampleKey.type },
-            message: 'must be string,null',
+            params: { type: schema17.properties.settings.type },
+            message: 'must be object,null',
           };
           if (vErrors === null) {
             vErrors = [err42];
@@ -2572,24 +2616,114 @@ function validate16(
       if (coerced16 !== undefined) {
         data18 = coerced16;
         if (data !== undefined) {
-          data['sourceExampleKey'] = coerced16;
+          data['settings'] = coerced16;
+        }
+      }
+    }
+    if (data18 && typeof data18 == 'object' && !Array.isArray(data18)) {
+      if (data18.parameters !== undefined) {
+        let data19 = data18.parameters;
+        if (!(data19 && typeof data19 == 'object' && !Array.isArray(data19))) {
+          const err43 = {
+            instancePath: instancePath + '/settings/parameters',
+            schemaPath: '#/properties/settings/properties/parameters/type',
+            keyword: 'type',
+            params: { type: 'object' },
+            message: 'must be object',
+          };
+          if (vErrors === null) {
+            vErrors = [err43];
+          } else {
+            vErrors.push(err43);
+          }
+          errors++;
+        }
+      }
+      if (data18.panel !== undefined) {
+        let data20 = data18.panel;
+        if (
+          !(data20 && typeof data20 == 'object' && !Array.isArray(data20)) &&
+          data20 !== null
+        ) {
+          let coerced17 = undefined;
+          if (!(coerced17 !== undefined)) {
+            if (data20 === '' || data20 === 0 || data20 === false) {
+              coerced17 = null;
+            } else {
+              const err44 = {
+                instancePath: instancePath + '/settings/panel',
+                schemaPath: '#/properties/settings/properties/panel/type',
+                keyword: 'type',
+                params: {
+                  type: schema17.properties.settings.properties.panel.type,
+                },
+                message: 'must be object,null',
+              };
+              if (vErrors === null) {
+                vErrors = [err44];
+              } else {
+                vErrors.push(err44);
+              }
+              errors++;
+            }
+          }
+          if (coerced17 !== undefined) {
+            data20 = coerced17;
+            if (data18 !== undefined) {
+              data18['panel'] = coerced17;
+            }
+          }
+        }
+      }
+    }
+    let data21 = data.sourceExampleKey;
+    if (typeof data21 !== 'string' && data21 !== null) {
+      let dataType18 = typeof data21;
+      let coerced18 = undefined;
+      if (!(coerced18 !== undefined)) {
+        if (dataType18 == 'number' || dataType18 == 'boolean') {
+          coerced18 = '' + data21;
+        } else if (data21 === null) {
+          coerced18 = '';
+        } else if (data21 === '' || data21 === 0 || data21 === false) {
+          coerced18 = null;
+        } else {
+          const err45 = {
+            instancePath: instancePath + '/sourceExampleKey',
+            schemaPath: '#/properties/sourceExampleKey/type',
+            keyword: 'type',
+            params: { type: schema17.properties.sourceExampleKey.type },
+            message: 'must be string,null',
+          };
+          if (vErrors === null) {
+            vErrors = [err45];
+          } else {
+            vErrors.push(err45);
+          }
+          errors++;
+        }
+      }
+      if (coerced18 !== undefined) {
+        data21 = coerced18;
+        if (data !== undefined) {
+          data['sourceExampleKey'] = coerced18;
         }
       }
     }
     if (data.savedAt !== undefined) {
-      let data19 = data.savedAt;
-      if (!(typeof data19 == 'number' && isFinite(data19))) {
-        let dataType17 = typeof data19;
-        let coerced17 = undefined;
-        if (!(coerced17 !== undefined)) {
+      let data22 = data.savedAt;
+      if (!(typeof data22 == 'number' && isFinite(data22))) {
+        let dataType19 = typeof data22;
+        let coerced19 = undefined;
+        if (!(coerced19 !== undefined)) {
           if (
-            dataType17 == 'boolean' ||
-            data19 === null ||
-            (dataType17 == 'string' && data19 && data19 == +data19)
+            dataType19 == 'boolean' ||
+            data22 === null ||
+            (dataType19 == 'string' && data22 && data22 == +data22)
           ) {
-            coerced17 = +data19;
+            coerced19 = +data22;
           } else {
-            const err43 = {
+            const err46 = {
               instancePath: instancePath + '/savedAt',
               schemaPath: '#/properties/savedAt/type',
               keyword: 'type',
@@ -2597,23 +2731,23 @@ function validate16(
               message: 'must be number',
             };
             if (vErrors === null) {
-              vErrors = [err43];
+              vErrors = [err46];
             } else {
-              vErrors.push(err43);
+              vErrors.push(err46);
             }
             errors++;
           }
         }
-        if (coerced17 !== undefined) {
-          data19 = coerced17;
+        if (coerced19 !== undefined) {
+          data22 = coerced19;
           if (data !== undefined) {
-            data['savedAt'] = coerced17;
+            data['savedAt'] = coerced19;
           }
         }
       }
-      if (typeof data19 == 'number' && isFinite(data19)) {
-        if (data19 < 0 || isNaN(data19)) {
-          const err44 = {
+      if (typeof data22 == 'number' && isFinite(data22)) {
+        if (data22 < 0 || isNaN(data22)) {
+          const err47 = {
             instancePath: instancePath + '/savedAt',
             schemaPath: '#/properties/savedAt/minimum',
             keyword: 'minimum',
@@ -2621,28 +2755,28 @@ function validate16(
             message: 'must be >= 0',
           };
           if (vErrors === null) {
-            vErrors = [err44];
+            vErrors = [err47];
           } else {
-            vErrors.push(err44);
+            vErrors.push(err47);
           }
           errors++;
         }
       }
     }
     if (data.lastLoadedAt !== undefined) {
-      let data20 = data.lastLoadedAt;
-      if (!(typeof data20 == 'number' && isFinite(data20))) {
-        let dataType18 = typeof data20;
-        let coerced18 = undefined;
-        if (!(coerced18 !== undefined)) {
+      let data23 = data.lastLoadedAt;
+      if (!(typeof data23 == 'number' && isFinite(data23))) {
+        let dataType20 = typeof data23;
+        let coerced20 = undefined;
+        if (!(coerced20 !== undefined)) {
           if (
-            dataType18 == 'boolean' ||
-            data20 === null ||
-            (dataType18 == 'string' && data20 && data20 == +data20)
+            dataType20 == 'boolean' ||
+            data23 === null ||
+            (dataType20 == 'string' && data23 && data23 == +data23)
           ) {
-            coerced18 = +data20;
+            coerced20 = +data23;
           } else {
-            const err45 = {
+            const err48 = {
               instancePath: instancePath + '/lastLoadedAt',
               schemaPath: '#/properties/lastLoadedAt/type',
               keyword: 'type',
@@ -2650,23 +2784,23 @@ function validate16(
               message: 'must be number',
             };
             if (vErrors === null) {
-              vErrors = [err45];
+              vErrors = [err48];
             } else {
-              vErrors.push(err45);
+              vErrors.push(err48);
             }
             errors++;
           }
         }
-        if (coerced18 !== undefined) {
-          data20 = coerced18;
+        if (coerced20 !== undefined) {
+          data23 = coerced20;
           if (data !== undefined) {
-            data['lastLoadedAt'] = coerced18;
+            data['lastLoadedAt'] = coerced20;
           }
         }
       }
-      if (typeof data20 == 'number' && isFinite(data20)) {
-        if (data20 < 0 || isNaN(data20)) {
-          const err46 = {
+      if (typeof data23 == 'number' && isFinite(data23)) {
+        if (data23 < 0 || isNaN(data23)) {
+          const err49 = {
             instancePath: instancePath + '/lastLoadedAt',
             schemaPath: '#/properties/lastLoadedAt/minimum',
             keyword: 'minimum',
@@ -2674,16 +2808,16 @@ function validate16(
             message: 'must be >= 0',
           };
           if (vErrors === null) {
-            vErrors = [err46];
+            vErrors = [err49];
           } else {
-            vErrors.push(err46);
+            vErrors.push(err49);
           }
           errors++;
         }
       }
     }
   } else {
-    const err47 = {
+    const err50 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
@@ -2691,9 +2825,9 @@ function validate16(
       message: 'must be object',
     };
     if (vErrors === null) {
-      vErrors = [err47];
+      vErrors = [err50];
     } else {
-      vErrors.push(err47);
+      vErrors.push(err50);
     }
     errors++;
   }
@@ -2741,6 +2875,14 @@ const schema18 = {
       notes: { type: 'string', maxLength: 5000, default: '' },
       forkedFrom: { type: ['object', 'null'], default: null },
       uiPreferences: { type: ['object', 'null'], default: null },
+      settings: {
+        type: ['object', 'null'],
+        properties: {
+          parameters: { type: 'object' },
+          panel: { type: ['object', 'null'] },
+        },
+        default: null,
+      },
       sourceExampleKey: { type: ['string', 'null'], default: null },
       savedAt: { type: 'number', minimum: 0 },
       lastLoadedAt: { type: 'number', minimum: 0 },
@@ -2800,6 +2942,9 @@ function validate17(
         }
         if (data0.uiPreferences === undefined) {
           data0.uiPreferences = null;
+        }
+        if (data0.settings === undefined) {
+          data0.settings = null;
         }
         if (data0.sourceExampleKey === undefined) {
           data0.sourceExampleKey = null;
@@ -3767,26 +3912,22 @@ function validate17(
             }
           }
         }
-        let data19 = data0.sourceExampleKey;
-        if (typeof data19 !== 'string' && data19 !== null) {
-          let dataType16 = typeof data19;
+        let data19 = data0.settings;
+        if (
+          !(data19 && typeof data19 == 'object' && !Array.isArray(data19)) &&
+          data19 !== null
+        ) {
           let coerced16 = undefined;
           if (!(coerced16 !== undefined)) {
-            if (dataType16 == 'number' || dataType16 == 'boolean') {
-              coerced16 = '' + data19;
-            } else if (data19 === null) {
-              coerced16 = '';
-            } else if (data19 === '' || data19 === 0 || data19 === false) {
+            if (data19 === '' || data19 === 0 || data19 === false) {
               coerced16 = null;
             } else {
               const err43 = {
-                instancePath: instancePath + '/' + i0 + '/sourceExampleKey',
-                schemaPath: '#/items/properties/sourceExampleKey/type',
+                instancePath: instancePath + '/' + i0 + '/settings',
+                schemaPath: '#/items/properties/settings/type',
                 keyword: 'type',
-                params: {
-                  type: schema18.items.properties.sourceExampleKey.type,
-                },
-                message: 'must be string,null',
+                params: { type: schema18.items.properties.settings.type },
+                message: 'must be object,null',
               };
               if (vErrors === null) {
                 vErrors = [err43];
@@ -3799,24 +3940,125 @@ function validate17(
           if (coerced16 !== undefined) {
             data19 = coerced16;
             if (data0 !== undefined) {
-              data0['sourceExampleKey'] = coerced16;
+              data0['settings'] = coerced16;
+            }
+          }
+        }
+        if (data19 && typeof data19 == 'object' && !Array.isArray(data19)) {
+          if (data19.parameters !== undefined) {
+            let data20 = data19.parameters;
+            if (
+              !(data20 && typeof data20 == 'object' && !Array.isArray(data20))
+            ) {
+              const err44 = {
+                instancePath: instancePath + '/' + i0 + '/settings/parameters',
+                schemaPath:
+                  '#/items/properties/settings/properties/parameters/type',
+                keyword: 'type',
+                params: { type: 'object' },
+                message: 'must be object',
+              };
+              if (vErrors === null) {
+                vErrors = [err44];
+              } else {
+                vErrors.push(err44);
+              }
+              errors++;
+            }
+          }
+          if (data19.panel !== undefined) {
+            let data21 = data19.panel;
+            if (
+              !(
+                data21 &&
+                typeof data21 == 'object' &&
+                !Array.isArray(data21)
+              ) &&
+              data21 !== null
+            ) {
+              let coerced17 = undefined;
+              if (!(coerced17 !== undefined)) {
+                if (data21 === '' || data21 === 0 || data21 === false) {
+                  coerced17 = null;
+                } else {
+                  const err45 = {
+                    instancePath: instancePath + '/' + i0 + '/settings/panel',
+                    schemaPath:
+                      '#/items/properties/settings/properties/panel/type',
+                    keyword: 'type',
+                    params: {
+                      type: schema18.items.properties.settings.properties.panel
+                        .type,
+                    },
+                    message: 'must be object,null',
+                  };
+                  if (vErrors === null) {
+                    vErrors = [err45];
+                  } else {
+                    vErrors.push(err45);
+                  }
+                  errors++;
+                }
+              }
+              if (coerced17 !== undefined) {
+                data21 = coerced17;
+                if (data19 !== undefined) {
+                  data19['panel'] = coerced17;
+                }
+              }
+            }
+          }
+        }
+        let data22 = data0.sourceExampleKey;
+        if (typeof data22 !== 'string' && data22 !== null) {
+          let dataType18 = typeof data22;
+          let coerced18 = undefined;
+          if (!(coerced18 !== undefined)) {
+            if (dataType18 == 'number' || dataType18 == 'boolean') {
+              coerced18 = '' + data22;
+            } else if (data22 === null) {
+              coerced18 = '';
+            } else if (data22 === '' || data22 === 0 || data22 === false) {
+              coerced18 = null;
+            } else {
+              const err46 = {
+                instancePath: instancePath + '/' + i0 + '/sourceExampleKey',
+                schemaPath: '#/items/properties/sourceExampleKey/type',
+                keyword: 'type',
+                params: {
+                  type: schema18.items.properties.sourceExampleKey.type,
+                },
+                message: 'must be string,null',
+              };
+              if (vErrors === null) {
+                vErrors = [err46];
+              } else {
+                vErrors.push(err46);
+              }
+              errors++;
+            }
+          }
+          if (coerced18 !== undefined) {
+            data22 = coerced18;
+            if (data0 !== undefined) {
+              data0['sourceExampleKey'] = coerced18;
             }
           }
         }
         if (data0.savedAt !== undefined) {
-          let data20 = data0.savedAt;
-          if (!(typeof data20 == 'number' && isFinite(data20))) {
-            let dataType17 = typeof data20;
-            let coerced17 = undefined;
-            if (!(coerced17 !== undefined)) {
+          let data23 = data0.savedAt;
+          if (!(typeof data23 == 'number' && isFinite(data23))) {
+            let dataType19 = typeof data23;
+            let coerced19 = undefined;
+            if (!(coerced19 !== undefined)) {
               if (
-                dataType17 == 'boolean' ||
-                data20 === null ||
-                (dataType17 == 'string' && data20 && data20 == +data20)
+                dataType19 == 'boolean' ||
+                data23 === null ||
+                (dataType19 == 'string' && data23 && data23 == +data23)
               ) {
-                coerced17 = +data20;
+                coerced19 = +data23;
               } else {
-                const err44 = {
+                const err47 = {
                   instancePath: instancePath + '/' + i0 + '/savedAt',
                   schemaPath: '#/items/properties/savedAt/type',
                   keyword: 'type',
@@ -3824,23 +4066,23 @@ function validate17(
                   message: 'must be number',
                 };
                 if (vErrors === null) {
-                  vErrors = [err44];
+                  vErrors = [err47];
                 } else {
-                  vErrors.push(err44);
+                  vErrors.push(err47);
                 }
                 errors++;
               }
             }
-            if (coerced17 !== undefined) {
-              data20 = coerced17;
+            if (coerced19 !== undefined) {
+              data23 = coerced19;
               if (data0 !== undefined) {
-                data0['savedAt'] = coerced17;
+                data0['savedAt'] = coerced19;
               }
             }
           }
-          if (typeof data20 == 'number' && isFinite(data20)) {
-            if (data20 < 0 || isNaN(data20)) {
-              const err45 = {
+          if (typeof data23 == 'number' && isFinite(data23)) {
+            if (data23 < 0 || isNaN(data23)) {
+              const err48 = {
                 instancePath: instancePath + '/' + i0 + '/savedAt',
                 schemaPath: '#/items/properties/savedAt/minimum',
                 keyword: 'minimum',
@@ -3848,28 +4090,28 @@ function validate17(
                 message: 'must be >= 0',
               };
               if (vErrors === null) {
-                vErrors = [err45];
+                vErrors = [err48];
               } else {
-                vErrors.push(err45);
+                vErrors.push(err48);
               }
               errors++;
             }
           }
         }
         if (data0.lastLoadedAt !== undefined) {
-          let data21 = data0.lastLoadedAt;
-          if (!(typeof data21 == 'number' && isFinite(data21))) {
-            let dataType18 = typeof data21;
-            let coerced18 = undefined;
-            if (!(coerced18 !== undefined)) {
+          let data24 = data0.lastLoadedAt;
+          if (!(typeof data24 == 'number' && isFinite(data24))) {
+            let dataType20 = typeof data24;
+            let coerced20 = undefined;
+            if (!(coerced20 !== undefined)) {
               if (
-                dataType18 == 'boolean' ||
-                data21 === null ||
-                (dataType18 == 'string' && data21 && data21 == +data21)
+                dataType20 == 'boolean' ||
+                data24 === null ||
+                (dataType20 == 'string' && data24 && data24 == +data24)
               ) {
-                coerced18 = +data21;
+                coerced20 = +data24;
               } else {
-                const err46 = {
+                const err49 = {
                   instancePath: instancePath + '/' + i0 + '/lastLoadedAt',
                   schemaPath: '#/items/properties/lastLoadedAt/type',
                   keyword: 'type',
@@ -3877,23 +4119,23 @@ function validate17(
                   message: 'must be number',
                 };
                 if (vErrors === null) {
-                  vErrors = [err46];
+                  vErrors = [err49];
                 } else {
-                  vErrors.push(err46);
+                  vErrors.push(err49);
                 }
                 errors++;
               }
             }
-            if (coerced18 !== undefined) {
-              data21 = coerced18;
+            if (coerced20 !== undefined) {
+              data24 = coerced20;
               if (data0 !== undefined) {
-                data0['lastLoadedAt'] = coerced18;
+                data0['lastLoadedAt'] = coerced20;
               }
             }
           }
-          if (typeof data21 == 'number' && isFinite(data21)) {
-            if (data21 < 0 || isNaN(data21)) {
-              const err47 = {
+          if (typeof data24 == 'number' && isFinite(data24)) {
+            if (data24 < 0 || isNaN(data24)) {
+              const err50 = {
                 instancePath: instancePath + '/' + i0 + '/lastLoadedAt',
                 schemaPath: '#/items/properties/lastLoadedAt/minimum',
                 keyword: 'minimum',
@@ -3901,16 +4143,16 @@ function validate17(
                 message: 'must be >= 0',
               };
               if (vErrors === null) {
-                vErrors = [err47];
+                vErrors = [err50];
               } else {
-                vErrors.push(err47);
+                vErrors.push(err50);
               }
               errors++;
             }
           }
         }
       } else {
-        const err48 = {
+        const err51 = {
           instancePath: instancePath + '/' + i0,
           schemaPath: '#/items/type',
           keyword: 'type',
@@ -3918,15 +4160,15 @@ function validate17(
           message: 'must be object',
         };
         if (vErrors === null) {
-          vErrors = [err48];
+          vErrors = [err51];
         } else {
-          vErrors.push(err48);
+          vErrors.push(err51);
         }
         errors++;
       }
     }
   } else {
-    const err49 = {
+    const err52 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
@@ -3934,9 +4176,9 @@ function validate17(
       message: 'must be array',
     };
     if (vErrors === null) {
-      vErrors = [err49];
+      vErrors = [err52];
     } else {
-      vErrors.push(err49);
+      vErrors.push(err52);
     }
     errors++;
   }

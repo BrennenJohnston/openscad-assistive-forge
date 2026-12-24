@@ -2849,19 +2849,21 @@ async function initApp() {
           Object.keys(linkResult.projectFiles).length > 0
             ? new Map(Object.entries(linkResult.projectFiles))
             : null;
+        const record = await getProject(linkResult.id);
         await fileHandler.handleFile(
           { name: linkResult.originalName },
           linkResult.mainContent,
           projectFilesMap,
           projectFilesMap ? linkResult.mainRelPath : null,
           'saved',
-          linkResult.projectName
+          linkResult.projectName,
+          { startingSettings: record?.settings }
         );
+        stateManager.markProjectSaved(stateManager.projectPoint());
 
         // Apply per-project UI preferences from the record (same contract as
-        // loadSavedProject): cheap, because folder-link records are tiny.
+        // loadSavedProject).
         try {
-          const record = await getProject(linkResult.id);
           if (record?.uiPreferences != null) {
             getUIModeController().importPreferences(record.uiPreferences, {
               applyImmediately: true,
@@ -3252,7 +3254,12 @@ async function initApp() {
           files ? mainFilePath : null,
           'saved',
           files ? draftToRestore.fileName : null,
-          { startingValues: draftToRestore.parameters }
+          {
+            startingSettings: {
+              parameters: draftToRestore.parameters,
+              panel: draftToRestore.panel,
+            },
+          }
         );
         updateStatus(
           draftToRestore.projectFilesLeftOut
@@ -3657,6 +3664,7 @@ async function initApp() {
         ? Object.fromEntries(projectFiles)
         : null;
       const savedContent = state.uploadedFile.content;
+      const savedPoint = stateManager.projectPoint();
       const result = await updateProject({
         id: currentSavedProjectId,
         content: savedContent,
@@ -3664,8 +3672,10 @@ async function initApp() {
           projectFilesObj !== null
             ? JSON.stringify(projectFilesObj)
             : undefined,
+        settings: stateManager.projectSettings(),
       });
       if (result.success) {
+        stateManager.markProjectSaved(savedPoint);
         // The dirty flag means "differs from the saved project", so
         // saving — and only saving — clears it, and only for what this save
         // stored: typing done while it worked stays unsaved.
@@ -9673,6 +9683,7 @@ if (rounded) {
 
       const origin = state.manifestOrigin;
       const projectName = state.uploadedFile.name.replace('.scad', '');
+      const savedPoint = stateManager.projectPoint();
       const forkedFrom = origin
         ? {
             manifestUrl: origin.url,
@@ -9706,6 +9717,7 @@ if (rounded) {
                 projectFilesObj !== null
                   ? JSON.stringify(projectFilesObj)
                   : undefined,
+              settings: stateManager.projectSettings(),
             });
             if (result.success) {
               currentSavedProjectId = duplicate.id;
@@ -9723,6 +9735,7 @@ if (rounded) {
               content: state.uploadedFile.content,
               projectFiles: projectFilesObj,
               forkedFrom,
+              settings: stateManager.projectSettings(),
             });
             if (result.success) {
               currentSavedProjectId = result.id;
@@ -9741,6 +9754,7 @@ if (rounded) {
             content: state.uploadedFile.content,
             projectFiles: projectFilesObj,
             forkedFrom,
+            settings: stateManager.projectSettings(),
           });
           if (result.success) {
             currentSavedProjectId = result.id;
@@ -9751,6 +9765,7 @@ if (rounded) {
           }
         }
 
+        stateManager.markProjectSaved(savedPoint);
         manifestSaveCopyBtn.textContent = 'Saved!';
         updateStatus('Local copy saved');
         announceImmediate('Local copy saved to browser storage');

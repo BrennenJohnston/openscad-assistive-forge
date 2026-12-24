@@ -991,6 +991,7 @@ export async function exportProjectsBackup() {
         overlayFiles: project.overlayFiles || {},
         presets: project.presets || [],
         uiPreferences,
+        settings: project.settings ?? null,
       };
       zip.file(
         `${projectDir}/project.json`,
@@ -1118,6 +1119,7 @@ export async function exportSingleProject(projectId) {
       overlayFiles: project.overlayFiles || {},
       presets: project.presets || [],
       uiPreferences,
+      settings: project.settings ?? null,
     };
 
     zip.file(
@@ -1296,6 +1298,7 @@ export async function importProjectsBackup(file) {
           projectFiles,
           notes: projectMeta.notes || '',
           folderId: newFolderId,
+          settings: projectMeta.settings ?? null,
         });
 
         if (saveResult.success) {

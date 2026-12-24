@@ -751,16 +751,20 @@ function saveToLocalStorage(projects) {
 /**
  * localStorage has a ~5-10MB quota and JSON.stringify on huge projectFiles
  * strings OOMs the tab. Return a metadata-only copy when the serialized map
- * exceeds the LS budget; the full data lives in IndexedDB.
+ * exceeds the LS budget; the full data lives in IndexedDB. A setting can
+ * hold a whole picture, so the settings count against the same budget.
  */
 function stripLargeProjectFilesForLS(project) {
   const pfLen =
     typeof project.projectFiles === 'string' ? project.projectFiles.length : 0;
-  if (pfLen <= LS_MAX_PROJECT_FILES_BYTES) return project;
+  const settingsLen = project.settings
+    ? JSON.stringify(project.settings).length
+    : 0;
+  if (pfLen + settingsLen <= LS_MAX_PROJECT_FILES_BYTES) return project;
   console.warn(
-    `[Saved Projects] Project files too large for localStorage (${(pfLen / 1024 / 1024).toFixed(1)}MB); keeping a metadata-only copy there`
+    `[Saved Projects] Project too large for localStorage (${((pfLen + settingsLen) / 1024 / 1024).toFixed(1)}MB); keeping a metadata-only copy there`
   );
-  return { ...project, projectFiles: null };
+  return { ...project, projectFiles: null, settings: null };
 }
 
 /**
@@ -873,6 +877,8 @@ async function discardPartialSave(id) {
  * @param {Object} [options.projectFiles] - Optional: zip files map
  * @param {string} [options.notes] - Optional: user notes
  * @param {string} [options.folderId] - Optional: parent folder ID (null = root)
+ * @param {{parameters: Object, panel: Object|null}|null} [options.settings] -
+ *   What StateManager.projectSettings() gave
  * @returns {Promise<{success: boolean, id?: string, error?: string, reported?: boolean}>}
  *   `reported` is true when the failure was already shown to the person.
  */
@@ -890,6 +896,7 @@ export async function saveProject({
   sourceExampleKey = null,
   folderRef = null,
   fileSummary = null,
+  settings = null,
 }) {
   try {
     await ensureInitialized();
@@ -962,6 +969,7 @@ export async function saveProject({
       notes: notes || '',
       forkedFrom: forkedFrom || null,
       uiPreferences: uiPreferences || null, // v2: per-project UI preferences sidecar
+      settings: settings || null,
       sourceExampleKey: sourceExampleKey || null,
       savedAt: now,
       lastLoadedAt: now,
@@ -1015,7 +1023,8 @@ export async function saveProject({
         const projectForLS = stripLargeProjectFilesForLS(project);
         const contentLost =
           useBatchedStorage ||
-          projectForLS.projectFiles !== project.projectFiles;
+          projectForLS.projectFiles !== project.projectFiles ||
+          projectForLS.settings !== project.settings;
         if (contentLost) {
           // Batched or stripped contents never reach localStorage, so the
           // save failed: keep nothing, or a record would open without its
@@ -1207,6 +1216,8 @@ export async function touchProject(id) {
  * @param {string} [options.kind] - New project kind
  * @param {string|null} [options.folderRef] - Handle-store key for folder-link projects
  * @param {Object|null} [options.fileSummary] - {fileCount, totalBytes} snapshot
+ * @param {{parameters: Object, panel: Object|null}|null} [options.settings] -
+ *   What StateManager.projectSettings() gave
  * @returns {Promise<{success: boolean, error?: string}>}
  */
 export async function updateProject({
@@ -1220,6 +1231,7 @@ export async function updateProject({
   kind,
   folderRef,
   fileSummary,
+  settings,
 }) {
   try {
     await ensureInitialized();
@@ -1271,6 +1283,9 @@ export async function updateProject({
     }
     if (fileSummary !== undefined) {
       record.fileSummary = fileSummary || null;
+    }
+    if (settings !== undefined) {
+      record.settings = settings || null;
     }
 
     // Once a project is batched it stays batched: re-inlining a hydrated map

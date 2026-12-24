@@ -989,6 +989,53 @@ describe('State Management', () => {
       expect(state.hasUnsavedWork()).toBe(false)
     })
 
+    it('has nothing to lose once the project is saved, until something changes again', () => {
+      const heard = []
+      state.onUnsavedWork = () => heard.push(state.hasUnsavedWork())
+      state.setHistoryPartner(partner({ unsaved: () => true }))
+      change({ width: 60 })
+      state.markProjectSaved(state.projectPoint())
+      expect(heard.at(-1)).toBe(false)
+      change({ width: 70 })
+      expect(state.hasUnsavedWork()).toBe(true)
+      change({ width: 60 })
+      expect(state.hasUnsavedWork()).toBe(false)
+      work = { name: 'another map' }
+      expect(state.hasUnsavedWork()).toBe(true)
+    })
+
+    it('keeps a change made while the save worked as unsaved', () => {
+      change({ width: 60 })
+      const point = state.projectPoint()
+      change({ width: 70 })
+      state.markProjectSaved(point)
+      expect(state.hasUnsavedWork()).toBe(true)
+    })
+
+    it('forgets the save when another file opens', () => {
+      change({ width: 60 })
+      state.markProjectSaved(state.projectPoint())
+      state.clearHistory()
+      change({ width: 65 })
+      state.undo()
+      state.redo()
+      expect(state.hasUnsavedWork()).toBe(true)
+    })
+
+    it('keeps with a project only the settings changed from the design', () => {
+      state.setState({
+        parameters: { width: 72, label: '', drawing: { name: 'a.svg', data: 'x' } },
+        defaults: { width: 50, label: '', drawing: null },
+      })
+      const parameters = { width: 72, drawing: { name: 'a.svg', data: 'x' } }
+      expect(state.projectSettings()).toEqual({ parameters, panel: null })
+      state.setPanelWork(() => ({ text: 'Kitchen' }))
+      expect(state.projectSettings()).toEqual({
+        parameters,
+        panel: { text: 'Kitchen' },
+      })
+    })
+
     it('gives the panel what it kept at each step, back and on again', () => {
       state.setHistoryPartner(partner())
       const [first, second] = [work, { name: 'second' }]
