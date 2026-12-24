@@ -653,17 +653,19 @@ check each set's license before you share what you make.
 
 ### Editing a drawing with no design open
 
-You do not need an OpenSCAD project to use the editor. Two doors open it on a
+You do not need an OpenSCAD project to use the editor. Three doors open it on a
 file of its own:
 
+- the upload area on the welcome screen: drop the drawing or photo there, or
+  choose it;
 - the **Edit a drawing or photo** line inside **Explore Features &
   Accessibility** on the welcome screen, and
 - **Design > Open a drawing in the editor…**, once a design is open.
 
-Both accept an SVG or a photo saved as PNG or JPG. A photo is traced first, the
-same way a photo dropped into a file parameter is. The editor then opens on it
-with **Save edited SVG** as its main action, and the file you save is named
-after the one you opened -- `bird-drawing.png` comes back as
+All of them accept an SVG, a DXF or a photo saved as PNG or JPG. A photo is
+traced first, the same way a photo dropped into a file parameter is. The editor
+then opens on it with **Save edited SVG** as its main action, and the file you
+save is named after the one you opened -- `bird-drawing.png` comes back as
 `bird-drawing-edited.svg`.
 
 Nothing is uploaded anywhere. The tracing, the editing and the saving all happen

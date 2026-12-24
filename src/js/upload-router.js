@@ -15,16 +15,29 @@ export const DROP_KIND = {
   ZIP: 'zip',
   STL: 'stl',
   PRESET_JSON: 'preset-json',
+  DRAWING: 'drawing',
   FOLDER: 'folder',
   MULTI: 'multi',
   UNSUPPORTED: 'unsupported',
 };
+
+/** What the drawing editor opens: a drawing, or a photo to trace. */
+export const DRAWING_EDITOR_EXTENSIONS = [
+  'svg',
+  'dxf',
+  'png',
+  'jpg',
+  'jpeg',
+  'bmp',
+  'gif',
+];
 
 const EXT_KIND = new Map([
   ['scad', DROP_KIND.SCAD],
   ['zip', DROP_KIND.ZIP],
   ['stl', DROP_KIND.STL],
   ['json', DROP_KIND.PRESET_JSON],
+  ...DRAWING_EDITOR_EXTENSIONS.map((ext) => [ext, DROP_KIND.DRAWING]),
 ]);
 
 function extensionOf(name) {
@@ -37,7 +50,7 @@ function extensionOf(name) {
  * @returns {string}
  */
 export function describeAccepted() {
-  return '.scad model · .zip project · project folder · .stl (view only) · .json presets';
+  return '.scad model · .zip project · project folder · .stl (view only) · .json presets · drawing or photo (opens in the drawing editor)';
 }
 
 /**
@@ -45,7 +58,7 @@ export function describeAccepted() {
  * @returns {string}
  */
 export function acceptAttribute() {
-  return '.scad,.zip,.stl,.json';
+  return `.${[...EXT_KIND.keys()].join(',.')}`;
 }
 
 /**
