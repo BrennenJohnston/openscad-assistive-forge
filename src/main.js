@@ -10320,8 +10320,7 @@ if (rounded) {
 
   /**
    * Draw the Customizer for the open project, wired the way every redraw is:
-   * each change is recorded for Undo, clears the preset selection and asks
-   * for a preview.
+   * each change clears the preset selection and asks for a preview.
    * @param {Object|null} [values] - The values to show; null shows the state's
    */
   function renderCustomizer(values = null) {
@@ -10329,7 +10328,6 @@ if (rounded) {
       stateManager.getState().schema,
       document.getElementById('parametersContainer'),
       (changed) => {
-        stateManager.recordParameterState();
         stateManager.setState({ parameters: changed });
         clearPresetSelection(changed);
         if (autoPreviewController && stateManager.getState().uploadedFile) {
@@ -10875,7 +10873,6 @@ if (rounded) {
         nextSchema,
         parametersContainer,
         (values) => {
-          stateManager.recordParameterState();
           stateManager.setState({ parameters: values });
           clearPresetSelection(values);
           if (autoPreviewController) {
@@ -16448,7 +16445,6 @@ if (rounded) {
       state.schema,
       parametersContainer,
       (values) => {
-        stateManager.recordParameterState();
         stateManager.setState({ parameters: values });
         clearPresetSelection(values);
         if (autoPreviewController && state.uploadedFile) {
