@@ -7,44 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.14.0] - 2026-12-24
+
+### Added
+
+- The drawing editor has Undo and Redo, as buttons and with Ctrl+Z and Ctrl+Y.
+  Ctrl+Z there no longer changes the design behind it.
+- A drawing or photo dropped or chosen on the Main Page opens in the drawing
+  editor.
+- After a first visit, every built-in example opens without a connection.
+- In the braille tools, a line under the two dot height settings says how high
+  the dots rise and what is allowed.
+
+### Changed
+
+- The app asks to save a new file after its first good drawing, not before.
+- A typed number past a setting's limit is held to it, and a line says so.
+- Settings that change nothing yet are hidden in the cylinder, the cable
+  organizer, the honeycomb and the map maker.
+- On a touch screen every control is at least 44 px in both directions.
+- The finer choices of Export Quality are called Smoother, Smoother still and
+  Smoothest. The files are the same.
+- Preferences and Keys show only what applies, and keys a browser keeps for
+  itself are marked "(installed app only)".
+
 ### Fixed
 
-- A saved project keeps its settings, with the text of a braille sign, card
-  or charm and the finished map of the Tactile Map Designer, and a backup
-  carries them to another device. Before, a project opened at the design's
-  own values.
-- A restored draft keeps the text of a braille sign, card or charm, and a
-  finished map.
-- A shared link keeps the choices made from a list. Before, each one went
-  back to the design's own.
-- Save writes a connected folder's code, companion files and presets into the
-  folder. It said "saved" and kept only the settings. A file changed on both
-  sides is asked about first.
-- The Main Page no longer warns about unsaved changes right after a save.
-- `$fa` and `$fs` set in an included file or a library are used, in the
-  preview and in the file made, as desktop OpenSCAD does. Before, only the
-  main file's counted, and curves came out coarser.
-- After a new Export Quality is chosen, the button goes back to Generate and
-  the file is made at that quality. It handed over the earlier file again.
-- Files made from the Export menu follow Export Quality.
-- PDF in the Export menu is shown as unavailable, with the reason. The engine
-  cannot write PDF, so it failed for every model.
-- Reloading the page while the engine starts keeps the design and settings of
-  the link. Recovery mode opens only after two starts in a row that did not
-  finish, keeps the address, and lasts that visit alone; it turned automatic
-  preview off and the quality down for good.
-- A value typed in the code is used even when its control was moved before:
-  the last one touched wins, and the status line says so. The typed value was
-  ignored without a word.
-- F4 to F7 and Ctrl+S work with the cursor in the code editor or a text field.
-- One Undo takes back a whole drag of a slider, or a held arrow key. It took
-  one press for each step on the way.
-- Reload asks before it drops changed settings, and the braille, charm and map
-  panels stay after it.
-- A reference image comes back where it was put when its project is opened
-  again.
-- A backup of saved projects holds their presets. A preset already on the
-  device is never replaced by one from a backup.
+- A saved project, a draft, a backup and a shared link keep every setting,
+  with braille text, finished maps, presets and the reference image.
+- Save writes a connected folder's files into the folder. It said "saved" and
+  kept only the settings.
+- `$fa` and `$fs` in an included file count, as in desktop OpenSCAD, and every
+  export follows Export Quality.
+- PDF in the Export menu is shown as unavailable, with the reason. It failed
+  for every model.
+- A value typed in the code counts even when its control was moved before.
+- One Undo takes back a whole drag of a slider, and Reload asks before it
+  drops changes.
+- A start that is interrupted keeps the link's design. A file chosen or a
+  button pressed before the app is ready is kept too.
+- Drawings made of outlines print as they look, and a DXF arrives solid.
+- A charm or plate with the largest corner radius is drawn round. It vanished.
+- The drawing editor shows the whole drawing at every size of window.
+- A map's plates go edge to edge, its preview shows the level colors and the
+  small symbols, and a symbol missing from your own set gets the basic shape.
+  The map's frame moves by up to 5.45 mm.
+- A place map can be made from a file with no address and no internet.
+- A failed preview, an empty file, a bad link and a bad preset file say what
+  went wrong and what to try.
+- Cancel stops the drawing under way at once.
+- File > Publish shows a manifest its own steps can open.
+- The memory figure, the triangle count and the storage line are right.
+- The tutorials can be done by keyboard, and shortcuts work from every field.
+- Every control can be reached at 250 % zoom and more, on a phone held
+  sideways, and in a contrast theme of the system.
+- The guides name the buttons, menus and keys as they are.
+
+### Removed
+
+- Two Cable Organizer settings for labels that its model never used.
 
 ## [5.13.0] - 2026-12-22
 
