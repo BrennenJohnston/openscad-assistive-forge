@@ -1476,9 +1476,9 @@ function createSliderControl(param, onChange) {
     : param.maximum;
   input.step = param.step || 1;
   input.value = param.default;
-  input.setAttribute('aria-valuemin', param.minimum);
-  input.setAttribute('aria-valuemax', param.maximum);
-  input.setAttribute('aria-valuenow', param.default);
+  // No aria-value* here: they win over the value and range the browser reports
+  // for a slider by itself, and a screen reader then hears the first ones for
+  // good.
   input.setAttribute('aria-label', `${formatParamName(param)} slider`);
 
   // Create editable spinbox for precise value entry
@@ -1534,7 +1534,6 @@ function createSliderControl(param, onChange) {
     // Update both controls bidirectionally
     if (source !== 'slider') {
       input.value = parsedValue;
-      input.setAttribute('aria-valuenow', parsedValue);
     }
     if (source !== 'spinbox') {
       spinbox.value = parsedValue;

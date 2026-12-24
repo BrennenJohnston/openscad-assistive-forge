@@ -22,7 +22,11 @@ describe('shortcuts pressed while typing', () => {
     document.body.innerHTML = `
       <input id="field" type="text" />
       <div class="cm-editor"><textarea id="code"></textarea></div>
+      <input id="slider" type="range" />
+      <input id="tick" type="checkbox" />
+      <select id="list"><option>zebra</option></select>
       <div role="dialog" aria-modal="true"><input id="asked" type="text" />
+        <input id="askedTick" type="checkbox" />
         <div id="paramPanel"><input id="drawer" type="text" /></div></div>`;
     kb = new KeyboardConfig();
     kb.init();
@@ -81,5 +85,44 @@ describe('shortcuts pressed while typing', () => {
     press('#field', { key: 'F5' });
     expect(order).toEqual(['applied', 'preview']);
     expect(document.activeElement).toBe(field);
+  });
+
+  it.each(['#slider', '#tick', '#list'])(
+    'undo runs from %s, where nobody types',
+    (place) => {
+      const undo = vi.fn();
+      kb.on('undo', undo);
+      const control = document.querySelector(place);
+      control.focus();
+      const left = vi.fn();
+      control.addEventListener('blur', left);
+      expect(press(place, { key: 'z', ctrlKey: true }).defaultPrevented).toBe(
+        true
+      );
+      expect(undo).toHaveBeenCalledTimes(1);
+      // Leaving it and coming back would have a screen reader read it again.
+      expect(left).not.toHaveBeenCalled();
+    }
+  );
+
+  it("leaves a control's own keys to it", () => {
+    const ran = vi.fn();
+    for (const [action, key] of [
+      ['focusMode', 'f'],
+      ['altViewSmaller', '-'],
+    ]) {
+      kb.on(action, ran);
+      for (const place of ['#slider', '#tick', '#list']) {
+        expect(press(place, { key }).defaultPrevented, place + key).toBe(false);
+      }
+    }
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('does not run from a control in a dialog', () => {
+    const undo = vi.fn();
+    kb.on('undo', undo);
+    press('#askedTick', { key: 'z', ctrlKey: true });
+    expect(undo).not.toHaveBeenCalled();
   });
 });
