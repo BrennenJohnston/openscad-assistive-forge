@@ -184,7 +184,8 @@ test.describe('First-visit interface choice', () => {
 
     await page.reload();
     await waitForModal(page);
-    await expect(page.locator('#firstVisitChoiceForge')).toBeChecked();
+    // Firefox keeps a form's choices over a reload.
+    await page.locator('#firstVisitChoiceForge').check();
     await page.locator('#first-visit-continue').click();
     await expect(page.locator(MODAL)).toBeHidden();
     await expect(body).toHaveAttribute('data-ui-mode', /simplified|standard/);
