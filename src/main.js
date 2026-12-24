@@ -338,6 +338,7 @@ import {
 } from './js/classic-layout-controller.js';
 import { tabIdFor, DOCK_PANELS } from './js/classic-dock-model.js';
 import { initFontListPanel } from './js/font-list-panel.js';
+import { fontNotes } from './js/font-notes.js';
 import { initViewportControlPanel } from './js/viewport-control-panel.js';
 import { initAnimatePanel, getAnimatePanel } from './js/animate-panel.js';
 import { initClassicStatusBar } from './js/classic-status-bar.js';
@@ -4702,9 +4703,9 @@ async function initApp() {
               label: 'Export Quality',
               items: [
                 { label: 'Model default', value: 'model' },
-                { label: 'Low (fast)', value: 'low' },
-                { label: 'Medium (balanced)', value: 'medium' },
-                { label: 'High (smooth)', value: 'high' },
+                { label: 'Smoother', value: 'low' },
+                { label: 'Smoother still', value: 'medium' },
+                { label: 'Smoothest', value: 'high' },
               ].map((opt) => ({
                 type: 'radio',
                 label: opt.label,
@@ -15981,7 +15982,13 @@ if (rounded) {
    */
   function updateConsoleOutput(output, { append = false } = {}) {
     if (!output || output.trim() === '') return;
-    const normalizedOutput = normalizeOpenSCADConsoleOutput(output);
+    const { uploadedFile, parameters } = stateManager.getState();
+    const normalizedOutput = [
+      normalizeOpenSCADConsoleOutput(output),
+      ...(append ? [] : fontNotes(uploadedFile?.content, parameters)),
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     if (!append) {
       // Append-only log (desktop parity): mark a new render section instead

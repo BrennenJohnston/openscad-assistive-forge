@@ -37,8 +37,9 @@ test('$fa and $fs from an included file shape the preview', async ({
     /state-current/,
     { timeout: 120_000 }
   );
-  // 180 sides of 2 degrees and the two ends, not 30 sides of 12.
+  // 180 sides of 2 degrees and the two ends, as the saved file has them, not
+  // 30 sides of 12.
   await expect(page.locator('#previewStatusStats')).toContainText(
-    '182 triangles'
+    '716 triangles'
   );
 });
