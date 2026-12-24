@@ -49,6 +49,8 @@ for (const look of ['dark', 'light']) {
       colorScheme: look,
       contextOptions: { forcedColors: 'active' },
       viewport: { width: 1280, height: 720 },
+      // At its own size a hairline is blurred into a paler color than it has.
+      deviceScaleFactor: 2,
     });
 
     test.beforeEach(async ({ page }) => {
