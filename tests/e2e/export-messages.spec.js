@@ -1,7 +1,6 @@
 /**
- * What File > Export says and saves: a PDF of a 3D model is refused in words
- * that point at the formats that work, once; downloaded files are named for
- * the project and the day.
+ * What File > Export says and saves: downloaded files are named for the
+ * project and the day.
  *
  * @license GPL-3.0-or-later
  */
@@ -41,28 +40,6 @@ async function exportAs(page, label) {
     .filter({ has: page.getByText(label, { exact: true }) })
     .click();
 }
-
-test('a PDF of a 3D model points at SVG and DXF, said once', async ({
-  page,
-}) => {
-  await openBox(page);
-  const mark = await announcementMark(page);
-  await exportAs(page, 'Export as PDF…');
-  const toast = page.locator('.error-toast').last();
-  await expect(toast).toContainText(
-    'PDF export needs a 2D model. For this 3D model, export SVG or DXF, which offer an approximate outline.'
-  );
-  await page.waitForTimeout(1_000);
-  // A screen reader hears the announcer and the message's own alert alike.
-  const said = [
-    ...(await announcementsSince(page, mark)).map((a) => a.text),
-    ...(await page.locator('.error-toast[role="alert"]').allTextContents()),
-  ];
-  expect(
-    said.filter((text) => /PDF export/i.test(text)),
-    JSON.stringify(said)
-  ).toHaveLength(1);
-});
 
 test('downloads are named for the project and the day; the STL kinds apart', async ({
   page,

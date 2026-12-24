@@ -3983,12 +3983,7 @@ async function initApp() {
         return false;
       }
       console.error(`[Export] ${formatName} render failed:`, error);
-      // A PDF has no approximate outline to offer, unlike SVG and DXF, and
-      // the engine's refusal named a setting this model may not have.
-      const message =
-        format === 'pdf' && error?.code === 'MODEL_NOT_2D'
-          ? 'PDF export needs a 2D model. For this 3D model, export SVG or DXF, which offer an approximate outline.'
-          : error.message || String(error);
+      const message = error.message || String(error);
       updateStatus(`${formatName} export failed: ${message}`, 'error', {
         announce: false,
       });
@@ -4068,6 +4063,8 @@ async function initApp() {
 
   const THREEMF_UNAVAILABLE_REASON =
     '3MF export is not available in this browser build. Export as STL or OBJ instead. Most slicers accept both.';
+  const PDF_UNAVAILABLE_REASON =
+    'PDF export is not available in this browser build. Export as SVG instead. A browser can open it and print it to PDF.';
   const RECENT_UNAVAILABLE_REASON =
     'Not saved in this browser. Open the file again to reload it';
   const OPEN_IN_NEW_WINDOW_REASON =
@@ -4243,7 +4240,8 @@ async function initApp() {
       ['dxf', 'Export as DXF\u2026', {}],
       ['svg', 'Export as SVG\u2026', {}],
       ['csg', 'Export as CSG\u2026', {}],
-      ['pdf', 'Export as PDF\u2026', {}],
+      // The engine is built without its PDF writer and refuses every model.
+      ['pdf', 'Export as PDF\u2026', {}, PDF_UNAVAILABLE_REASON],
     ];
 
     const exportItems = [

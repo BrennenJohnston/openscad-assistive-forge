@@ -245,6 +245,7 @@ To move a project to another device, export it as a ZIP from the Saved Projects 
 | **AMF** | `.amf` | Multi-material printing |
 | **SVG** | `.svg` | Laser cutting (2D only) |
 | **DXF** | `.dxf` | CNC/laser cutting (2D only) |
+| **PDF** | `.pdf` | Not available in this browser build. Export as SVG, open it in a browser and print it to PDF |
 
 ### Export Process
 
