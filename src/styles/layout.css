@@ -2103,17 +2103,16 @@ body[data-app-surface='welcome'] #uiModeToggle {
 /*
  * No memory bar: the WASM runtime does not expose a real memory limit, so
  * a percentage would be invented. The indicator shows an absolute MB value
- * only; the warning/critical classes color the text when the absolute heap
- * exceeds the threshold.
+ * only; the warning/critical classes color it at the memory monitor's levels.
  */
 
-/* Warning state (~819 MB+ allocated) */
+/* The monitor's warning level */
 .memory-indicator.warning .memory-mb,
 .memory-indicator.warning .memory-text {
   color: var(--color-warning, #ffc107);
 }
 
-/* Critical state (~950 MB+ allocated) */
+/* The monitor's critical level and above */
 .memory-indicator.critical .memory-mb,
 .memory-indicator.critical .memory-text {
   color: var(--color-error, #dc3545);

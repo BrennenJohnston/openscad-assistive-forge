@@ -1176,6 +1176,25 @@ async function initApp() {
     window.history.replaceState({}, document.title, cleanUrl.toString());
   }
 
+  /** A closed notice had the focus: on to the next control, not the body. */
+  function focusNextAfter(notice) {
+    getFocusableElements(document.body)
+      .find(
+        (el) =>
+          !notice.contains(el) &&
+          notice.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      ?.focus();
+  }
+
+  function closeMemoryBanner() {
+    const banner = document.getElementById('memoryBanner');
+    if (!banner) return;
+    const hadFocus = banner.contains(document.activeElement);
+    banner.dataset.visible = 'false';
+    if (hadFocus) focusNextAfter(banner);
+  }
+
   // Memory Monitor: Track memory usage and graceful degradation
   // Will be connected to render controller after WASM init
   // Note: Monitor is initialized here and callbacks fire on state changes
@@ -1184,8 +1203,10 @@ async function initApp() {
    * Update memory UI elements based on current state
    * @param {string} state - Memory state (normal, warning, critical, emergency)
    * @param {Object} usage - Memory usage info
+   * @param {boolean} [previewTurnedOff] - this change turned automatic
+   *   preview off
    */
-  function updateMemoryUI(state, usage) {
+  function updateMemoryUI(state, usage, previewTurnedOff = false) {
     const badge = document.getElementById('memoryStatusBadge');
     const badgeText = document.getElementById('memoryStatusText');
     const banner = document.getElementById('memoryBanner');
@@ -1208,21 +1229,37 @@ async function initApp() {
 
     // Update banner for critical/emergency states
     if (state === 'critical' || state === 'emergency') {
+      // Nothing to turn off when automatic preview is off already.
+      const turnOff = document.getElementById('memoryBannerDisableAuto');
+      if (turnOff) turnOff.hidden = !autoPreviewEnabled;
       banner.dataset.state = state;
       banner.dataset.visible = 'true';
 
       if (bannerText) {
         if (state === 'emergency') {
-          bannerText.textContent =
-            'Critical memory usage! Auto-preview disabled. Please save your work immediately.';
+          bannerText.textContent = previewTurnedOff
+            ? 'Critical memory usage! Auto-preview disabled. Please save your work immediately.'
+            : 'Critical memory usage! Please save your work immediately.';
         } else {
           bannerText.textContent =
             'High memory usage detected. Consider reducing model complexity or saving your work.';
         }
       }
     } else {
-      banner.dataset.visible = 'false';
+      closeMemoryBanner();
     }
+  }
+
+  let memoryTurnedPreviewOff = false;
+
+  /**
+   * After a drawing that took much memory, with the preview quality on Auto:
+   * the previews of the next two minutes are drawn in Fast.
+   */
+  function drawFastForAWhile() {
+    if (previewQualityMode !== 'auto') return;
+    autoPreviewHints.forceFastUntil = Date.now() + AUTO_PREVIEW_FORCE_FAST_MS;
+    adaptivePreviewMemo = { key: null, info: null };
   }
 
   const _memoryMonitor = initMemoryMonitor({
@@ -1233,21 +1270,24 @@ async function initApp() {
     onCritical: (usage) => {
       console.log(`[Memory] Critical state: ${usage.heapMB}MB`);
       updateMemoryUI('critical', usage);
+      drawFastForAWhile();
     },
     onEmergency: (usage) => {
       console.log(`[Memory] Emergency state: ${usage.heapMB}MB`);
-      updateMemoryUI('emergency', usage);
-      _announceError(
-        `Memory emergency: usage at ${usage.heapMB} megabytes. Auto-preview has been disabled.`
-      );
-      // Disable auto-preview at emergency level
-      if (typeof autoPreviewUserEnabled !== 'undefined') {
+      // Once a visit: a person who turns automatic preview on again has
+      // decided. Their saved choice is not touched.
+      const turnOff = autoPreviewEnabled && !memoryTurnedPreviewOff;
+      if (turnOff) {
+        memoryTurnedPreviewOff = true;
         autoPreviewUserEnabled = false;
-        const autoPreviewToggle = document.getElementById('autoPreviewToggle');
-        if (autoPreviewToggle) {
-          autoPreviewToggle.checked = false;
-        }
+        autoPreviewEnabled = false;
+        autoPreviewController?.setEnabled(false, 'user');
+        const toggle = document.getElementById('autoPreviewToggle');
+        if (toggle) toggle.checked = false;
       }
+      // The banner is an alert: it speaks for itself, so nothing else does.
+      updateMemoryUI('emergency', usage, turnOff);
+      drawFastForAWhile();
     },
     onRecovery: (usage) => {
       console.log(`[Memory] Recovered to normal: ${usage.heapMB}MB`);
@@ -1261,10 +1301,7 @@ async function initApp() {
   // Memory banner action handlers
   document
     .getElementById('memoryBannerDismiss')
-    ?.addEventListener('click', () => {
-      const banner = document.getElementById('memoryBanner');
-      if (banner) banner.dataset.visible = 'false';
-    });
+    ?.addEventListener('click', closeMemoryBanner);
 
   document.getElementById('memoryBannerSave')?.addEventListener('click', () => {
     // This banner tells the user to save immediately, so the button has to
@@ -1376,9 +1413,6 @@ async function initApp() {
   let previewStatusBar = null;
   let previewStatusText = null;
   let previewStatusStats = null;
-
-  // CRITICAL: Declare memoryPollInterval early to avoid TDZ in startMemoryPolling()
-  let memoryPollInterval = null;
 
   // CRITICAL: Import validation constants early to avoid TDZ in handleFile()
   let FILE_SIZE_LIMITS = null;
@@ -6519,31 +6553,11 @@ async function initApp() {
         () => stateManager.getState().uploadedFile?.name || null
       );
 
-      // Set up memory warning callback
-      renderController.setMemoryWarningCallback((memoryInfo) => {
-        console.warn(
-          `[Memory] High usage: ${memoryInfo.usedMB} MB allocated to the OpenSCAD engine`
-        );
-        // Update memory indicator
-        updateMemoryIndicator(memoryInfo);
-        // Feed into MemoryMonitor for badge updates
-        const monitor = _getMemoryMonitor();
-        if (monitor) {
-          monitor.updateFromWorker(memoryInfo);
-        }
-        showMemoryWarning(memoryInfo);
-        if (previewQualityMode === 'auto') {
-          autoPreviewHints.forceFastUntil =
-            Date.now() + AUTO_PREVIEW_FORCE_FAST_MS;
-          adaptivePreviewMemo = { key: null, info: null };
-          if (autoPreviewController) {
-            autoPreviewController.clearPreviewCache();
-            const state = stateManager.getState();
-            if (state?.uploadedFile) {
-              autoPreviewController.onParameterChange(state.parameters);
-            }
-          }
-        }
+      // The engine's memory, read once after each render. The monitor says
+      // when a level is passed; the figure is written either way.
+      renderController.setMemoryCallback((memoryInfo) => {
+        const state = _memoryMonitor?.updateFromWorker(memoryInfo);
+        updateMemoryIndicator(memoryInfo, state);
       });
 
       // Handle capability detection - notify user about performance limitations
@@ -6611,7 +6625,6 @@ async function initApp() {
         // can wait for it without race-prone overlay checks.
         document.body.setAttribute('data-wasm-ready', 'true');
         // Start memory usage polling
-        startMemoryPolling();
         return true;
       } catch (error) {
         console.error('Failed to initialize OpenSCAD WASM:', error);
@@ -6734,185 +6747,28 @@ async function initApp() {
   }
 
   /**
-   * Show memory usage warning notification
-   * @param {Object} memoryInfo - Memory usage info from worker
+   * Write the engine's memory beside the preview's figures.
+   * @param {Object} memoryInfo - the worker's reading
+   * @param {string} [state] - the level it stands at
    */
-  function showMemoryWarning(memoryInfo) {
-    // Remove any existing warning
-    const existingWarning = document.getElementById('memoryWarning');
-    if (existingWarning) {
-      existingWarning.remove();
-    }
-
-    const warning = document.createElement('div');
-    warning.id = 'memoryWarning';
-    warning.className = 'memory-warning';
-    warning.setAttribute('role', 'alert');
-    warning.innerHTML = `
-      <div class="memory-warning-content">
-        <span class="memory-warning-icon">⚠️</span>
-        <div class="memory-warning-text">
-          <strong>High Memory Usage</strong>
-          <p>Memory allocated to the OpenSCAD engine: ${memoryInfo.usedMB} MB</p>
-          <p class="memory-warning-hint">
-            This warning is about the OpenSCAD engine’s allocated memory (it may stay high until the engine is restarted).
-            If you also see an error like “produces no geometry”, fix that first. Memory may not be the cause.
-          </p>
-          <div class="memory-warning-actions" role="group" aria-label="Memory warning actions">
-            <button type="button" class="btn btn-sm btn-outline" data-action="preview-fast">
-              Use Fast preview
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="export-low">
-              Set Export quality: Low
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="focus-resolution">
-              Find resolution setting
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="restart-engine">
-              Restart engine
-            </button>
-          </div>
-        </div>
-        <button class="btn btn-sm btn-outline memory-warning-dismiss" aria-label="Dismiss warning">×</button>
-      </div>
-    `;
-
-    document.body.appendChild(warning);
-
-    // Handle dismiss
-    warning
-      .querySelector('.memory-warning-dismiss')
-      .addEventListener('click', () => {
-        warning.remove();
-      });
-
-    // Action buttons
-    warning.addEventListener('click', async (e) => {
-      const btn = e.target?.closest?.('button[data-action]');
-      if (!btn) return;
-      const action = btn.dataset.action;
-
-      if (action === 'preview-fast') {
-        const select = document.getElementById('previewQualitySelect');
-        if (select) {
-          select.value = 'fast';
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          updateStatus('Preview quality set to Fast', 'success');
-        }
-      } else if (action === 'export-low') {
-        setExportQualityMode('low');
-        updateStatus('Export quality set to Low', 'success');
-      } else if (action === 'focus-resolution') {
-        const candidates = [
-          '$fn',
-          'smoothness_of_circles_and_arcs',
-          '$fa',
-          '$fs',
-        ];
-        let found = false;
-        for (const name of candidates) {
-          const res = focusParameter(name);
-          if (res.found) {
-            updateStatus(`Adjust "${name}" to reduce resolution`, 'info');
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
-          updateStatus(
-            'Try searching parameters for “$fn”, “smoothness”, “resolution”, or “quality”.',
-            'info'
-          );
-        }
-      } else if (action === 'restart-engine') {
-        try {
-          if (renderController) {
-            updateStatus('Restarting engine...', 'info');
-            await renderController.restart();
-            updateStatus('Engine restarted. Try generating again.', 'success');
-          }
-        } catch (err) {
-          console.error('Failed to restart engine:', err);
-          updateStatus(
-            'Could not restart engine. Try refreshing the page.',
-            'error'
-          );
-        }
-      }
-    });
-
-    // Auto-dismiss after 15 seconds
-    setTimeout(() => {
-      if (warning.parentElement) {
-        warning.remove();
-      }
-    }, 15000);
-  }
-
-  /**
-   * Provide actionable guidance for configuration-dependent “no geometry” errors.
-   * Returns true if it handled the error.
-   */
-  function updateMemoryIndicator(memoryInfo) {
+  function updateMemoryIndicator(memoryInfo, state = _MemoryState.NORMAL) {
     const indicator = document.getElementById('memoryIndicator');
     const text = document.getElementById('memoryText');
-
     if (!indicator || !memoryInfo) return;
 
-    // The indicator is a polite live region and NVDA says its tooltip
-    // whenever it is written, so a poll that finds the same value must leave
-    // the text, the classes and the tooltip untouched.
-    if (indicator.classList.contains('hidden')) {
-      indicator.classList.remove('hidden');
-    }
-
     const usedMB = memoryInfo.usedMB || 0;
-    const label = `${usedMB} MB`;
-    if (text && text.textContent !== label) {
-      text.textContent = label;
-    }
-
-    // No fictional percent. Warning state is driven by an absolute-MB
-    // threshold so the indicator turns "warning" only when the WASM heap
-    // buffer is genuinely large. The MemoryMonitor decides the badge
-    // separately via memoryInfo.usedMB.
-    indicator.classList.toggle('critical', usedMB >= 950);
-    indicator.classList.toggle('warning', usedMB >= 819 && usedMB < 950);
+    const high = state === _MemoryState.WARNING;
+    const veryHigh =
+      state === _MemoryState.CRITICAL || state === _MemoryState.EMERGENCY;
+    if (text) text.textContent = `${usedMB} MB`;
+    indicator.classList.remove('hidden');
+    indicator.classList.toggle('critical', veryHigh);
+    indicator.classList.toggle('warning', high);
 
     const tips = [`${usedMB} MB allocated to the OpenSCAD engine`];
-    if (usedMB >= 950) {
-      tips.unshift('Memory very high. Consider refreshing');
-    } else if (usedMB >= 819) {
-      tips.unshift('Memory usage elevated');
-    }
-    const tip = tips.join('\n');
-    if (indicator.title !== tip) {
-      indicator.title = tip;
-    }
-  }
-
-  // memoryPollInterval is declared at the top of initApp() to avoid TDZ
-  function startMemoryPolling() {
-    if (memoryPollInterval) return;
-
-    memoryPollInterval = setInterval(async () => {
-      if (renderController && renderController.ready) {
-        try {
-          const memoryInfo = await renderController.getMemoryUsage();
-          if (memoryInfo && memoryInfo.available !== false) {
-            updateMemoryIndicator(memoryInfo);
-            // Feed worker memory data into the MemoryMonitor so the
-            // badge reflects actual WASM heap, not main-thread JS heap.
-            const monitor = _getMemoryMonitor();
-            if (monitor) {
-              monitor.updateFromWorker(memoryInfo);
-            }
-          }
-        } catch (_e) {
-          // Silently ignore polling errors
-        }
-      }
-    }, 10000);
+    if (veryHigh) tips.unshift('Memory usage very high');
+    else if (high) tips.unshift('Memory usage elevated');
+    indicator.title = tips.join('\n');
   }
 
   function handleConfigDependencyError(error) {
@@ -7554,15 +7410,7 @@ async function initApp() {
     const closeRecoveryBanner = () => {
       const hadFocus = recoveryBanner.contains(document.activeElement);
       recoveryBanner.classList.add('hidden');
-      if (!hadFocus) return;
-      // On to the next control rather than the page body.
-      getFocusableElements(document.body)
-        .find(
-          (el) =>
-            recoveryBanner.compareDocumentPosition(el) &
-            Node.DOCUMENT_POSITION_FOLLOWING
-        )
-        ?.focus();
+      if (hadFocus) focusNextAfter(recoveryBanner);
     };
     document
       .getElementById('recoveryBannerAutoPreview')

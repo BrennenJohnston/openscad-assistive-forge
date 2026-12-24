@@ -118,6 +118,7 @@
                 <line x1="23" y1="10" x2="20" y2="10"></line>
                 <line x1="23" y1="14" x2="20" y2="14"></line>
               </svg>
+              <span class="sr-only">Memory usage is high:</span>
               <span id="memoryStatusText" class="memory-badge-text">--</span>
             </span>
             <a
@@ -5432,12 +5433,8 @@
                     does not expose; HEAP8.length is the allocated buffer
                     size, not used bytes.
                   -->
-                  <span
-                    class="memory-indicator hidden"
-                    id="memoryIndicator"
-                    role="status"
-                    aria-live="polite"
-                  >
+                  <span class="memory-indicator hidden" id="memoryIndicator">
+                    <span class="sr-only">Memory:</span>
                     <span class="memory-icon" aria-hidden="true">💾</span>
                     <span class="memory-mb" id="memoryText">-- MB</span>
                   </span>

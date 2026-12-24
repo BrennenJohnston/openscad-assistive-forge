@@ -9,6 +9,7 @@ import {
   MemoryState,
   MemoryRecovery,
   getMemoryMonitor,
+  initMemoryMonitor,
   _internal,
 } from '../../src/js/memory-monitor.js';
 
@@ -406,5 +407,33 @@ describe('MemoryState enum', () => {
     expect(MemoryState.WARNING).toBe('warning');
     expect(MemoryState.CRITICAL).toBe('critical');
     expect(MemoryState.EMERGENCY).toBe('emergency');
+  });
+});
+
+describe('a level the worker reported', () => {
+  afterEach(() => {
+    _internal.resetSingleton();
+    vi.useRealTimers();
+  });
+
+  // A poll of the page's own found 0 MB every ten seconds, took the warning
+  // back, and the next reading raised and spoke it again.
+  it('stands until the worker reports another', () => {
+    _internal.resetSingleton();
+    vi.useFakeTimers();
+    const onEmergency = vi.fn();
+    const onRecovery = vi.fn();
+    const monitor = initMemoryMonitor({ onEmergency, onRecovery });
+    const reading = { used: 1425 * 1024 * 1024 };
+
+    monitor.updateFromWorker(reading);
+    vi.advanceTimersByTime(60_000);
+    monitor.updateFromWorker(reading);
+    expect(monitor.getState()).toBe(MemoryState.EMERGENCY);
+    expect(onEmergency).toHaveBeenCalledTimes(1);
+    expect(onRecovery).not.toHaveBeenCalled();
+
+    monitor.updateFromWorker({ used: 16 * 1024 * 1024 });
+    expect(onRecovery).toHaveBeenCalledTimes(1);
   });
 });
