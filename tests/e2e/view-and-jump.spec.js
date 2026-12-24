@@ -6,6 +6,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { skipWithoutWebGL } from './helpers/webgl.js';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -31,6 +32,7 @@ const menuItem = (page, menu, name) =>
 test('Show Crosshairs draws a cross, over the model and after a zoom', async ({ page }) => {
   test.setTimeout(180_000);
   await openWith(page, 'cube.scad', 'size = 20; // [10:40]\ncube(size, center = true);\n');
+  await skipWithoutWebGL(page, 'the crosshairs are drawn in the 3D picture');
   await expect(page.locator('.preview-state-indicator')).toHaveClass(/state-current/, { timeout: 90_000 });
   // The middle of the view, where the camera's point is. A message fades out
   // lower down, so a picture is taken only once two in a row are the same.
