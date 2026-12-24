@@ -20317,6 +20317,68 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     );
   }
 
+  /* An arrow stands at each edge the row has more past
+     (side-scroll-cue.js). It takes no room of its own, so nothing moves when
+     it comes or goes; a button reached by Tab stops short of it. */
+  .map-review-toolbar[data-more] {
+    scroll-padding-inline: calc(
+      var(--space-lg) + var(--focus-ring-width, 3px) +
+        var(--focus-ring-offset, 2px)
+    );
+  }
+
+  .map-review-toolbar[data-more~='start']::before,
+  .map-review-toolbar[data-more~='end']::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: 0 0 var(--space-lg);
+    align-self: stretch;
+    pointer-events: none;
+    background-color: var(--color-bg-primary);
+    background-repeat: no-repeat;
+    background-size: var(--space-sm) var(--space-sm);
+    background-position:
+      center calc(50% - var(--space-xs)),
+      center calc(50% + var(--space-xs));
+  }
+
+  .map-review-toolbar[data-more~='start']::before {
+    left: calc(
+      -1 * (var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px))
+    );
+    margin-right: calc(-1 * var(--space-lg) - var(--space-2xs));
+    background-image:
+      linear-gradient(
+        to bottom right,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      ),
+      linear-gradient(
+        to top right,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      );
+  }
+
+  .map-review-toolbar[data-more~='end']::after {
+    right: calc(
+      -1 * (var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px))
+    );
+    margin-left: calc(-1 * var(--space-lg) - var(--space-2xs));
+    background-image:
+      linear-gradient(
+        to bottom left,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      ),
+      linear-gradient(
+        to top left,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      );
+  }
+
   .map-review-toolbar .drawing-editor-toolbar-row,
   .map-review-toolbar .drawing-editor-tools,
   .map-review-toolbar .drawing-editor-zoom {

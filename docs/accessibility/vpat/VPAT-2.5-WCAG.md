@@ -92,7 +92,7 @@ The terms used in the Conformance Level column are defined as follows:
 | **1.4.3 Contrast (Minimum)** | Supports | All text meets 4.5:1 contrast ratio. UI components meet 3:1 ratio. High contrast mode exceeds 7:1. |
 | **1.4.4 Resize Text** | Supports | Text resizable to 200% without loss of functionality. Layout remains usable at larger sizes. |
 | **1.4.5 Images of Text** | Supports | No images of text used except for logos. All text rendered as actual text. |
-| **1.4.10 Reflow** | Partially Supports | Content reflows at 320px width. 3D preview may require horizontal scrolling on narrow viewports (&lt;320px). |
+| **1.4.10 Reflow** | Partially Supports | At 320 x 256 px, a 1280 px screen at 400 percent zoom, the app is one page that scrolls up and down, with every control of its main screens in reach. The code editor and the drawing editor's picture keep boxes of their own that scroll. |
 | **1.4.11 Non-text Contrast** | Supports | UI components and graphical objects meet 3:1 contrast. Focus indicators clearly visible. |
 | **1.4.12 Text Spacing** | Supports | Adjusting text spacing does not cause content loss. CSS allows user overrides. |
 | **1.4.13 Content on Hover or Focus** | Supports | Tooltips are dismissible (Escape), hoverable, and persistent until dismissed. |
@@ -140,7 +140,7 @@ The VPAT is a registered trademark of the Information Technology Industry Counci
 
 ### Partially Supported Criteria
 
-**1.4.10 Reflow**: The 3D preview panel may require horizontal scrolling when the viewport is narrower than 320px. This is an inherent limitation of 3D visualization. Text content and parameter controls reflow correctly.
+**1.4.10 Reflow**: The code editor and the drawing editor's picture scroll in boxes of their own inside the page. Both need two directions of movement for their use.
 
 **2.1.2 No Keyboard Trap**: Two edge cases remain in focus trap management: nested modal sequences (e.g., settings within a drawer) may not restore focus correctly, and drawer-within-drawer navigation can lose focus context. Core modal and drawer focus trapping works correctly.
 

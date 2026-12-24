@@ -11364,6 +11364,15 @@ if (rounded) {
       });
     }
 
+    // On a phone the code editor is a sheet; a drag sets its height, '' gives
+    // it back to the stylesheet.
+    const setSheetHeight = (height) => {
+      const paramPanel = expertModePanel.closest('.param-panel');
+      if (!paramPanel) return;
+      paramPanel.style.height = height;
+      paramPanel.style.maxHeight = height;
+    };
+
     // Mobile: collapse toggle for bottom-sheet expert panel
     const expertCollapseBtn = document.getElementById('expertModeCollapseBtn');
     if (expertCollapseBtn) {
@@ -11376,9 +11385,7 @@ if (rounded) {
           'aria-label',
           isCollapsed ? 'Expand code editor' : 'Collapse code editor'
         );
-        // Clear any inline height set by drag resize
-        const paramPanel = expertModePanel.closest('.param-panel');
-        if (paramPanel) paramPanel.style.maxHeight = '';
+        setSheetHeight('');
       });
     }
 
@@ -11415,7 +11422,7 @@ if (rounded) {
             maxH,
             Math.max(minH, dragStartHeight + deltaY)
           );
-          paramPanel.style.maxHeight = `${newHeight}px`;
+          setSheetHeight(`${newHeight}px`);
           // Auto-uncollapse when dragging past minimum
           if (
             newHeight > 80 &&
@@ -11442,7 +11449,7 @@ if (rounded) {
         // Snap to collapsed if dragged very small
         if (paramPanel.offsetHeight < 80) {
           expertModePanel.classList.add('expert-mode-collapsed');
-          paramPanel.style.maxHeight = '';
+          setSheetHeight('');
           if (expertCollapseBtn) {
             expertCollapseBtn.setAttribute('aria-expanded', 'false');
             expertCollapseBtn.setAttribute('aria-label', 'Expand code editor');
@@ -11455,8 +11462,7 @@ if (rounded) {
     modeManager.subscribe((newMode) => {
       if (newMode === 'standard') {
         expertModePanel.classList.remove('expert-mode-collapsed');
-        const paramPanel = expertModePanel.closest('.param-panel');
-        if (paramPanel) paramPanel.style.maxHeight = '';
+        setSheetHeight('');
         if (expertCollapseBtn) {
           expertCollapseBtn.setAttribute('aria-expanded', 'true');
           expertCollapseBtn.setAttribute('aria-label', 'Collapse code editor');
