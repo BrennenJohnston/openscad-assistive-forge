@@ -545,3 +545,82 @@ test.describe('the memory banner when memory is normal', () => {
     expect(stops, `Tab stops: ${stops.join(', ')}`).toContain('memoryBannerSave');
   });
 });
+
+test.describe('the memory the engine took', () => {
+  /** What the worker would report, through the app's own monitor. */
+  const report = (page, usedMB) =>
+    page.evaluate(async (mb) => {
+      const { getMemoryMonitor } = await import('/src/js/memory-monitor.js');
+      getMemoryMonitor().updateFromWorker({ used: mb * 1024 * 1024 });
+    }, usedMB);
+
+  test('is read after a drawing, and is more than nothing', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setup(page, { banner: false });
+    const text = page.locator('#memoryText');
+    await expect(text).toHaveText(/^[1-9]\d* MB$/, { timeout: 90_000 });
+    await expect(page.locator('#memoryIndicator')).toHaveAttribute(
+      'title',
+      /^[1-9]\d* MB allocated to the OpenSCAD engine$/
+    );
+    await expect(page.locator('#memoryBanner')).toBeHidden();
+    await expect(page.locator('#memoryStatusBadge')).toBeHidden();
+  });
+
+  test('past the highest level: one warning, once, that a person can close', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await setup(page, { banner: false });
+    await expect(page.locator('#memoryText')).toHaveText(/^[1-9]/, {
+      timeout: 90_000,
+    });
+    await page.evaluate(() => {
+      window.__spoken = [];
+      const region = document.getElementById('srAnnouncerAssertive');
+      new MutationObserver(() => {
+        const words = region.textContent.trim();
+        if (words) window.__spoken.push(words);
+      }).observe(region, { childList: true, subtree: true, characterData: true });
+    });
+    const autoPreview = page.locator('#autoPreviewToggle');
+    await expect(autoPreview).toBeChecked();
+    const saved = () =>
+      page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => /auto-?preview/i.test(k))));
+    const before = await saved();
+
+    await report(page, 1300);
+    const banner = page.locator('#memoryBanner');
+    await expect(banner).toBeVisible();
+    await expect(page.locator('#memoryBannerText')).toHaveText(
+      'Critical memory usage! Auto-preview disabled. Please save your work immediately.'
+    );
+    await expect(autoPreview).not.toBeChecked();
+    await expect(page.locator('#memoryBannerDisableAuto')).toBeHidden();
+    // The person's saved choice is theirs: the next visit starts with it.
+    expect(await saved()).toBe(before);
+    // The banner is the alert; nothing says it a second time.
+    await page.waitForTimeout(1_500);
+    expect(await page.evaluate(() => window.__spoken)).toEqual([]);
+
+    const dismiss = page.locator('#memoryBannerDismiss');
+    await dismiss.focus();
+    await page.keyboard.press('Enter');
+    await expect(banner).toBeHidden();
+    const focused = await page.evaluate(() => document.activeElement?.tagName);
+    expect(focused).not.toBe('BODY');
+
+    // The same level again raises nothing, and a choice to have automatic
+    // preview on again is kept, and not called disabled.
+    await report(page, 1310);
+    await expect(banner).toBeHidden();
+    await autoPreview.evaluate((el) => el.click());
+    await report(page, 100);
+    await report(page, 1300);
+    await expect(page.locator('#memoryBannerText')).toHaveText(
+      'Critical memory usage! Please save your work immediately.'
+    );
+    await expect(autoPreview).toBeChecked();
+    await expect(page.locator('#memoryBannerDisableAuto')).toBeVisible();
+  });
+});

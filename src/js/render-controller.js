@@ -192,14 +192,6 @@ export function estimateRenderTime(scadContent, parameters = {}) {
 }
 
 /**
- * Memory warning threshold in MB.
- * Since we can only measure the allocated heap-buffer size (not actual
- * usage), this is an absolute-MB threshold rather than a percent. ~819 MB
- * matches the previous "80% of 1 GB" heuristic.
- */
-const MEMORY_WARNING_THRESHOLD_MB = 819;
-
-/**
  * A stop the person asked for, or that a newer render made. Callers test the
  * code, never the words: other failures say "canceled" too.
  * @param {string} message
@@ -250,7 +242,7 @@ export class RenderController {
     // Answers each render not finished yet, for cancelAll().
     this._stopWaiting = new Set();
     this.memoryUsage = null;
-    this.onMemoryWarning = null;
+    this.onMemoryReading = null;
     this._moduleUsed = false;
     this._restartInProgress = null;
 
@@ -679,29 +671,12 @@ export class RenderController {
         this.memoryUsage = payload;
         console.log(`[RenderController] Memory: ${payload.usedMB} MB`);
 
-        // Trigger warning callback if above absolute-MB threshold
-        if (
-          (payload.usedMB || 0) >= MEMORY_WARNING_THRESHOLD_MB &&
-          this.onMemoryWarning
-        ) {
-          this.onMemoryWarning(payload);
-        }
-
-        // Resolve pending memory request if any
-        if (this.memoryResolve) {
-          this.memoryResolve(payload);
-          this.memoryResolve = null;
-        }
+        if (payload.available !== false) this.onMemoryReading?.(payload);
         break;
 
       case 'WARNING':
         // Handle proactive warnings from worker (e.g., high memory before render)
         console.warn(`[RenderController] Warning: ${payload.message}`);
-
-        // Trigger memory warning callback if this is a memory warning
-        if (payload.code === 'HIGH_MEMORY' && this.onMemoryWarning) {
-          this.onMemoryWarning(payload.memoryUsage || payload);
-        }
 
         // Forward warning to current request's progress callback
         if (this.currentRequest && this.currentRequest.onProgress) {
@@ -787,11 +762,11 @@ export class RenderController {
   }
 
   /**
-   * Set callback for memory warnings
-   * @param {Function} callback - Called when memory usage exceeds threshold
+   * Set the callback for the engine's memory, read once after each render
+   * @param {Function} callback - Called with { used, usedMB }
    */
-  setMemoryWarningCallback(callback) {
-    this.onMemoryWarning = callback;
+  setMemoryCallback(callback) {
+    this.onMemoryReading = callback;
   }
 
   /**
@@ -868,40 +843,7 @@ export class RenderController {
   }
 
   /**
-   * Request memory usage from worker
-   * @returns {Promise<Object>} Memory usage info
-   */
-  async getMemoryUsage() {
-    if (!this.worker || !this.ready) {
-      return {
-        used: 0,
-        limit: 512 * 1024 * 1024,
-        percent: 0,
-        available: false,
-      };
-    }
-
-    return new Promise((resolve) => {
-      this.memoryResolve = resolve;
-      this.worker.postMessage({ type: 'GET_MEMORY_USAGE' });
-
-      // Timeout after 5 seconds
-      setTimeout(() => {
-        if (this.memoryResolve) {
-          this.memoryResolve({
-            used: 0,
-            limit: 512 * 1024 * 1024,
-            percent: 0,
-            available: false,
-          });
-          this.memoryResolve = null;
-        }
-      }, 5000);
-    });
-  }
-
-  /**
-   * Check memory usage and trigger warning if needed
+   * Ask the worker for the engine's memory; the answer reaches the callback
    */
   async checkMemoryUsage() {
     if (!this.worker || !this.ready) return;

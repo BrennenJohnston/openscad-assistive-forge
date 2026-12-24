@@ -9039,108 +9039,6 @@ button.file-nav-folder-row {
 }
 
 /* =========================================
-   Memory Warning Notification
-   ========================================= */
-
-.memory-warning {
-  position: fixed;
-  bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-index-skip-link);
-  max-width: 400px;
-  width: calc(100% - 2 * var(--space-md));
-  padding: var(--space-md);
-  background: var(--color-bg-elevated);
-  border: 2px solid var(--color-warning);
-  border-radius: var(--border-radius-md);
-  box-shadow: var(--shadow-lg);
-  animation: slideUp var(--motion-slow) ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-}
-
-.memory-warning-content {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-
-.memory-warning-icon {
-  font-size: 1.5rem;
-  flex-shrink: 0;
-}
-
-.memory-warning-text {
-  flex: 1;
-}
-
-.memory-warning-text strong {
-  display: block;
-  color: var(--color-warning);
-  font-size: var(--font-size-md);
-  margin-bottom: var(--space-xs);
-}
-
-.memory-warning-text p {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  margin: 0;
-}
-
-.memory-warning-hint {
-  margin-top: var(--space-xs) !important;
-  font-style: italic;
-}
-
-.memory-warning-dismiss {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  line-height: 1;
-}
-
-/* High Contrast Mode */
-[data-high-contrast='true'] .memory-warning {
-  border-width: 3px;
-  border-color: var(--color-warning);
-}
-
-/* Mobile Responsive */
-@media (max-width: 480px) {
-  .memory-warning {
-    max-width: calc(100% - 2 * var(--space-sm));
-    bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
-    padding: var(--space-sm);
-  }
-
-  .memory-warning-icon {
-    font-size: 1.25rem;
-  }
-}
-
-/* Reduced Motion */
-@media (prefers-reduced-motion: reduce) {
-  .memory-warning {
-    animation: none;
-  }
-}
-
-/* =========================================
    Memory State Badges (Milestone 0 Foundation)
    ========================================= */
 
@@ -9175,7 +9073,7 @@ button.file-nav-folder-row {
 
 .memory-status-badge[data-state='emergency'] {
   background: var(--color-error);
-  color: white;
+  color: var(--color-on-error);
   animation: pulse-emergency 0.8s ease-in-out infinite;
 }
 
@@ -9234,20 +9132,44 @@ button.file-nav-folder-row {
 
 .memory-banner[data-state='critical'] {
   background: var(--color-warning);
-  color: var(--color-on-warning, #000);
+  color: var(--color-on-warning);
 }
 
 .memory-banner[data-state='emergency'] {
   background: var(--color-error);
-  color: white;
+  color: var(--color-on-error);
+}
+
+.memory-banner-icon {
+  flex-shrink: 0;
+}
+
+/* The buttons go under the words where the two do not fit side by side. */
+@media (max-width: 600px) {
+  .memory-banner {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--space-sm);
+  }
+
+  .memory-banner-text {
+    flex: 1 1 0;
+  }
+
+  .memory-banner-actions {
+    flex-basis: 100%;
+  }
 }
 
 .memory-banner-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm);
 }
 
 .memory-banner-btn {
+  align-items: center;
+  min-height: 44px;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid currentColor;
   border-radius: var(--border-radius-sm);
@@ -9282,8 +9204,7 @@ button.file-nav-folder-row {
   display: inline-flex;
 }
 
-/* Emergency state: hide dismiss button (non-dismissible) */
-.memory-banner[data-state='emergency'] .memory-action-dismissable {
+.memory-banner .memory-banner-btn[hidden] {
   display: none;
 }
 

@@ -766,13 +766,14 @@ The overlay is purely visual -- screen reader users won't perceive it. If you ne
 
 ### Memory Warnings
 
-Complex models use significant memory. The app warns you at different levels:
+Complex models use significant memory. The figure under the preview is what the
+last drawing took, and the app warns you at different levels:
 
-| Level | What Happens |
-|-------|--------------|
-| **Warning** | Yellow badge appears; consider simplifying |
-| **High** | Yellow banner with suggestions |
-| **Critical** | Red banner; auto-preview disabled; save your work |
+| Level | From | What Happens |
+|-------|------|--------------|
+| **Warning** | 400 MB | Yellow badge appears; consider simplifying |
+| **High** | 800 MB | Yellow banner with suggestions |
+| **Critical** | 1,200 MB | Red banner; save your work. The first time in a visit, automatic preview is turned off; you can turn it on again |
 
 ### Reducing Memory Usage
 
