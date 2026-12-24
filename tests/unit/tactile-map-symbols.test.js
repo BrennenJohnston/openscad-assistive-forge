@@ -14,9 +14,16 @@ import {
   thinnestFeatureMm,
   loadSymbolLibraryFile,
   activeLibrary,
+  ownLibrary,
   setLibrary,
+  standInsFor,
 } from '../../src/js/tactile-map/symbol-library.js';
-import { buildLevelsSvg } from '../../src/js/tactile-map/levels-svg.js';
+import {
+  buildLevelRings,
+  buildLevelsSvg,
+  pointRings,
+} from '../../src/js/tactile-map/levels-svg.js';
+import { keyFor } from '../../src/js/tactile-map/map-key.js';
 import { emptyPlan } from '../../src/js/tactile-map/plan.js';
 import { MAP_CLASSES } from '../../src/js/tactile-map/map-classes.js';
 import { regionArea, ringsFromPathData } from '../../src/js/ring-geometry.js';
@@ -293,10 +300,54 @@ describe('the file door', () => {
     expect(symbols).toHaveLength(2);
     expect(warnings).toEqual([]);
     setLibrary(symbols);
-    expect(activeLibrary()).toHaveLength(2);
-    expect(activeLibrary().map((s) => s.key)).toEqual(['a', 'b']);
+    expect(ownLibrary()).toBe(symbols);
+    expect(activeLibrary().map((s) => s.key)).toEqual(['a', 'b', ...KEYS]);
     setLibrary(null);
     expect(activeLibrary()).toHaveLength(KEYS.length);
     expect(activeLibrary()).toBe(BUILT_IN_SYMBOLS);
+    expect(ownLibrary()).toBeNull();
+  });
+
+  it('keeps the basic shape for every symbol a set leaves out, so no two kinds print alike', () => {
+    const stairs = {
+      key: 'stairs',
+      name: 'Three bars',
+      pathData:
+        'M 0 0.08 H 1 V 0.24 H 0 Z M 0 0.42 H 1 V 0.58 H 0 Z M 0 0.76 H 1 V 0.92 H 0 Z',
+      minSizeMm: 8,
+      source: 'mine',
+    };
+    setLibrary([stairs]);
+    expect(standInsFor([stairs]).map((s) => s.key)).toEqual(
+      KEYS.filter((k) => k !== 'stairs')
+    );
+    const kinds = MAP_CLASSES.filter((c) => c.symbolKey);
+    const plan = {
+      size: { w: 480, h: 360 },
+      meta: {},
+      features: kinds.map((c, i) => ({
+        id: c.key,
+        class: c.key,
+        kind: 'point',
+        at: [30 + (i % 8) * 50, 60 + Math.floor(i / 8) * 100],
+        on: true,
+      })),
+    };
+    const outlines = plan.features.map((f) =>
+      JSON.stringify(
+        pointRings({ ...f, at: [0, 0] }).map((r) =>
+          r.map((p) => [Math.round(p.x * 1e3), Math.round(p.y * 1e3)])
+        )
+      )
+    );
+    // Only the destination's foot is a disc like You are here's, and the
+    // model raises that one as a cone.
+    expect(new Set(outlines).size).toBe(kinds.length - 1);
+    expect(buildLevelRings(plan).cones).toHaveLength(1);
+    const { entries } = keyFor(plan);
+    const row = (cls) => entries.find((e) => e.classes.includes(cls));
+    expect(row('stairs').shape).toBe('Three bars, 10 mm');
+    expect(row('transit-stop').shape).not.toContain('transit-stop');
+    expect(row('transit-stop').shape).toContain('basic shape');
   });
 });

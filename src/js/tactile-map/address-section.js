@@ -185,6 +185,15 @@ export const ADDRESS_STRINGS = Object.freeze({
   /** A11Y: step 3's choice of the shapes the map draws with. */
   symbolSetLegend: 'Symbol set',
   symbolSetOwn: 'Your own set (a file)',
+  /** A11Y: a set of your own read from its file, shown under its button. */
+  symbolsLoaded: (count, file) =>
+    `Loaded ${count} ${count === 1 ? 'symbol' : 'symbols'} from ${file}. ` +
+    `${count === 1 ? 'It draws' : 'They draw'} the map until you choose a set above.`,
+  /** A11Y: after it, the shapes the file leaves out. */
+  symbolStandIns: (names) =>
+    names.length
+      ? `Your set leaves out ${names.length}, so ${names.length === 1 ? 'its basic shape stands' : 'their basic shapes stand'} in: ${names.join(', ')}.`
+      : '',
   symbolSetSentences: {
     'forge-basic':
       'Simple shapes at 10 mm, and the turnstile, escalator and ticket machine at their own sizes.',

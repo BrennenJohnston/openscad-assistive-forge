@@ -16,31 +16,31 @@ The Tactile Map tile places point symbols for the things a reader looks for on a
 
 Each kind has a form of its own, so no two kinds feel alike. They come from a printed sheet of candidates and from a key I printed for the SeaTac station, and they are told apart on purpose: solid against outline, open against closed, whole against interrupted.
 
-| Name             | Stands for                                  | Shape at 10 mm                                                         |
-| ---------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| Stairs           | A staircase                                 | A zigzag, a row of sharp turns, 1.1 mm line, 4 mm tall                 |
-| Elevator up      | An elevator, read as "up"                   | An outlined triangle, point up, 1.2 mm line                            |
-| Elevator down    | An elevator, read as "down"                 | The same triangle, point down                                          |
-| Entrance         | A door or gate                              | A door frame: three sides, open toward the way in, 1.2 mm line         |
-| Crossing         | A crossing drawn as a point                 | An X, 1.4 mm lines                                                     |
-| Landmark         | A named place: a cafe, a clinic, a garage   | A solid diamond                                                        |
-| Street furniture | A bench, a bin, a bike rack                 | Two dots 3.6 mm across with a gap                                      |
-| Curb ramp        | A lowered or flush curb                     | Three rising bars                                                      |
-| Raised curb      | A curb a wheel cannot take                  | A comb: a bar with three teeth                                         |
-| You are here     | The reader's own place                      | A disc 10 mm across with a 4 mm dot in its center that stands higher   |
-| Destination cone | The address you typed, or where a walk ends | A cone 4.9 mm across at its foot and 4.9 mm tall from the plate's underside |
-| Transit stop     | A bus, train or tram stop                   | An outlined rectangle, twice as long as it is high: a bus seen from above |
-| Uphill chevron   | The uphill direction of a steep sidewalk    | Three chevrons pointing uphill, 1.1 mm line; along a line, one every 10 mm |
+| Name             | Key                | Stands for                                  | Shape at 10 mm                                                         |
+| ---------------- | ------------------ | ------------------------------------------- | ---------------------------------------------------------------------- |
+| Stairs           | `stairs`           | A staircase                                 | A zigzag, a row of sharp turns, 1.1 mm line, 4 mm tall                 |
+| Elevator up      | `elevator-up`      | An elevator, read as "up"                   | An outlined triangle, point up, 1.2 mm line                            |
+| Elevator down    | `elevator-down`    | An elevator, read as "down"                 | The same triangle, point down                                          |
+| Entrance         | `entrance`         | A door or gate                              | A door frame: three sides, open toward the way in, 1.2 mm line         |
+| Crossing         | `crossing`         | A crossing drawn as a point                 | An X, 1.4 mm lines                                                     |
+| Landmark         | `landmark`         | A named place: a cafe, a clinic, a garage   | A solid diamond                                                        |
+| Street furniture | `furniture`        | A bench, a bin, a bike rack                 | Two dots 3.6 mm across with a gap                                      |
+| Curb ramp        | `curb-ramp`        | A lowered or flush curb                     | Three rising bars                                                      |
+| Raised curb      | `raised-curb`      | A curb a wheel cannot take                  | A comb: a bar with three teeth                                         |
+| You are here     | `you-are-here`     | The reader's own place                      | A disc 10 mm across with a 4 mm dot in its center that stands higher   |
+| Destination cone | `destination-cone` | The address you typed, or where a walk ends | A cone 4.9 mm across at its foot and 4.9 mm tall from the plate's underside |
+| Transit stop     | `transit-stop`     | A bus, train or tram stop                   | An outlined rectangle, twice as long as it is high: a bus seen from above |
+| Uphill chevron   | `chevron-uphill`   | The uphill direction of a steep sidewalk    | Three chevrons pointing uphill, 1.1 mm line; along a line, one every 10 mm |
 
 ## The station symbols
 
 Three symbols from my SeaTac key keep their own forms and sizes in every set, since a station's parts read the same whatever set a map takes. A drawing turns two of them: a turnstile lies the way its drawn bar lies, and an escalator points the way its drawn chevrons point.
 
-| Name           | Stands for                  | Shape, at its own size                                                   |
-| -------------- | --------------------------- | ------------------------------------------------------------------------ |
-| Turnstile      | A fare gate: one bar a gate | A bar 2 by 4 mm                                                          |
-| Escalator      | An escalator                | Three chevrons with sharp tips, 18.5 by 10 mm, 1.2 mm line, 6.3 mm apart |
-| Ticket machine | A ticket or fare machine    | An outlined square 15.75 mm holding a T, its frame 1.0 mm, the T 1.05 mm |
+| Name           | Key              | Stands for                  | Shape, at its own size                                                   |
+| -------------- | ---------------- | --------------------------- | ------------------------------------------------------------------------ |
+| Turnstile      | `turnstile`      | A fare gate: one bar a gate | A bar 2 by 4 mm                                                          |
+| Escalator      | `escalator`      | An escalator                | Three chevrons with sharp tips, 18.5 by 10 mm, 1.2 mm line, 6.3 mm apart |
+| Ticket machine | `ticket-machine` | A ticket or fare machine    | An outlined square 15.75 mm holding a T, its frame 1.0 mm, the T 1.05 mm |
 
 The station's lines are classes, in the [guide's class table](TACTILE_MAP_GUIDE.md#the-classes): the shoreline side, the paid fare zone and the platform edge. The fare zone's bars are 0.72 mm wide and the platform edge's necks 0.706 mm at their narrowest, under the 1.0 mm above: I printed each at that width and at 1.2 mm, felt both, and chose the width I drew.
 
@@ -114,11 +114,11 @@ Under **Symbol set** in the Tactile Map Designer's step 3, choose **Your own set
 ]
 ```
 
-- `key` is what a map's features refer to; use the ten keys above to replace the shipped shapes one for one, or your own keys for new ones.
+- `key` is what a map's features refer to; use the keys in the two tables above, [the basic shapes](#the-basic-shapes) and [the station symbols](#the-station-symbols), to put a shape of yours in place of one of them.
 - `name` is what the key sheet prints and a screen reader says.
 - `pathData` is SVG path data in a box one unit wide and one unit tall, y down, drawn as filled shapes with no strokes. Several subpaths make several parts; a subpath inside another makes a hole.
 - `minSizeMm` is the smallest size the shape still reads at, the width of its box. Drawn at that size, the shape must reach at least 6 mm across its shorter side: the stairs above fill 0.84 of their box's height, so 8 gives 6.7 mm, where 6 would give 5 mm and be refused.
 - `raisedPathData`, if you give it, is a part of the symbol in the same box that stands one symbol step higher than the rest, as You are here's center dot does. It is checked the same way: no part thinner than 1.0 mm at 10 mm.
 - `source` says where the shape comes from, so the next person can check it.
 
-A loaded set replaces the shipped set as a whole until you choose another set under **Symbol set**; the two are never mixed. The app refuses a file that is not such a list, a symbol smaller than 6 mm at its smallest size, and a symbol with a part thinner than 1.0 mm at 10 mm, and says which symbol and why. The file stays on your computer; nothing is uploaded.
+A loaded set draws the map until you choose another set under **Symbol set**. The basic shape stands in for each symbol your file leaves out, and a line under the button names them. The app refuses a file that is not such a list, a symbol smaller than 6 mm at its smallest size, and a symbol with a part thinner than 1.0 mm at 10 mm, and says which symbol and why. The file stays on your computer; nothing is uploaded.

@@ -156,9 +156,10 @@ import {
 import {
   BUILT_IN_SETS,
   DESTINATION_CONE_MM,
-  activeLibrary,
   activeSet,
   activeSetKey,
+  ownLibrary,
+  standInsFor,
   loadSymbolLibraryFile,
   setActiveSet,
   setLibrary,
@@ -886,7 +887,7 @@ class MapPanel {
         ...activeSet(),
         builtIn: activeSetKey(),
         choice: this.address?.getSymbolSet?.() ?? null,
-        own: activeSet().key === 'file' ? activeLibrary() : null,
+        own: ownLibrary(),
       },
     };
   }
@@ -942,6 +943,7 @@ class MapPanel {
     setLibrary(library);
     if (choice !== now.symbols.choice) {
       this.address.setSymbolSet(choice);
+      this.showStandIns();
       this.countDetail().catch((err) => this.countFailed(err));
     }
     if (this.address?.refs?.steep) this.address.refs.steep.checked = work.steep;
@@ -3036,8 +3038,14 @@ class MapPanel {
           this.ownSymbols = set;
           setActiveSet(BUILT_IN_SETS[0].key);
           setLibrary(set);
-          const sentence = `Loaded ${set.length} symbols from ${chosen.name}. They draw the map until you choose a set above.`;
-          status.textContent = [sentence, ...notes].join(' ');
+          this.showStandIns();
+          status.textContent = [
+            ADDRESS_STRINGS.symbolsLoaded(set.length, chosen.name),
+            status.textContent,
+            ...notes,
+          ]
+            .filter(Boolean)
+            .join(' ');
           announce(status.textContent, { source: SOURCE });
           this.schedule(0);
         })
@@ -4961,6 +4969,14 @@ class MapPanel {
       : sentence;
   }
 
+  /** Under your own set's file door: the basic shapes that stand in for it. */
+  showStandIns() {
+    if (!this.refs.symbolStatus) return;
+    this.refs.symbolStatus.textContent = ADDRESS_STRINGS.symbolStandIns(
+      standInsFor(ownLibrary()).map((s) => s.name)
+    );
+  }
+
   /**
    * Step 3's symbol set changed: a built-in set is put in use and said
    * once; Your own set shows the file door and brings a loaded file back.
@@ -4969,9 +4985,7 @@ class MapPanel {
     const own = key === 'file';
     setActiveSet(own ? BUILT_IN_SETS[0].key : key);
     setLibrary(own ? this.ownSymbols || null : null);
-    if (!own && this.refs.symbolStatus) {
-      this.refs.symbolStatus.textContent = '';
-    }
+    this.showStandIns();
     this.schedule(0);
     this.countDetail().catch((err) => this.countFailed(err));
     // Your own set with no file yet: the door's own button speaks next.

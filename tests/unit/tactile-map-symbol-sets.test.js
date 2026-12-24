@@ -25,6 +25,7 @@ import {
   activeSetKey,
   librarySymbolsFor,
   setActiveSet,
+  ownLibrary,
   setLibrary,
   thinnestFeatureMm,
   validateSymbolLibrary,
@@ -203,7 +204,8 @@ describe('symbol sets in the library', () => {
       { key: 'circle', name: 'Mine', pathData: 'M 0 0 H 1 V 1 H 0 Z' },
     ];
     setLibrary(own);
-    expect(activeLibrary()).toBe(own);
+    expect(ownLibrary()).toBe(own);
+    expect(activeLibrary()[0]).toMatchObject(own[0]);
   });
 
   it('names the set in use, and a loaded file as your own set', () => {
