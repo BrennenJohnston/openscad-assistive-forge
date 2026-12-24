@@ -15,6 +15,7 @@
  * @license GPL-3.0-or-later
  */
 
+import { MAX_DRAWING_BYTES } from './svg-limits.js';
 import { hostAllowed } from './link-hosts.js';
 
 export const DRAWING_PARAM = 'drawing';
@@ -33,8 +34,6 @@ export const DRAWING_EXTENSIONS = [
 /** The kinds that arrive as SVG after a conversion, so the parameter must take SVG. */
 export const CONVERTED_EXTENSIONS = ['dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif'];
 
-/** The standalone door's own ceiling, kept the same here. */
-export const MAX_DRAWING_BYTES = 20 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 30_000;
 
 const MIME_BY_EXTENSION = {

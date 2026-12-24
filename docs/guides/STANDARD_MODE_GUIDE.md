@@ -430,6 +430,11 @@ take shapes out of the list:
 Sizes are the box around each shape at the design width, so a long thin
 line measures big. Removals are saved with the project.
 
+**Undo and Redo.** The two buttons above the list, or `Ctrl+Z` and `Ctrl+Y`,
+take back or bring again what you did to the shapes: a role, a layer, an
+offset, a removal or a Reset. Each says what it changed. They work on this
+drawing until you close the editor, and leave the design's own settings alone.
+
 **Shapes too thin to print.** Forge measures every shape at the width the
 charm will print the drawing: the charm's design box, which the editor's
 width box starts at. It counts the shapes under half a millimeter and says so

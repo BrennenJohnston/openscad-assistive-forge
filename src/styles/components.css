@@ -12557,6 +12557,48 @@ body.tutorial-body-locked {
   word-break: break-word;
 }
 
+/* Under a failed preview, in the room the model would have: below the badge,
+   above the status line and the messages drawer, scrolling where that room
+   is short. */
+.preview-failure {
+  display: none;
+}
+
+.preview-container.preview-error ~ .preview-failure:not(:empty) {
+  display: block;
+  position: absolute;
+  top: calc(var(--size-touch-target) + var(--space-sm));
+  left: 50%;
+  z-index: var(--z-index-sticky);
+  width: min(36rem, calc(100% - 2 * var(--space-md)));
+  max-height: calc(
+    100% - var(--echo-drawer-height, 0px) - 2 * var(--size-touch-target) -
+      var(--space-md)
+  );
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
+
+.preview-failure .error-message-friendly {
+  margin: 0;
+  padding: var(--space-md);
+}
+
+.preview-failure .error-details-toggle {
+  margin-top: var(--space-xs);
+}
+
+.preview-failure .error-details-toggle summary {
+  line-height: var(--size-touch-target);
+}
+
+body[data-ui-mode='classic'] .preview-failure.preview-failure,
+.preview-canvas-section.has-drawing-editor .preview-failure.preview-failure,
+.preview-canvas-section.has-map-review .preview-failure.preview-failure,
+.preview-canvas-section.messages-over-preview .preview-failure.preview-failure {
+  display: none;
+}
+
 /* High Contrast for new components */
 [data-high-contrast='true'] .param-search-input,
 [data-high-contrast='true'] .param-jump-select {

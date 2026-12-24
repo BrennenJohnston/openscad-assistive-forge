@@ -17,6 +17,7 @@ import {
   planPlates,
   plateLevelsSvg,
   titleLabel,
+  clearOfCuts,
 } from '../../src/js/tactile-map/plate-tiling.js';
 import {
   buildLevelRings,
@@ -272,5 +273,31 @@ describe('plateLevelsSvg', () => {
     expect(bbox(out.rings.level3).maxX).toBeCloseTo(240, 2);
     expect(out.rings.channels).toEqual([]);
     expect(out.rings.cutouts).toEqual([]);
+  });
+});
+
+describe('a mark kept whole on one plate', () => {
+  const room = { x: [5, 275], y: [5, 355] };
+  const cuts = { seams: { x: [140], y: [180] }, clearMm: 5, room };
+
+  it('moves the shortest way off a cut, one axis at a time, and leaves a clear place alone', () => {
+    expect(clearOfCuts([137, 60], cuts)).toEqual([135, 60]);
+    expect(clearOfCuts([141, 182], cuts)).toEqual([145, 185]);
+    expect(clearOfCuts([140, 180], cuts)).toEqual([145, 185]);
+    expect(clearOfCuts([134, 186], cuts)).toEqual([134, 186]);
+    expect(clearOfCuts([145, 60], cuts)).toEqual([145, 60]);
+  });
+
+  it('goes the longer way when the short one has no room, and stays when neither has', () => {
+    expect(
+      clearOfCuts([141, 60], { ...cuts, room: { ...room, x: [120, 142] } })
+    ).toEqual([135, 60]);
+    expect(
+      clearOfCuts([141, 60], { ...cuts, room: { ...room, x: [138, 142] } })
+    ).toEqual([141, 60]);
+    // Two cuts nearer each other than the mark needs.
+    expect(
+      clearOfCuts([141, 60], { ...cuts, seams: { x: [140, 146], y: [] } })
+    ).toEqual([135, 60]);
   });
 });

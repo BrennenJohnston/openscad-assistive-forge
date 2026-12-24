@@ -418,6 +418,9 @@ function el(tag, className, text) {
  * @param {() => {lat: number, lon: number}|null} [args.frameMiddle] - the
  *   middle of the place map's frame, which a person may move apart from the
  *   place; the place itself without it
+ * @param {number} [args.framePlayMm] - how far a draft may move the frame
+ *   from there to stand the address's cone clear of a cut between plates: the
+ *   data is pulled that much wider
  * @returns {{ el: HTMLElement, refs: object, parts: object, setMode: (mode: string) => void, getPlace: () => object|null, getDest: () => object|null, getData: () => object|null, avoidSteps: () => boolean, steepWanted: () => {on: boolean, gradePct: number}, destroy: () => void }}
  */
 export function createAddressSection({
@@ -435,6 +438,7 @@ export function createAddressSection({
   onChange = () => {},
   plateSize = () => ({ w: 480, h: 360 }),
   frameMiddle = () => null,
+  framePlayMm = 0,
   planJourneys = null,
   walkJoins = null,
   findOnMap = null,
@@ -1503,7 +1507,13 @@ export function createAddressSection({
         answer = got.answer;
         where = { box: got.box };
       } else {
-        where = { box: groundBox(middle, scale.ratio, plateSize()) };
+        const plate = plateSize();
+        where = {
+          box: groundBox(middle, scale.ratio, {
+            w: plate.w + 2 * framePlayMm,
+            h: plate.h + 2 * framePlayMm,
+          }),
+        };
         answer = await pullArea({ ...where, onWait: sayWait });
       }
     } catch (error) {

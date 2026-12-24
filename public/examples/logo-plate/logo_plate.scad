@@ -447,21 +447,25 @@ module text_engraved() {
     }
 }
 
+// A corner radius of exactly half a side would leave offset() a square of no
+// size to round, and the whole plate would be gone.
+safe_corner_radius = min(corner_radius, min(plate_width, plate_depth) / 2 - 0.01);
+
 // The plate footprint, for clipping raised logos at the plate edge.
 module plate_2d() {
-    if (corner_radius > 0) {
-        translate([corner_radius, corner_radius])
-            offset(r = corner_radius)
-                square([plate_width - 2*corner_radius,
-                        plate_depth - 2*corner_radius]);
+    if (safe_corner_radius > 0) {
+        translate([safe_corner_radius, safe_corner_radius])
+            offset(r = safe_corner_radius)
+                square([plate_width - 2*safe_corner_radius,
+                        plate_depth - 2*safe_corner_radius]);
     } else {
         square([plate_width, plate_depth]);
     }
 }
 
 module plate_body() {
-    translate(corner_radius > 0 ? [corner_radius, corner_radius, 0] : [0, 0, 0])
-        rounded_plate(plate_width, plate_depth, plate_thickness, corner_radius);
+    translate([safe_corner_radius, safe_corner_radius, 0])
+        rounded_plate(plate_width, plate_depth, plate_thickness, safe_corner_radius);
 }
 
 // Cut from below the plate to above its highest point, so a raised logo, a

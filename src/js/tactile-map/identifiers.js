@@ -831,6 +831,10 @@ export function crossesSeam(box, seams = {}) {
 export const KEY_ONLY_SENTENCE = (name, n) =>
   `No room on the map or in its margin for ${name}'s number ${n}; it is in the key.`;
 
+/** The sentence for a destination cone two plates share (A11Y). */
+export const CONE_CUT_SENTENCE = (name) =>
+  `The cone for ${name} stands across a cut between two plates, so no plate holds it whole. Another bed or map size moves the cut.`;
+
 /**
  * Marks moved by an offset: the plan's into the sheet's frame.
  *

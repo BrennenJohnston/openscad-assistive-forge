@@ -166,13 +166,13 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     // more than 30 m from the way, so they wait, off.
     await makeTheMap(page);
     await expect(status).toHaveText(
-      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays.'
+      'Draft map ready: 10 of 283 features on; no warnings. Choose what stays.'
     );
     await expectSaidCountListed(page);
     const rows = await page
       .locator('#drawingEditorSurface .svg-prep-object-name')
       .allTextContents();
-    expect(rows).toHaveLength(286);
+    expect(rows).toHaveLength(283);
     // With no labels on the map, no row's name starts with a number.
     expect(rows).toContain(
       'Building: Center on Human Development and Disability South'
@@ -197,12 +197,12 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await tabTo(page, '#tactileMapDetail-named');
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('#tactileMapDetail-buildings')).toBeChecked();
-    await expect(line).toHaveText('162 features on, 9 different symbols.', {
+    await expect(line).toHaveText('158 features on, 9 different symbols.', {
       timeout: 15000,
     });
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('#tactileMapDetail-everything')).toBeChecked();
-    await expect(line).toHaveText(/^285 features on, /, { timeout: 15000 });
+    await expect(line).toHaveText(/^282 features on, /, { timeout: 15000 });
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     await expect(page.locator('#tactileMapDetail-named')).toBeChecked();
@@ -223,7 +223,7 @@ test.describe('a place map at 3600 Ferry Pl NE', () => {
     await makeTheMap(page);
     // The ready sentence counts step 5's own list.
     await expect(status).toHaveText(
-      'Draft map ready: 10 of 286 features on; no warnings. Choose what stays.'
+      'Draft map ready: 10 of 283 features on; no warnings. Choose what stays.'
     );
     await expectSaidCountListed(page);
     await closeTheEditor(page);

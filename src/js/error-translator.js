@@ -111,6 +111,59 @@ const MISSING_LIBRARY_TRANSLATION = {
       : "Check the Libraries panel, or put the library's own folder inside your project.",
 };
 
+// A file of the model's own that is not there. OpenSCAD goes on without it,
+// so what fails is the first module or function that was in it.
+const MISSING_FILE_TRANSLATION = {
+  pattern:
+    /Can't (?:open|find) (?:include file|import file|library|file) '"?([^'"]+)"?'/i,
+  title: 'Missing File',
+  explanation: (match) =>
+    `This model needs the file "${match[1]}", which did not come with it.`,
+  suggestion:
+    'Open the whole project as a folder or a ZIP, or add the file under Companion Files.',
+};
+
+const LOOP_TOO_LONG_TRANSLATION = {
+  pattern: /too many elements(?: \((\d+)\))?/i,
+  title: 'Loop Too Long',
+  explanation: (match) =>
+    match[1]
+      ? `A loop in the model asks for ${Number(match[1]).toLocaleString('en-US')} steps, more than OpenSCAD takes, so it was left out.`
+      : 'A loop in the model asks for more steps than OpenSCAD takes, so it was left out.',
+  suggestion:
+    'Give the loop fewer steps, or a larger step between its start and its end.',
+};
+
+// What these failures are called when the cause is one of the two above, or a
+// module that calls itself without end: nothing was drawn, or a name was
+// not known.
+const SYMPTOM_CODES = new Set([
+  'UNKNOWN_MODULE',
+  'UNKNOWN_FUNCTION',
+  'UNDEFINED_VARIABLE',
+  'NO_GEOMETRY',
+  'EMPTY_GEOMETRY',
+  'FILE_NOT_FOUND',
+]);
+const RECURSION_PATTERN = /Recursion detected/i;
+
+/**
+ * The cause the engine's own output names for a failure that is known only by
+ * its symptom, or null.
+ * @param {string} [code] - The failure's code
+ * @param {string} [details] - The engine's output
+ * @returns {Object|null} A translation, without its technical text
+ */
+export function findNamedCause(code, details) {
+  if (!SYMPTOM_CODES.has(code) || typeof details !== 'string') return null;
+  if (RECURSION_PATTERN.test(details)) return TRANSLATIONS_BY_CODE.RECURSION;
+  for (const entry of [MISSING_FILE_TRANSLATION, LOOP_TOO_LONG_TRANSLATION]) {
+    const match = entry.pattern.exec(details);
+    if (match) return applyPattern(entry, match, details);
+  }
+  return null;
+}
+
 /**
  * Resolve one pattern entry against its match into a translation result.
  * @param {Object} entry - An ERROR_PATTERNS member
@@ -496,6 +549,7 @@ export function previewFailureSentence(error) {
   }
   const friendly = translateError(error?.message || String(error), {
     code: error?.code,
+    details: error?.details,
   });
   // A title alone cannot tell the person that the next change starts the
   // engine again.
@@ -558,9 +612,10 @@ export function translateError(technicalError, { code, details } = {}) {
     }
   }
 
-  if (code && TRANSLATIONS_BY_CODE[code]) {
+  const known = findNamedCause(code, details) || TRANSLATIONS_BY_CODE[code];
+  if (known) {
     return {
-      ...TRANSLATIONS_BY_CODE[code],
+      ...known,
       technical:
         typeof technicalError === 'string' && technicalError
           ? technicalError
@@ -602,17 +657,39 @@ export function translateError(technicalError, { code, details } = {}) {
 }
 
 /**
- * Create a user-friendly error display element
+ * The engine's own error and warning lines, the first few.
+ * @param {*} details - The failure's engine output
+ * @returns {string}
+ */
+function engineLines(details) {
+  return String(details || '')
+    .split('\n')
+    .filter((line) => /\b(?:ERROR|WARNING):/.test(line))
+    .slice(0, 8)
+    .join('\n');
+}
+
+/**
+ * A failure's full explanation: what happened, what to try, and the engine's
+ * own lines. Shown under a failed preview, whose sentence is already said,
+ * so it is no live region there.
  * @param {string} technicalError - The raw error message
+ * @param {{code?: string, details?: string, live?: boolean}} [options]
  * @returns {HTMLElement} The error display element
  */
-export function createFriendlyErrorDisplay(technicalError) {
-  const error = translateError(technicalError);
+export function createFriendlyErrorDisplay(
+  technicalError,
+  { code, details: engineOutput, live = true } = {}
+) {
+  const error = translateError(technicalError, { code, details: engineOutput });
+  error.technical = engineLines(engineOutput) || error.technical;
 
   const container = document.createElement('div');
   container.className = 'error-message-friendly';
-  container.setAttribute('role', 'alert');
-  container.setAttribute('aria-live', 'assertive');
+  if (live) {
+    container.setAttribute('role', 'alert');
+    container.setAttribute('aria-live', 'assertive');
+  }
 
   // Title with icon (built via DOM to avoid innerHTML XSS risk)
   const title = document.createElement('h3');
