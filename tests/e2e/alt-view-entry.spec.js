@@ -13,6 +13,7 @@
 
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.describe.configure({ timeout: 300_000 });
 
@@ -51,13 +52,7 @@ async function openBox(page, { classic = false, panes = null } = {}) {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt to dismiss.
-  }
+  await dismissSaveQuestion(page);
   await page.waitForTimeout(500);
 }
 

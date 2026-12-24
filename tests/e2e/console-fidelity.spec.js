@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Console fidelity: the desktop-parity contract for the console log:
 //   1. Litmus: a missing include file must surface "Can't open include file".
@@ -54,13 +55,7 @@ async function loadProject(page, fixturePath) {
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 10_000 });
 
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 
   // The console panel is hidden in Simplified mode; switch to Standard
   const toggle = page.locator('#uiModeToggle');

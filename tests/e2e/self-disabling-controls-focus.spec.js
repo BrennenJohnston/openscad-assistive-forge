@@ -8,6 +8,7 @@
 
 import { test, expect } from '@playwright/test'
 import { attachInvariants, expectNoNativeDialog } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.describe.configure({ timeout: 120_000 })
 
@@ -21,13 +22,7 @@ test.beforeEach(async ({ page }) => {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const toggle = page.locator('#uiModeToggle')
   if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')

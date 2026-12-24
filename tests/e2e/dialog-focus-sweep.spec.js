@@ -12,6 +12,7 @@
 import { test, expect } from '@playwright/test'
 import { expectFocusNotOnBody } from './helpers/invariants.js'
 import { selectPreset } from './helpers/preset-helpers.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.describe.configure({ timeout: 180_000 })
 
@@ -51,13 +52,7 @@ test.describe('with a model open', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60_000 })
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-      await notNow.click()
-    } catch {
-      // Not every load raises the save prompt
-    }
+    await dismissSaveQuestion(page)
     const toggle = page.locator('#uiModeToggle')
     if ((await toggle.getAttribute('aria-checked')) !== 'true') {
       await toggle.click()

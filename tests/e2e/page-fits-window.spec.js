@@ -11,6 +11,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
 import { expectPageFitsViewport } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SIZES = [
   { width: 1920, height: 889 },
@@ -32,15 +33,7 @@ async function openEchoFixture(page) {
     '#fileInput',
     path.join(process.cwd(), 'tests', 'fixtures', 'console-echo.scad')
   );
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ timeout: 15_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   await page.waitForSelector('.param-control', {
     state: 'attached',
     timeout: 60_000,

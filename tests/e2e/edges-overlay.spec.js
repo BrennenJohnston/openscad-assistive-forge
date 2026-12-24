@@ -13,6 +13,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 async function openCharm(page) {
   await page.addInitScript(() => {
@@ -28,13 +29,7 @@ async function openCharm(page) {
     null,
     { timeout: 120000 }
   )
-  for (let i = 0; i < 2; i++) {
-    const notNow = page.getByRole('button', { name: 'Not now', exact: true })
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click()
-      await page.waitForTimeout(300)
-    }
-  }
+  await dismissSaveQuestion(page)
   await expect(page.locator('.preview-state-indicator')).toHaveText(
     /Preview ready|Preview \(cached\)/,
     { timeout: 240000 }

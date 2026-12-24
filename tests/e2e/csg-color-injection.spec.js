@@ -24,6 +24,7 @@ import { test, expect } from '@playwright/test';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { recordConsole } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,11 +50,7 @@ async function loadFixture(page, fixturePath) {
   await fileInput.waitFor({ state: 'attached', timeout: 10_000 });
   await fileInput.setInputFiles(fixturePath);
 
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 5_000 });
-    await notNowBtn.click();
-  } catch { /* modal may not appear */ }
+  await dismissSaveQuestion(page);
 
   await page.waitForFunction(
     () => {

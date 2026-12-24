@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Folder import — copy path (entry B, webkitdirectory input).
 //
@@ -48,13 +49,7 @@ async function importFolder(page, dirPath) {
   await page.locator('#importFolderInput').setInputFiles(dirPath)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('#welcomeScreen')).toBeHidden()
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNowBtn.click()
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page)
 }
 
 async function backToWelcome(page) {

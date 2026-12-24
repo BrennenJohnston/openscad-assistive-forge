@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'path';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SAMPLE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad');
 
@@ -52,13 +53,7 @@ async function gotoWithFile(page) {
   // cheap fixture is the right one here.
   await page.locator('#fileInput').setInputFiles(SAMPLE);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page);
   // The menu bar is hidden in the Simplified interface. A second load in
   // one case starts in the interface the first one chose.
   if (!(await page.locator('#editMenuBtn').isVisible())) {

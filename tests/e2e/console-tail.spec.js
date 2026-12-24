@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // The console shows its newest output, in both interfaces.
 //
@@ -44,13 +45,7 @@ async function loadProject(page) {
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 10_000 });
 
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 
   // The console is hidden in Simplified; Standard is where it lives.
   const toggle = page.locator('#uiModeToggle');

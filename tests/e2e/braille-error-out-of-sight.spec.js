@@ -8,6 +8,7 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -60,9 +61,7 @@ async function openSign(page) {
   await expect(page.locator('#braillePanel')).toBeAttached({
     timeout: 30000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  await notNow.click({ timeout: 30000 });
-  await expect(notNow).toBeHidden();
+  await dismissSaveQuestion(page);
 }
 
 const boxError = (page) =>

@@ -22,6 +22,7 @@ import {
   announcementMark,
   announcementsSince,
 } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'fixtures', 'svg-edit')
 const BIRD_PNG = path.join(FIXTURES, 'bird-drawing.png')
@@ -461,13 +462,7 @@ test.describe('The drawing editor door', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60000 })
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3000 })
-      await notNow.click()
-    } catch {
-      // no save prompt for this example
-    }
+    await dismissSaveQuestion(page)
 
     const mode = page.locator('#uiModeToggle')
     if ((await mode.getAttribute('aria-checked')) !== 'true') await mode.click()

@@ -12,6 +12,7 @@
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const FIXTURE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad');
 
@@ -70,11 +71,7 @@ async function loadFixture(page) {
     state: 'attached',
     timeout: 30_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible().catch(() => false)) {
-    await notNow.click();
-    await page.waitForTimeout(200);
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function expandDrawer(page) {

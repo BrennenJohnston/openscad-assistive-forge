@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const MODEL = path.join(
   process.cwd(),
@@ -32,13 +33,7 @@ test.beforeEach(async ({ page }) => {
 
 test('the % shapes are drawn see-through, where they sit', async ({ page }) => {
   await page.locator('#fileInput').setInputFiles(MODEL)
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
     /state-current/,
     { timeout: 90_000 }

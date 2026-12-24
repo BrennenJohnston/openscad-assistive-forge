@@ -13,6 +13,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'fixtures')
 const DEEP = path.join(FIXTURES, 'deep-recursion.scad')
@@ -36,13 +37,6 @@ async function openFixture(page, fixture) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 30_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
 }
 
 async function setSteps(page, value) {

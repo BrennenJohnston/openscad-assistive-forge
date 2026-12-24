@@ -19,6 +19,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Chromium only, like drawing-editor.spec.js: CPU throttling is a CDP feature,
 // and this spec's whole point is behaviour under a slow device.
@@ -208,11 +209,7 @@ async function openCharm(page) {
     })
     .toBeGreaterThan(0);
   for (let i = 0; i < 3; i++) {
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click();
-      await page.waitForTimeout(200);
-    }
+    await dismissSaveQuestion(page);
   }
   await page.evaluate(() => {
     const input = document.querySelector('#param-design_file');

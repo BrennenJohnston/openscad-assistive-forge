@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // A game controller drives the interface as a keyboard would: in the Menus
 // preset the right bumper steps to the next control and its focus ring
@@ -109,15 +110,7 @@ async function openWithPad(
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60_000 });
-  }
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
+    await dismissSaveQuestion(page);
   }
   // Each listed pad announces itself; beside the joystick, in the order a
   // browser announced them, the pad first and the joystick after it.

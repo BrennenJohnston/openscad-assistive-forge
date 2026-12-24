@@ -12,6 +12,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
 import { attachInvariants, expectNoPageErrors } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const SIZES = [
   { width: 1920, height: 889 },
@@ -45,10 +46,7 @@ async function loadFixture(page) {
     state: 'attached',
     timeout: 30_000,
   })
-  const notNow = page.locator('#saveProjectNotNow')
-  if (await notNow.isVisible().catch(() => false)) {
-    await notNow.click()
-  }
+  await dismissSaveQuestion(page)
   // The menu bar is hidden in the Simplified interface mode.
   await page.locator('#uiModeToggle').click()
   await expect(page.locator('#fileMenuBtn')).toBeVisible()

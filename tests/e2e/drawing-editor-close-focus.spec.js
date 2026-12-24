@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const NESTED = path.join(
   process.cwd(),
@@ -36,13 +37,7 @@ test('Close returns focus to "Open the drawing editor"', async ({ page }) => {
     null,
     { timeout: 120_000 }
   )
-  for (let i = 0; i < 2; i++) {
-    const notNow = page.getByRole('button', { name: 'Not now', exact: true })
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click()
-      await page.waitForTimeout(300)
-    }
-  }
+  await dismissSaveQuestion(page)
   await page.setInputFiles('#param-design_file', NESTED)
   await page.evaluate(() => {
     let d = document.querySelector('#param-design_file')?.closest('details')

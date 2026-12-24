@@ -15,6 +15,7 @@ import {
   announcementsSince,
   recordAnnouncements,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -157,10 +158,7 @@ test.describe('the file in hand follows the design', () => {
     });
     await page.locator('#fileInput').setInputFiles(zipPath);
     await page.locator('#mainInterface').waitFor({ state: 'visible' });
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await notNow.click();
-    }
+    await dismissSaveQuestion(page);
     await waitForPreview(page);
     await generate(page);
 
@@ -215,7 +213,7 @@ test.describe('a file is made at the Export Quality chosen', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from('size = 20; // [10:40]\nsphere(d = size);\n'),
     });
-    await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
+    await dismissSaveQuestion(page);
     await waitForPreview(page);
   }
 

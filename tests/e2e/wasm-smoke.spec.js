@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // WASM smoke suite — the always-on CI gate for the core render pipeline.
 //
@@ -47,13 +48,7 @@ async function loadSampleProject(page, fixture = FIXTURE) {
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 10_000 })
 
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNowBtn.click()
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page)
 }
 
 // Parameter groups are <details> and may render collapsed; expand the first

@@ -11,6 +11,7 @@
 
 import { test, expect } from '@playwright/test'
 import { answerDraftQuestion, waitForDraft } from './helpers/draft-question.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const payload = (params) =>
   `#v=1&params=${encodeURIComponent(JSON.stringify(params))}`
@@ -45,14 +46,7 @@ async function openSimpleBox(page, fragment = '', { draft } = {}) {
     .first()
     .waitFor({ state: 'attached', timeout: 40000 })
   if (draft) await answerDraftQuestion(page, draft)
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 2000 })
-    await notNow.click()
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-  } catch {
-    // This example does not raise the save prompt on every run
-  }
+  await dismissSaveQuestion(page)
   const expandAll = page.locator('#expandAllGroupsBtn')
   if (await expandAll.isVisible().catch(() => false)) {
     await expandAll.click()
@@ -257,14 +251,7 @@ test.describe('Dial labels from the tile', () => {
         timeout: 120000,
       })
       .toBeGreaterThan(0)
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 2000 })
-      await notNow.click()
-      await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-    } catch {
-      // The save prompt only appears on some runs; its absence is fine.
-    }
+    await dismissSaveQuestion(page)
     await page.evaluate(() => {
       document
         .querySelectorAll('details.param-group')

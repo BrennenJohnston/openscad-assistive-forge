@@ -5,6 +5,7 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(180_000);
@@ -18,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 
 async function open(page, name, source) {
   await page.locator('#fileInput').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(source) });
-  await page.locator('#saveProjectNotNow').click();
+  await dismissSaveQuestion(page);
   await expect(page.locator('.preview-state-indicator')).toHaveClass(/state-current/, { timeout: 90_000 });
 }
 

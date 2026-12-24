@@ -10,6 +10,7 @@
 
 import { test, expect } from '@playwright/test'
 import { attachInvariants, expectNoNativeDialog } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -24,14 +25,7 @@ async function openPublishDialog(page, exampleKey) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3000 })
-    await notNow.click()
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-  } catch {
-    // Not every example raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   // Publish is offered in Standard view only.
   const viewToggle = page.locator('#uiModeToggle')
   if ((await viewToggle.getAttribute('aria-checked')) !== 'true') {

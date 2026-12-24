@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SAMPLE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad');
 
@@ -44,13 +45,7 @@ test('camera-bar Preview renders an unblurred edit typed moments before', async 
   await expect(page.locator('#mainInterface')).toBeVisible({
     timeout: 30_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page);
 
   await page.locator('#uiModeToggle').click();
   await expect(page.locator('#editMenuBtn')).toBeVisible();

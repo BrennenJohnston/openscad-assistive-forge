@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from '../e2e/helpers/save-question.js';
 
 // The braille engine under the SHIPPED headers.
 //
@@ -14,14 +15,7 @@ const WASM = '/wasm/liblouis/liblouis.wasm';
 /** The same dismissal as tests/e2e/braille-card.spec.js: the prompt that
  * follows an example load takes clicks until it is closed. */
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-  } catch {
-    // Prompt didn't appear
-  }
+  await dismissSaveQuestion(page);
 }
 
 test.describe('the liblouis wasm on the built site', () => {

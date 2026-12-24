@@ -508,6 +508,7 @@ test.describe('Preset Workflow', () => {
 import path from 'path'
 import fs from 'fs'
 import JSZip from 'jszip'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const PROJECT_PRESETS_FLAG = 'flag_project_presets=true'
 
@@ -560,14 +561,7 @@ async function uploadProjectZip(page, zipPath) {
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 60000 })
   await page.waitForSelector('.param-control', { state: 'attached', timeout: 20000 })
 
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 test.describe('Project-Native Presets (project_presets flag)', () => {

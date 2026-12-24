@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const isCI = !!process.env.CI
 
@@ -11,14 +12,7 @@ async function waitForWasmReady(page) {
 }
 
 async function dismissSaveProjectModal(page) {
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal did not appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 test.beforeEach(async ({ page }) => {

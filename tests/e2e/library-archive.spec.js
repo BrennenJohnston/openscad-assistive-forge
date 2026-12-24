@@ -20,6 +20,7 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const isCI = !!process.env.CI;
 
@@ -49,13 +50,7 @@ async function renderWithDotscad(page) {
   await expect(page.locator('#mainInterface')).toBeVisible({
     timeout: 30_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    /* no modal */
-  }
+  await dismissSaveQuestion(page);
 
   // Detection auto-enables dotSCAD during load (measured: checked=true
   // before any interaction), and the panel itself is density-hidden on this

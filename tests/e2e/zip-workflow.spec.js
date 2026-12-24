@@ -8,6 +8,7 @@ import path from 'path'
 import fs from 'fs'
 import JSZip from 'jszip'
 import { fileURLToPath } from 'url'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Skip WASM-dependent tests in CI - WASM initialization is slow/unreliable
 const isCI = !!process.env.CI
@@ -57,14 +58,7 @@ const uploadZipProject = async (page) => {
   })
 
   // Dismiss save-project modal if it appears
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 const openProjectFiles = async (page) => {

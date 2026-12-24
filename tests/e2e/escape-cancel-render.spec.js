@@ -55,9 +55,9 @@ async function openSlowModel(page) {
     mimeType: 'text/plain',
     buffer: Buffer.from(SLOW_MODEL),
   });
-  await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
   const indicator = page.locator('.preview-state-indicator');
   await expect(indicator).toHaveClass(/state-current/, { timeout: 180_000 });
+  await page.locator('#saveProjectNotNow').click();
   return indicator;
 }
 

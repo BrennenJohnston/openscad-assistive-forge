@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import JSZip from 'jszip'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const PROJECT = path.join(process.cwd(), 'tests', 'fixtures', 'mesh-companion')
 
@@ -26,13 +27,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
 }
 
 // The fixture's cube is 12 triangles; a mesh that never arrived leaves none.

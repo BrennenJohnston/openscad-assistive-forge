@@ -7,6 +7,7 @@
 import { test, expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -20,8 +21,7 @@ async function openWith(page, name, source) {
   await page.goto('/');
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: 'attached', timeout: 120_000 });
   await page.locator('#fileInput').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(source) });
-  const notNow = page.locator('#saveProjectNotNow');
-  await notNow.click({ timeout: 15_000 });
+  await dismissSaveQuestion(page);
   const standard = page.locator('#uiModeToggle');
   if ((await standard.getAttribute('aria-checked')) !== 'true') await standard.click();
 }

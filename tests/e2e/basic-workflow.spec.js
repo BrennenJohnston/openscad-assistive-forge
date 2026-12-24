@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Skip WASM-dependent tests in CI
 const isCI = !!process.env.CI
@@ -47,14 +48,7 @@ test.describe('Basic Workflow - Upload → Customize → Download', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 5000 })
 
     // Dismiss save-project modal if it appears (shown after file load)
-    try {
-      const notNowBtn = page.locator('#saveProjectNotNow')
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-      await notNowBtn.click()
-      await page.waitForTimeout(300)
-    } catch {
-      // Modal didn't appear, continue
-    }
+    await dismissSaveQuestion(page)
     
     // 7. Wait for parameter controls to render. Groups are collapsed
     // <details> by default, so wait attached and open the first group

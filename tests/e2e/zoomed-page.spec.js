@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // A page zoomed to 400 % on a 1280 px screen has 320 px of width and about
 // 256 px of height (WCAG 2.2, 1.4.10 Reflow). Each part of the app is walked
@@ -194,9 +195,7 @@ test('the first visit at 400 percent zoom', async ({ page }) => {
 
 test('the drawing editor at 400 percent zoom', async ({ page }) => {
   await openProject(page, 'q-charm');
-  const notNow = page.locator('#saveProjectNotNow');
-  await notNow.waitFor({ timeout: 10_000 });
-  await notNow.click();
+  await dismissSaveQuestion(page);
   await page.locator('#mobileDrawerToggle').click();
   await page.setInputFiles('#param-design_file', DRAWING);
   await page.evaluate(() => {

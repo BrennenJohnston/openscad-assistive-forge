@@ -13,6 +13,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // The clipboard is a browser-policy surface: Chromium wants a permission grant
 // and Firefox does not accept one through the driver at all. Recording what the
@@ -46,14 +47,7 @@ async function openExample(page, exampleKey, fragment = '') {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3000 })
-    await notNow.click()
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-  } catch {
-    // Not every example raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const expandAll = page.locator('#expandAllGroupsBtn')
   if (await expandAll.isVisible().catch(() => false)) {
     await expandAll.click()
@@ -267,14 +261,7 @@ test.describe('Sharing the values on screen', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60000 })
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3000 })
-      await notNow.click()
-      await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-    } catch {
-      // no save prompt for this upload
-    }
+    await dismissSaveQuestion(page)
 
     // The uploaded design renders by itself, and its "Preview ready" is
     // written into the same status area this test reads. On a slow runner

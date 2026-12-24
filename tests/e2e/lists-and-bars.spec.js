@@ -3,6 +3,7 @@
  * stencil list stand on the page.
  */
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const WASM_READY_TIMEOUT = 120_000;
 
@@ -192,7 +193,7 @@ test('the stencil list shows its buttons whole beside the drawing', async ({
       ].join('\n')
     ),
   });
-  await page.locator('#saveProjectNotNow').click();
+  await dismissSaveQuestion(page);
   await page.getByRole('button', { name: 'Expand all' }).click();
   await page.locator('#param-design_file').setInputFiles({
     name: 'four.svg',

@@ -7,6 +7,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -26,14 +27,7 @@ async function openBox(page, uiMode) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 });
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page);
 }
 
 const STANDARD = { mode: 'standard', lastCustomMode: 'standard' };

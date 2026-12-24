@@ -47,7 +47,8 @@ import { adaSignCapitals } from './braille-capitals.js';
 import { asciiToCells } from './braille-ascii.js';
 import { createSixKeyEntry, describeCell } from './braille-six-key.js';
 import { engineFailedSentence } from './braille-engine-words.js';
-import { modalOpen, waitForNoModal } from './modal-wait.js';
+import { modalOpen } from './modal-wait.js';
+import { saveQuestionToCome, waitForClearPage } from './save-question.js';
 import { watchDotHeight } from './braille-dot-height.js';
 import { showErrorToast } from './error-translator.js';
 
@@ -1609,7 +1610,7 @@ class BraillePanel {
         };
         // The box is an alert: shown under "Save this file for quick
         // access?" it would not be said, so it waits for the dialog.
-        if (modalOpen()) waitForNoModal().then(say);
+        if (modalOpen() || saveQuestionToCome()) waitForClearPage().then(say);
         else say();
       });
     }, delay);

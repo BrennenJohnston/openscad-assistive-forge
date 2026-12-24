@@ -10,6 +10,7 @@ import { goToStep } from './helpers/map-steps.js';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { existsSync, readFileSync } from 'node:fs';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const ALLOWED_AXE_VIOLATIONS = [];
 
@@ -50,14 +51,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-  } catch {
-    // Prompt didn't appear
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function openTactileMap(page) {

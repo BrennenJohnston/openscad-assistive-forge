@@ -15,6 +15,7 @@
 
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SQUARES = path.join(
   process.cwd(),
@@ -44,13 +45,7 @@ async function openCharm(page, shape = 'q-charm') {
     null,
     { timeout: 120000 }
   );
-  for (let i = 0; i < 2; i++) {
-    const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click();
-      await page.waitForTimeout(300);
-    }
-  }
+  await dismissSaveQuestion(page);
 }
 
 const layerState = (page, prefix = 'design') =>

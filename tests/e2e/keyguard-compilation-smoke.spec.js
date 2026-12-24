@@ -12,6 +12,7 @@ import { test, expect } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -63,14 +64,7 @@ test.describe('Keyguard WASM Compilation Smoke Tests', () => {
     await page.waitForSelector('.param-control', { state: 'attached', timeout: 30000 })
 
     // Dismiss save-project modal if it pops up (blocks pointer events)
-    try {
-      const notNowBtn = page.locator('#saveProjectNotNow')
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-      await notNowBtn.click()
-      await page.waitForTimeout(300)
-    } catch {
-      // Modal didn't appear
-    }
+    await dismissSaveQuestion(page)
 
     // Add companion file (openings_and_additions.txt) via the companion file input
     const companionInput = page.locator('#addCompanionFileInput')

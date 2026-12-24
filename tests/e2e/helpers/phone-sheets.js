@@ -1,5 +1,6 @@
 import { test } from '@playwright/test';
 import { hasWebGL } from './webgl.js';
+import { dismissSaveQuestion } from './save-question.js';
 
 // The phone sheets' shared ground: the looks a case runs in, the simple box
 // opened at a phone's size, the same project opened again, and readers of
@@ -47,15 +48,7 @@ export async function openPhoneProject(page, look) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   if (look.altView) {
     await page.locator('#_hfmToggle').click();
     await page.waitForFunction(
@@ -80,15 +73,7 @@ export async function reloadPhoneProject(page, look) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   if (look.altView) {
     const on = await page.evaluate(
       () => document.documentElement.getAttribute('data-ui-variant') === 'mono'

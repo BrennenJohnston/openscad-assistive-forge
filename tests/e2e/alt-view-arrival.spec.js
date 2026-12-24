@@ -14,6 +14,7 @@ import {
 } from './helpers/invariants.js';
 import { canSound, listenForSound, probeSound } from './helpers/sound.js';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SENTENCE = 'A key appeared next to the theme button.';
 
@@ -40,13 +41,7 @@ async function openBox(page, theme = 'dark') {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: 180_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt to dismiss.
-  }
+  await dismissSaveQuestion(page);
   const uiToggle = page.locator('#uiModeToggle');
   if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
     await uiToggle.click();

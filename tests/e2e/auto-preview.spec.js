@@ -5,6 +5,7 @@ import {
   announcementsSince,
   recordAnnouncements,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 /**
  * Auto-preview, proved observably.
@@ -47,13 +48,7 @@ async function loadRealFixture(page) {
   await page.locator('#fileInput').setInputFiles(FIXTURE);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 });
 
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page);
 
   const toggle = page.locator('#uiModeToggle');
   if ((await toggle.getAttribute('aria-checked')) !== 'true') {

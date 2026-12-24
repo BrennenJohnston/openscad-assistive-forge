@@ -7,6 +7,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
 import { attachInvariants, expectNoPageErrors } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const RENDER_TIMEOUT = 120_000
 
@@ -22,7 +23,7 @@ async function loadFixture(page, name) {
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
   // Every upload is offered a place in Saved Projects, and the offer can open
   // a moment after the project shows; wait for it rather than glance once.
-  await page.locator('#saveProjectNotNow').click()
+  await dismissSaveQuestion(page)
   await expect(page.locator('.save-project-modal')).toHaveCount(0)
   await expect(page.locator('.preview-state-indicator')).toHaveClass(/state-current/, {
     timeout: RENDER_TIMEOUT,
@@ -88,8 +89,7 @@ test.describe('Loading another project', () => {
     await waitForEngine(page)
     const scad = ['width = 50; // [10:100]', 'assert(width < 80, "width must stay under 80");', 'cube([width, 10, 10]);', ''].join('\n')
     await page.locator('#fileInput').setInputFiles({ name: 'guarded.scad', mimeType: 'text/plain', buffer: Buffer.from(scad) })
-    const notNow = page.locator('#saveProjectNotNow')
-    if (await notNow.isVisible().catch(() => false)) await notNow.click()
+    await dismissSaveQuestion(page)
     const indicator = page.locator('.preview-state-indicator')
     await expect(indicator).toHaveClass(/state-current/, { timeout: RENDER_TIMEOUT })
     const messages = page.locator('#echoDrawerLabel')
@@ -184,7 +184,7 @@ test.describe('Arriving with a kept draft', () => {
 
     await question.locator('[data-action="cancel"]').click()
     await expect(page.locator('.save-project-modal')).toBeVisible({ timeout: 30_000 })
-    await page.locator('#saveProjectNotNow').click()
+    await dismissSaveQuestion(page)
     await expect(page.locator('.save-project-modal')).toHaveCount(0)
     expect(await page.evaluate(() => window.__twoDialogs), 'both dialogs on screen at once').toBe(0)
     expectNoPageErrors(page)

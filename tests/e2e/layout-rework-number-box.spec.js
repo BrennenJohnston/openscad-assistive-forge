@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // The Customizer's number boxes are as wide as their longest value, and the
 // slider beside each one keeps the rest of the row: on a desktop window, and
@@ -30,15 +31,7 @@ async function openCharm(page) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
 }
 
 /** Every shown slider row's slider and box, read in the page. */
@@ -166,15 +159,7 @@ test.describe('The Customizer number box and its slider', () => {
       );
       const field = page.locator('#param-plain_length');
       await field.waitFor({ state: 'attached', timeout: 30_000 });
-      const notNow = page.locator('#saveProjectNotNow');
-      if (
-        await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-          () => true,
-          () => false
-        )
-      ) {
-        await notNow.click();
-      }
+      await dismissSaveQuestion(page);
       await page.evaluate(() => {
         for (const d of document.querySelectorAll(
           '#parametersContainer details'

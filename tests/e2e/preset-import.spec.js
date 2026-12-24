@@ -5,6 +5,7 @@
  */
 import { test, expect } from '@playwright/test';
 import JSZip from 'jszip';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const MODEL = 'width = 20; // [10:100]\nheight = 10; // [5:50]\ncube([width, width, height]);\n';
 const presets = (parameterSets) => ({ parameterSets, fileFormatVersion: '1' });
@@ -22,10 +23,7 @@ async function openFile(page, name, buffer) {
   await page
     .locator('#fileInput')
     .setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
-  await page
-    .locator('#saveProjectNotNow')
-    .click({ timeout: 10_000 })
-    .catch(() => {});
+  await dismissSaveQuestion(page);
   await expect(page.locator('#managePresetsBtn')).toBeVisible();
 }
 

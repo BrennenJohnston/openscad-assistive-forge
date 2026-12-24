@@ -10,6 +10,7 @@
 import { expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { existsSync, readFileSync } from 'node:fs';
+import { dismissSaveQuestion } from './save-question.js';
 
 export const GATES = {
   place_id: 3,
@@ -68,14 +69,7 @@ export async function openChooser(page) {
   await expect(page.locator('#tactileMapChooser')).toBeVisible({
     timeout: 30000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 6000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-  } catch {
-    // The prompt did not appear.
-  }
+  await dismissSaveQuestion(page);
 }
 
 /** Press Tab until the element matching `selector` has focus. */

@@ -6,6 +6,7 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -56,9 +57,7 @@ test.describe('a map', () => {
         )
       )
       .toBe('levels_whole.svg')
-    const notNow = page.locator('#saveProjectNotNow')
-    await notNow.click()
-    await expect(notNow).toBeHidden()
+    await dismissSaveQuestion(page)
   }
 
   test('only looked at goes back without a question', async ({ page }) => {

@@ -25,6 +25,7 @@ import {
   getSelectedPresetLabel,
   getPresetOptions,
 } from './helpers/preset-helpers.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -56,12 +57,7 @@ async function uploadZipAndWait(page) {
   await page.waitForSelector('.param-control', { state: 'attached', timeout: 20_000 })
 
   // Dismiss save-project modal if it appears
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  const modalVisible = await notNowBtn.isVisible({ timeout: 3000 }).catch(() => false)
-  if (modalVisible) {
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  }
+  await dismissSaveQuestion(page)
 }
 
 /**

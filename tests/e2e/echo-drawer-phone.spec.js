@@ -47,7 +47,7 @@ async function openTheWarningModel(page, press) {
   await page.locator('#fileInput').setInputFiles(WARNING_MODEL)
   const notNow = page.locator('#saveProjectNotNow')
   try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
+    await notNow.waitFor({ state: 'visible', timeout: 30_000 })
     await press(notNow)
   } catch {
     // Not every load raises the save prompt

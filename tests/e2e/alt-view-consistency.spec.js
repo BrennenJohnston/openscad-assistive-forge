@@ -14,6 +14,7 @@
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
 import { drawersBack } from './helpers/alt-view.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
 
@@ -53,13 +54,7 @@ async function openProject(page, example = 'simple-box') {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt to dismiss.
-  }
+  await dismissSaveQuestion(page);
   const uiToggle = page.locator('#uiModeToggle');
   if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
     await uiToggle.click();

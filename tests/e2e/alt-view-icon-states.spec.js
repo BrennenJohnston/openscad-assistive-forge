@@ -38,6 +38,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { skipWithoutWebGL } from './helpers/webgl.js';
 import { drawersBack } from './helpers/alt-view.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.describe.configure({ timeout: 300_000 });
 
@@ -122,13 +123,7 @@ async function openProject(page) {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 // The look on, and its draw-in finished: every animation that ends has ended.

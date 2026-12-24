@@ -55,11 +55,8 @@ async function openCharm(page) {
 
 /** Take the SAVE branch of the tile's own prompt, so a project exists. */
 async function saveProject(page) {
-  const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-  if (!(await notNow.isVisible().catch(() => false))) return false;
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#saveProjectSave').click({ timeout: 60000 });
   await page.waitForTimeout(4000);
-  return true;
 }
 
 /** The Reference Image panel is a Standard-mode surface. */
@@ -394,11 +391,7 @@ test.describe('Reference image placement', () => {
     test.setTimeout(240000);
     await boot(page);
     await openCharm(page);
-    const saved = await saveProject(page);
-    test.skip(
-      !saved,
-      'no save prompt appeared, so there is no project to save into'
-    );
+    await saveProject(page);
     await openOverlayPanel(page);
 
     // Manual calibration is what unlocks size and offset, so this works

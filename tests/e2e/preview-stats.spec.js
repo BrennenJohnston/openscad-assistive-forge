@@ -7,6 +7,7 @@
  */
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -24,10 +25,7 @@ async function upload(page, fixture) {
     '#fileInput',
     path.join(process.cwd(), 'tests', 'fixtures', fixture)
   )
-  const notNow = page.locator('#saveProjectNotNow')
-  if (await notNow.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
-    await notNow.click()
-  }
+  await dismissSaveQuestion(page)
 }
 
 test('a failed preview clears the size and triangle count', async ({ page }) => {
@@ -55,8 +53,7 @@ test("a return to a preview drawn before brings back that preview's messages", a
   const state = page.locator('.preview-state-indicator')
   const drawer = page.locator('#echoDrawerLabel')
   await expect(state).toHaveClass(/state-current/, { timeout: 120_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  if (await notNow.isVisible().catch(() => false)) await notNow.click()
+  await dismissSaveQuestion(page)
   await expect(drawer).toHaveText(/^OpenSCAD Messages \(\d+ echo\)$/)
   const shown = await drawer.textContent()
 

@@ -17,6 +17,7 @@ import {
   announcementMark,
   announcementsSince,
 } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const FIXTURE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad')
 const NOTICE =
@@ -49,13 +50,7 @@ async function startInterrupted(page, { times = 2, address = '/' } = {}) {
 async function openAFile(page) {
   await page.locator('#fileInput').setInputFiles(FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3000 })
-    await notNow.click()
-  } catch {
-    // No save-project question this time.
-  }
+  await dismissSaveQuestion(page)
   // The status line has had its say about the file by now.
   await page.waitForTimeout(2000)
 }

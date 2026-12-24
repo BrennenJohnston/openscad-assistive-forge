@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // After a face view, dragging with the mouse must orbit around the Z axis,
 // not turn the camera about no particular axis at all.
@@ -70,13 +71,7 @@ async function openWithStl(page) {
   );
   await page.locator('#fileInput').setInputFiles(STL_FIXTURE);
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt in this configuration; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
   await expect(page.locator('.preview-panel canvas').first()).toBeVisible({
     timeout: 30_000,
   });

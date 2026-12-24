@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Axes that lie flat and tell the truth.
 //
@@ -70,13 +71,7 @@ async function loadProject(page, fixture) {
   });
   await page.locator('#fileInput').setInputFiles(fixture);
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function enterClassicStandard(page) {

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Echo drawer fold correctness: class and aria never desync, manual
 // folds survive re-renders with unchanged problems, echo-only output does
@@ -43,13 +44,7 @@ async function loadFixture(page, fixture) {
   await expect(page.locator('#mainInterface')).toBeVisible({
     timeout: 30_000,
   })
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNowBtn.click()
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page)
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
     /state-current/,
     { timeout: PREVIEW_TIMEOUT }

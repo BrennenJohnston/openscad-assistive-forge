@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // When the engine itself may be at fault, the error dialog offers another
 // engine: the newest official one first, and when that fails too, the older
@@ -146,15 +147,7 @@ const errorDialog = (page) =>
   page.locator('[data-testid="friendly-error-modal"]').first();
 
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function expectPreviewCurrent(page) {

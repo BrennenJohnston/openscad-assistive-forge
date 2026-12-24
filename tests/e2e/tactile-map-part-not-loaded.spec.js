@@ -11,6 +11,7 @@ import {
   announcementsSince,
   recordAnnouncements,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const inWords = (stopped) =>
   `Part of the app did not load, so ${stopped}. Check your connection, then reload the page.`;
@@ -30,13 +31,7 @@ async function openPlaceMapWithout(page, file) {
   await expect(page.locator('#tactileMapPanel')).toBeAttached({
     timeout: 30000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page);
 }
 
 test('the map of the area says in its own place that it is not shown', async ({

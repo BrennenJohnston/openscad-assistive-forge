@@ -1,6 +1,7 @@
 // Mobile drawer end-to-end tests
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const isCI = !!process.env.CI;
 
@@ -38,14 +39,7 @@ async function loadSampleFile(page) {
   // Dismiss the "Save this file for quick access?" modal if it appears.
   // The modal may render slightly after .param-control, so we must
   // actively wait for the dismiss button rather than polling isVisible().
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 });
-    await notNowBtn.click();
-    await page.waitForTimeout(300);
-  } catch {
-    // Modal never appeared – carry on
-  }
+  await dismissSaveQuestion(page);
 }
 
 test.describe('Mobile Drawer', () => {

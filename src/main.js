@@ -364,7 +364,16 @@ import { setAppSurface } from './js/app-surface.js';
 import { installBackGuard } from './js/back-guard.js';
 import { initParamDetailController } from './js/param-detail-controller.js';
 import { initOverlayGridController } from './js/overlay-grid-controller.js';
-import { initSavedProjectsUI } from './js/saved-projects-ui.js';
+import {
+  initSavedProjectsUI,
+  nameForCopy,
+  SAVE_NEW_TITLE,
+} from './js/saved-projects-ui.js';
+import {
+  DRAWN_EVENT,
+  NOT_DRAWN_EVENT,
+  waitForClearPage,
+} from './js/save-question.js';
 import {
   getFileActionsController,
   exportFormatFromMenu,
@@ -3918,7 +3927,9 @@ async function initApp() {
         });
       }
     } else {
-      await savedProjectsUI.showSaveProjectPrompt(state);
+      await savedProjectsUI.showSaveProjectPrompt(state, {
+        title: SAVE_NEW_TITLE,
+      });
     }
   }
 
@@ -4403,8 +4414,15 @@ async function initApp() {
     const state = stateManager.getState();
     if (!state.uploadedFile?.content) return;
     const previousProjectId = currentSavedProjectId;
+    const projects = await listSavedProjects();
+    const original = projects.find(({ id }) => id === previousProjectId);
     await savedProjectsUI.showSaveProjectPrompt(state, {
       title: 'Save a Copy',
+      name: nameForCopy(
+        original?.name || state.uploadedFile.name,
+        projects.map(({ name }) => name)
+      ),
+      notes: original?.notes || '',
       purpose:
         'Saves a copy as a new project. Save keeps writing to what you have open, not to the copy.',
     });
@@ -8324,7 +8342,14 @@ async function initApp() {
           updatePreviewStateUI(newState, extra);
           // A panel may keep its generated file current (the tactile map's).
           if (newState === PREVIEW_STATE.CURRENT) {
-            window.dispatchEvent(new CustomEvent('forge:preview-current'));
+            window.dispatchEvent(new CustomEvent(DRAWN_EVENT));
+          } else if (
+            newState === PREVIEW_STATE.ERROR ||
+            // Canceled before there was anything to show.
+            (prevState === PREVIEW_STATE.RENDERING &&
+              newState === PREVIEW_STATE.IDLE)
+          ) {
+            window.dispatchEvent(new CustomEvent(NOT_DRAWN_EVENT));
           }
         },
         onPreviewReady: (
@@ -9067,7 +9092,9 @@ async function initApp() {
         // Route to save prompt for new projects
         const state = stateManager.getState();
         if (state.uploadedFile) {
-          await savedProjectsUI.showSaveProjectPrompt(state);
+          await savedProjectsUI.showSaveProjectPrompt(state, {
+            title: SAVE_NEW_TITLE,
+          });
         }
       }
     });
@@ -9572,10 +9599,10 @@ if (rounded) {
         );
         return;
       }
-      // The example's own "Save this file for quick access?" comes up right
-      // after the controls do. The drawing waits for it (an editor
+      // The example's own "Save this file for quick access?" comes up after
+      // its first drawing. The linked drawing waits for it (an editor
       // opened behind an inert page can neither take focus nor say so).
-      await waitForNoModal();
+      await waitForClearPage();
       deliverDrawing(target, file);
       announceImmediate(`${link.name} from the link is being loaded.`);
     } catch (error) {

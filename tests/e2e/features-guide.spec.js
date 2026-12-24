@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const isCI = !!process.env.CI
 
@@ -49,7 +50,7 @@ async function loadSample(page) {
     state: 'visible',
     timeout: 30000,
   })
-  await page.locator('#saveProjectNotNow').click()
+  await dismissSaveQuestion(page)
   await expect(page.locator('.save-project-modal')).not.toBeVisible()
 }
 

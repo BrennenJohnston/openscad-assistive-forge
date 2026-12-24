@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // A header that earns its rows.
 //
@@ -68,13 +69,7 @@ async function loadSampleProject(page) {
   await page.locator('#fileInput').setInputFiles(FIXTURE);
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 60_000 });
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 20_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function switchToStandard(page) {
@@ -822,13 +817,7 @@ test.describe('High contrast grows the row rather than hiding it', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 20_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // no modal
-    }
+    await dismissSaveQuestion(page);
     await switchToStandard(page);
     await expect(page.locator('html')).toHaveAttribute(
       'data-high-contrast',
@@ -960,13 +949,7 @@ test.describe('The row follows the surface, not just the viewport', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 20_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // no modal
-    }
+    await dismissSaveQuestion(page);
     await expect.poll(async () => (await state()).toolbar).toBe('relocated');
     expect(await state()).toMatchObject({
       surface: 'project',

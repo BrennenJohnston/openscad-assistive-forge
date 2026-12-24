@@ -14,6 +14,26 @@ import { showPromptDialog } from './dialogs.js';
 // The delete dialog's title, exported so the terminology suite can
 // pin the exact string at the module boundary.
 export const DELETE_CONFIRM_TITLE = 'Delete Saved Project';
+
+/** The Save dialog's title when Save is pressed and nothing is saved yet. */
+export const SAVE_NEW_TITLE = 'Save as Project';
+
+/**
+ * The name Save a Copy offers: the project's own and "copy", with a number
+ * when that is taken. A file ending stays at the end.
+ * @param {string} name
+ * @param {string[]} [taken] - The names of the projects there are
+ * @returns {string}
+ */
+export function nameForCopy(name, taken = []) {
+  const [, stem, ending = ''] = /^(.*?)(\.scad|\.zip)?$/is.exec(name);
+  const base = `${stem} copy`;
+  let offered = `${base}${ending}`;
+  for (let n = 2; taken.includes(offered); n++) {
+    offered = `${base} ${n}${ending}`;
+  }
+  return offered;
+}
 import {
   buildNestedTree,
   getNodeAtPath,
@@ -1695,7 +1715,8 @@ export function initSavedProjectsUI({
   }
 
   /**
-   * Show opt-in save prompt after file upload or program entry.
+   * The dialog that saves the open file as a new project. Without a title it
+   * is a question the app asks by itself.
    * @param {Object} fileData - Current file state
    * @param {Object} [options]
    * @param {() => HTMLElement|null} [options.focusAfter] - Where focus goes
@@ -1703,18 +1724,16 @@ export function initSavedProjectsUI({
    *   prompt after a load opens without a press, so what had focus before it
    *   is no place to go back to.
    * @param {string} [options.title] - The dialog's title, for a File menu
-   *   command that opens it (Save As, Save a Copy)
+   *   command that opens it (Save, Save As, Save a Copy)
    * @param {string} [options.purpose] - One sentence saying where Save writes
    *   afterwards, read as the dialog's description
+   * @param {string} [options.name] - The name it offers; the file's without one
+   * @param {string} [options.notes] - The notes it starts with
    * @returns {Promise<{saved: boolean, projectId?: string}>}
    */
   async function showSaveProjectPrompt(
     fileData,
-    {
-      focusAfter = null,
-      title = 'Save this file for quick access?',
-      purpose = '',
-    } = {}
+    { focusAfter = null, title = '', purpose = '', name = '', notes = '' } = {}
   ) {
     const { uploadedFile, projectFiles, mainFilePath, sourceExampleKey } =
       fileData;
@@ -1735,7 +1754,7 @@ export function initSavedProjectsUI({
       modal.innerHTML = `
         <div class="preset-modal-content">
           <div class="preset-modal-header">
-            <h3 id="saveProjectTitle" class="preset-modal-title">${escapeHtml(title)}</h3>
+            <h3 id="saveProjectTitle" class="preset-modal-title">${escapeHtml(title || 'Save this file for quick access?')}</h3>
             <button class="preset-modal-close" aria-label="Close dialog">&times;</button>
           </div>
           <div class="modal-body">
@@ -1745,11 +1764,11 @@ export function initSavedProjectsUI({
             </p>
             <div class="edit-project-field">
               <label for="saveProjectName">Project Name</label>
-              <input type="text" id="saveProjectName" value="${escapeHtml(fileName)}" />
+              <input type="text" id="saveProjectName" value="${escapeHtml(name || fileName)}" />
             </div>
             <div class="save-project-notes-field">
               <label for="saveProjectNotes">Notes (optional - you can paste links)</label>
-              <textarea id="saveProjectNotes" placeholder="Add notes about this project..."></textarea>
+              <textarea id="saveProjectNotes" placeholder="Add notes about this project...">${escapeHtml(notes)}</textarea>
               <div class="save-project-notes-counter">
                 <span id="saveProjectNotesCount">0</span> / 5000 characters
               </div>
@@ -1764,7 +1783,7 @@ export function initSavedProjectsUI({
             </div>
           </div>
           <div class="preset-modal-footer" id="saveProjectFooter">
-            <button class="btn btn-secondary" id="saveProjectNotNow">Not now</button>
+            <button class="btn btn-secondary" id="saveProjectNotNow">${title ? 'Cancel' : 'Not now'}</button>
             <button class="btn btn-primary" id="saveProjectSave">Save</button>
           </div>
         </div>

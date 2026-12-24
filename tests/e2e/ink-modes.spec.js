@@ -15,6 +15,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'fixtures');
 const BLUE_FIELD = path.join(FIXTURES, 'aac', 'blue-field-glyph.png');
@@ -38,11 +39,7 @@ async function openCharm(page) {
     })
     .toBeGreaterThan(0);
   for (let i = 0; i < 3; i++) {
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click();
-      await page.waitForTimeout(200);
-    }
+    await dismissSaveQuestion(page);
   }
   await page.evaluate(() => {
     const input = document.querySelector('#param-design_file');
@@ -377,13 +374,7 @@ test.describe('A model that takes an image', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60000 });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3000 });
-      await notNow.click();
-    } catch {
-      // no save prompt for this example
-    }
+    await dismissSaveQuestion(page);
     const expandAll = page.locator('#expandAllGroupsBtn');
     if (await expandAll.isVisible().catch(() => false)) {
       await expandAll.click();
@@ -429,13 +420,7 @@ test.describe('A model that takes an image', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60000 });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3000 });
-      await notNow.click();
-    } catch {
-      // no save prompt for this example
-    }
+    await dismissSaveQuestion(page);
     const expandAll = page.locator('#expandAllGroupsBtn');
     if (await expandAll.isVisible().catch(() => false)) {
       await expandAll.click();
