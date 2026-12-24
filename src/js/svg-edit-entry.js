@@ -34,6 +34,7 @@ import {
 } from './image-crop.js';
 import { EDITOR_STRINGS as EDITOR_S } from './drawing-editor/strings.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-preparer-workspace.js';
+import { drawingTooLarge } from './svg-limits.js';
 import {
   NOT_DONE,
   failedSentence,
@@ -61,9 +62,6 @@ export const SVG_EDIT_ACCEPTED_EXTENSIONS = [
 
 /** File types the door treats as a picture to trace rather than a drawing. */
 const RASTER_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'gif'];
-
-/** Anything past this is refused before it can hang the tab. */
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 /**
  * The extension of a file name, lowercased, without the dot.
@@ -132,12 +130,8 @@ export async function svgTextForFile(
         `Choose an SVG or DXF, or a photo saved as PNG or JPG.`
     );
   }
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error(
-      `${file.name} is larger than ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB. ` +
-        `Save a smaller copy and try again.`
-    );
-  }
+  const tooLarge = drawingTooLarge(file);
+  if (tooLarge) throw new Error(tooLarge);
 
   if (fileExtension(file.name) === 'dxf') {
     if (typeof render !== 'function') {

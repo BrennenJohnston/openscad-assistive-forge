@@ -1561,6 +1561,41 @@ describe('UI Generator', () => {
       ],
     });
 
+    it('refuses a drawing over 20 MB at once, and takes a smaller copy after it', async () => {
+      const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+      const onChange = vi.fn();
+      renderParameterUI(svgFileSchema, container, onChange, {});
+      const input = container.querySelector('input[type="file"]');
+      const info = container.querySelector('.file-info');
+      const give = (size) => {
+        const file = new File(['<svg><path d="M0 0h1v1z"/></svg>'], 'big.svg', {
+          type: 'image/svg+xml',
+        });
+        if (size) Object.defineProperty(file, 'size', { value: size });
+        Object.defineProperty(input, 'files', {
+          value: [file],
+          configurable: true,
+        });
+        input.dispatchEvent(new Event('change'));
+      };
+
+      give(22 * 1024 * 1024);
+      expect(info.textContent).toBe(
+        'big.svg is larger than 20 MB. Save a smaller copy and try again.'
+      );
+      expect(info.classList.contains('file-info--error')).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+
+      give();
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), {
+        timeout: 5000,
+      });
+      expect(info.textContent).toMatch(/^big\.svg \(/);
+      expect(info.classList.contains('file-info--error')).toBe(false);
+      read.mockRestore();
+    });
+
     it('SVG file control contains a status card element', () => {
       const onChange = vi.fn();
       renderParameterUI(svgFileSchema, container, onChange, {});
