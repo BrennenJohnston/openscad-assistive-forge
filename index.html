@@ -51,10 +51,14 @@
     <!-- Microsoft -->
     <meta name="msapplication-TileColor" content="#f4c400" />
     <meta name="msapplication-config" content="/browserconfig.xml" />
+    <!-- Keeps a press or a file made before the app's own code arrives. -->
+    <script src="/early-input.js"></script>
   </head>
   <body data-app-surface="welcome">
     <!-- Skip to content link for keyboard users -->
     <a href="#main-content" class="skip-link">Skip to main content</a>
+    <!-- Outside #app, which is inert while the first-visit dialog is open. -->
+    <p class="starting-note" id="startingNote" role="status"></p>
     <div id="app">
       <header class="app-header">
         <div class="header-content">

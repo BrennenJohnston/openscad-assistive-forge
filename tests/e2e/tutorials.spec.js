@@ -309,37 +309,19 @@ for (const vp of VIEWPORTS) {
       await closeTutorial(page);
     });
 
-    test('intro: "Moving to next step" is announced to screen reader', async ({
+    test('intro: Next moves focus to the new step, which a screen reader then reads', async ({
       page,
     }) => {
       await setBaseline(page);
       await page.goto('/');
-
-      // Listen for aria-live announcements
-      const announcements = [];
-      page.on('console', (msg) => {
-        if (msg.type() === 'log' && msg.text().includes('Moving to next')) {
-          announcements.push(msg.text());
-        }
-      });
-
       await startTutorial(page, 'intro');
       await waitForTutorialOverlay(page);
+      const title = page.locator('#tutorial-step-title');
+      const first = await title.textContent();
       await nextStep(page);
 
-      // Check live region text
-      const liveText = await page.evaluate(() => {
-        const live = document.querySelector(
-          '[aria-live][class*="tutorial"], [role="status"]'
-        );
-        return live?.textContent?.trim() || '';
-      });
-
-      // Either live region has content OR console announcement was fired
-      expect(
-        liveText.length > 0 || announcements.length > 0,
-        'Screen reader announcement should fire on step advance'
-      ).toBe(true);
+      await expect(title).not.toHaveText(first);
+      await expect(title).toBeFocused();
 
       await closeTutorial(page);
     });

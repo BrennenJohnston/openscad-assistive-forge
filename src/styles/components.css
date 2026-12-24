@@ -2600,6 +2600,26 @@ dialog:modal {
   font-weight: 700;
 }
 
+/* In the page, unseen, until a press or a file is waiting for the app. */
+.starting-note {
+  position: fixed;
+  bottom: var(--space-md);
+  left: 50%;
+  z-index: var(--z-index-app-overlay);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+.starting-note-shown {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  color: var(--color-text-primary);
+}
+
 .update-banner {
   position: sticky;
   top: 0;
