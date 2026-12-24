@@ -47,7 +47,7 @@ When you switch modes:
 
 1. Your code changes are preserved
 2. Cursor position is maintained
-3. Parameters sync in both directions
+3. The Customizer takes the parameters and values of your code (see [How Sync Works](#how-sync-works))
 4. Unsaved changes indicator shows if you have edits
 
 ### Viewing Preferences and the Classic Interface
@@ -333,8 +333,12 @@ The editor highlights error lines:
 
 Standard Mode and Expert Mode share the same code:
 
-1. Edit a parameter in Standard Mode → Code updates
-2. Edit code in Expert Mode → Parameters update (if parseable)
+1. A change in the Customizer changes the model, not the code: the code keeps its own value as the default.
+2. A value you edit in the code is used from the next preview, and its control in the Customizer moves to it.
+
+The last one touched wins. If you move Width to 60 in the Customizer and then
+type 80 in the code, the model is 80 wide, and the status line says so. Undo
+brings the 60 back.
 
 ### Sync Limitations
 

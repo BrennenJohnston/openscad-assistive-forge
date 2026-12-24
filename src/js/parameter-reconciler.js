@@ -9,7 +9,8 @@
  *
  * The rule:
  *   - parameters the user explicitly changed keep their values, and only
- *     those are passed as `-D`;
+ *     those are passed as `-D`, until the code's own value for one is
+ *     edited after it: the last one touched wins;
  *   - parameters the user never touched follow the edited code's defaults;
  *   - parameters the code gained appear; parameters it lost retire.
  *
@@ -126,6 +127,7 @@ export function collectWithheldDefineKeys({
  *   added: string[],
  *   removed: string[],
  *   retained: string[],
+ *   followed: string[],
  *   retiredValues: Object,
  *   changed: boolean
  * }}
@@ -153,6 +155,7 @@ export function reconcileParameters({
       added: [],
       removed: [],
       retained: [],
+      followed: [],
       retiredValues,
       changed: false,
     };
@@ -163,12 +166,23 @@ export function reconcileParameters({
   const outDefaults = {};
   const added = [];
   const retained = [];
+  const followed = [];
 
   for (const name of nextNames) {
     const codeDefault = nextDefs[name]?.default;
     outDefaults[name] = codeDefault;
 
-    if (modified.has(name)) {
+    const before = previousSchema?.parameters?.[name];
+    if (
+      modified.has(name) &&
+      before &&
+      !parameterValuesEqual(before.default, codeDefault)
+    ) {
+      outParameters[name] = codeDefault;
+      if (!parameterValuesEqual(parameters[name], codeDefault)) {
+        followed.push(name);
+      }
+    } else if (modified.has(name)) {
       outParameters[name] = parameters[name];
       retained.push(name);
     } else if (
@@ -213,7 +227,26 @@ export function reconcileParameters({
     added,
     removed,
     retained,
+    followed,
     retiredValues: nextRetired,
     changed,
   };
+}
+
+/**
+ * What to say of settings that took the value typed in the code over the one
+ * set in the Customizer before.
+ * @param {Array<{label: string, value: *}>} followed
+ * @returns {string} '' when there were none
+ */
+export function followedSentence(followed) {
+  if (followed.length === 0) return '';
+  if (followed.length > 2) {
+    return `${followed.length} settings now follow the code.`;
+  }
+  const parts = followed.map(({ label, value }) => {
+    const shown = Array.isArray(value) ? value.join(', ') : String(value);
+    return `${label} is now ${shown || 'empty'}`;
+  });
+  return `${parts.join(' and ')}, as in the code.`;
 }

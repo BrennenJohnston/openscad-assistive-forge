@@ -172,7 +172,7 @@ test.describe('The editor decides the model', () => {
     );
   });
 
-  test('a value the user set still beats a later code edit to the same parameter', async ({
+  test('a later code edit to a parameter beats the value set before it, and says so', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -198,8 +198,8 @@ test.describe('The editor decides the model', () => {
       .poll(() => echoText(page), { timeout: RENDER_TIMEOUT })
       .toContain('EDITOR_SIZE=33');
 
-    // Now move the SAME parameter's default in code. The user's choice wins,
-    // in the render and in the control.
+    // Now move the SAME parameter's default in code: the last one touched
+    // wins, in the render and in the control.
     const editor = page.locator('#expertModeBody .cm-content').first();
     await replaceSource(
       page,
@@ -210,8 +210,46 @@ test.describe('The editor decides the model', () => {
 
     await expect
       .poll(() => echoText(page), { timeout: RENDER_TIMEOUT })
+      .toContain('EDITOR_SIZE=44');
+    await expect(sizeInput).toHaveValue('44');
+    await expect(page.locator('#previewStatusText')).toHaveText(
+      'Preview ready: size is now 44, as in the code.'
+    );
+  });
+
+  test('F5 in the code editor previews the edit', async ({ page }) => {
+    test.setTimeout(300_000);
+    await loadFixture(page);
+    await waitForFirstPreview(page);
+    const editor = await openForgeEditor(page);
+    await replaceSource(page, editor, EDITED_DEFAULT_SOURCE);
+    await page.keyboard.press('F5');
+    await expect
+      .poll(() => statsText(page), { timeout: RENDER_TIMEOUT })
+      .toContain(EDITED_TRIANGLES);
+    await expect(editor).toBeFocused();
+  });
+
+  test('Ctrl+S in a field of the Customizer saves, with the value just typed', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await loadFixture(page);
+    await waitForFirstPreview(page);
+    await page.evaluate(() => {
+      for (const g of document.querySelectorAll('details.param-group')) {
+        g.open = true;
+      }
+    });
+    const size = page
+      .locator('#parametersContainer input[type="number"]')
+      .first();
+    await size.fill('33');
+    await size.press('Control+s');
+    await expect(page.locator('#saveProjectName')).toBeVisible();
+    await expect
+      .poll(() => echoText(page), { timeout: RENDER_TIMEOUT })
       .toContain('EDITOR_SIZE=33');
-    await expect(sizeInput).toHaveValue('33');
   });
 
   test('Render publishes an edit typed a moment earlier', async ({

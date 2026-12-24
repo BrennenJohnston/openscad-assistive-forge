@@ -8,6 +8,7 @@ import { extractParameters } from './js/parser.js';
 import {
   reconcileParameters,
   collectWithheldDefineKeys,
+  followedSentence,
 } from './js/parameter-reconciler.js';
 import {
   renderParameterUI,
@@ -8185,7 +8186,7 @@ async function initApp() {
                 document.getElementById('statusArea')?.textContent.trim() || '';
               if (
                 autoPreviewController?.state === PREVIEW_STATE.STALE &&
-                /^(Preview|[A-Z0-9]+) ready$/.test(line)
+                /^(Preview|[A-Z0-9]+) ready(: |$)/.test(line)
               ) {
                 updateStatus('Preview outdated', 'default', {
                   announce: false,
@@ -8220,7 +8221,7 @@ async function initApp() {
         ) => {
           console.log('[AutoPreview] Preview ready, cached:', cached);
           // Update status to ready (use 'success' type to keep visible)
-          updateStatus('Preview ready', 'success');
+          updateStatus(withCodeValueNote('Preview ready'), 'success');
           // Update button state - preview available but may need full render for download
           updatePrimaryActionButton();
           // Update dimensions display
@@ -10776,6 +10777,13 @@ if (rounded) {
   let lastReconciledSource = null;
   let lastReconciledFileName = null;
   let retiredParameterValues = {};
+  // Said with the next result drawn: which settings took the code's value.
+  let codeValueNote = '';
+  const withCodeValueNote = (line) => {
+    const said = codeValueNote ? `${line}: ${codeValueNote}` : line;
+    codeValueNote = '';
+    return said;
+  };
 
   /**
    * Re-read the parameter schema from the edited source and fold it into the
@@ -10798,6 +10806,7 @@ if (rounded) {
       lastReconciledFileName = state.uploadedFile.name;
       lastReconciledSource = null;
       retiredParameterValues = {};
+      codeValueNote = '';
     }
     if (source === lastReconciledSource) return null;
     lastReconciledSource = source;
@@ -10839,6 +10848,17 @@ if (rounded) {
     const schemaMoved =
       JSON.stringify(state.schema?.parameters || {}) !==
       JSON.stringify(nextSchema.parameters || {});
+
+    if (result.followed.length > 0) {
+      stateManager.recordParameterState();
+      clearPresetSelection(result.parameters);
+      codeValueNote = followedSentence(
+        result.followed.map((name) => ({
+          label: nextSchema.parameters[name].label || name.replace(/_/g, ' '),
+          value: result.parameters[name],
+        }))
+      );
+    }
 
     stateManager.setState({
       schema: nextSchema,
@@ -12982,7 +13002,7 @@ if (rounded) {
 
       // Simple status - ready to download (use 'success' type to keep visible)
       // Use correct format name instead of hardcoded "STL"
-      updateStatus(`${formatName} ready`, 'success');
+      updateStatus(withCodeValueNote(`${formatName} ready`), 'success');
 
       // Update preview state to show full quality
       updatePreviewStateUI(PREVIEW_STATE.CURRENT, {
@@ -16730,7 +16750,7 @@ if (rounded) {
 
   // Registered here rather than in a document-level keydown listener, so
   // these show in the shortcuts modal, can be rebound, and stay out of text
-  // entry: the registry skips every non-global shortcut inside an input or
+  // entry: the registry skips all but a few shortcuts inside an input or
   // a contenteditable, so Ctrl+Z in the code editor runs the editor's own
   // undo, not the parameter undo, and nothing fires twice.
   keyboardConfig.on('undo', () => {

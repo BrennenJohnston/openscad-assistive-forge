@@ -506,6 +506,47 @@ export const SHORTCUT_CATEGORIES = {
   },
 };
 
+/** What a person asks for while the cursor is still in the code or a field. */
+const WORK_WHILE_TYPING = new Set([
+  'preview',
+  'render',
+  'reloadAndPreview',
+  'download',
+  'saveFile',
+]);
+
+/**
+ * Whether a shortcut runs from the editor or a text field. A key that writes
+ * there never does, even for a person who chose it for one of these actions,
+ * and neither does a key the editor has used or one pressed in a dialog.
+ * @param {string} action
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function runsWhileTyping(action, event) {
+  if (!WORK_WHILE_TYPING.has(action) || event.defaultPrevented) return false;
+  const writes =
+    !/^F\d+$/.test(event.key) &&
+    (event.altKey || !(event.ctrlKey || event.metaKey));
+  if (writes) return false;
+  // On a phone the Customizer is a drawer, and so a dialog, of its own.
+  return (
+    !event.target.closest?.('[aria-modal="true"], dialog[open]') ||
+    Boolean(event.target.closest('#paramPanel'))
+  );
+}
+
+/**
+ * A field applies what was typed when it is left, so leave it and come back:
+ * the shortcut then works on the value the person sees.
+ * @param {HTMLElement} field
+ */
+function applyTypedValue(field) {
+  if (!field.matches('input, textarea')) return;
+  field.blur();
+  field.focus({ preventScroll: true });
+}
+
 /**
  * Parse a keyboard event into a shortcut key object
  * @param {KeyboardEvent} event - Keyboard event
@@ -924,13 +965,16 @@ export class KeyboardConfig {
           // Only fire when focus is inside the code editor.
           // Skipping without preventDefault lets the browser handle the event.
           if (!isInCodeEditor) continue;
-        } else if (isInputField && !shortcut.global) {
-          // Skip non-global shortcuts in regular input fields (allow Escape).
+        } else if (isInputField && !runsWhileTyping(action, event)) {
+          // Skip the others in regular input fields (allow Escape).
           if (event.key !== 'Escape') continue;
         }
 
         // Prevent default browser behavior
         event.preventDefault();
+        if (isInputField && !isInCodeEditor && event.key !== 'Escape') {
+          applyTypedValue(target);
+        }
 
         // Call handlers
         const handlers = this.handlers[action] || [];
