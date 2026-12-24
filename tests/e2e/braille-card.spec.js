@@ -22,6 +22,7 @@ import {
   announcementMark,
   announcementsSince,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Skip WASM-dependent tests in CI - WASM initialization is slow/unreliable
 const isCI = !!process.env.CI;
@@ -40,14 +41,7 @@ test.beforeEach(async ({ page }) => {
  * pointer events until closed.
  */
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-  } catch {
-    // Prompt didn't appear
-  }
+  await dismissSaveQuestion(page);
 }
 
 /** Load a braille example via deep-link and wait for the braille panel. */

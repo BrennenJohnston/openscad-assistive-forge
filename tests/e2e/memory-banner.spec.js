@@ -8,6 +8,7 @@
 
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const FIXTURE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad');
 const WASM_READY_TIMEOUT = 180_000;
@@ -45,16 +46,10 @@ async function setup(page, { save = false, banner = true } = {}) {
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 });
 
   if (save) {
-    await page.locator('#saveProjectSave').waitFor({ timeout: 10_000 });
+    await page.locator('#saveProjectSave').waitFor({ timeout: 60_000 });
     await page.locator('#saveProjectSave').click();
   } else {
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      /* no modal */
-    }
+    await dismissSaveQuestion(page);
   }
   await expect(page.locator('.save-project-modal')).toHaveCount(0, {
     timeout: 10_000,

@@ -15,6 +15,7 @@ import {
   selectPresetByValue,
   getPresetOptions,
 } from './helpers/preset-helpers.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -78,14 +79,7 @@ async function uploadFile(page, filePath) {
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 30000 });
 
   // Dismiss save-project modal if it appears
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 });
-    await notNowBtn.click();
-    await page.waitForTimeout(300);
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page);
 }
 
 /**
@@ -607,11 +601,7 @@ test.describe('Reference Image', () => {
     await page.goto('/?example=logo-plate');
     await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 60000 });
     // The example's companion files raise the quick-access question first.
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
-      await notNow.click();
-      await notNow.waitFor({ state: 'hidden' });
-    }
+    await dismissSaveQuestion(page);
     await switchToStandardMode(page);
     await expect(page.locator('#overlayStatus')).toHaveText('On', { timeout: 60000 });
     await page.waitForTimeout(1000);

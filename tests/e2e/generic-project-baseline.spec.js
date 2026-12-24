@@ -12,6 +12,7 @@ import { test, expect } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import JSZip from 'jszip'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const isCI = !!process.env.CI
 
@@ -79,14 +80,7 @@ async function expandParamGroups(page) {
   await expect(page.locator('.param-group').first()).toBeAttached({
     timeout: 10_000,
   })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 2000 })
-    await notNow.click()
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-  } catch {
-    // Save prompt did not appear (or was already dismissed)
-  }
+  await dismissSaveQuestion(page)
   await page.locator('#expandAllGroupsBtn').click()
 }
 
@@ -119,14 +113,7 @@ test.describe('Generic Project Baseline', () => {
     })
 
     // Dismiss save-project modal if it appears
-    try {
-      const notNowBtn = page.locator('#saveProjectNotNow')
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 })
-      await notNowBtn.click()
-      await page.waitForTimeout(300)
-    } catch {
-      // Modal didn't appear — expected for some flows
-    }
+    await dismissSaveQuestion(page)
 
     // Parameter controls should render — generic project has numeric params
     await expandParamGroups(page)

@@ -1,6 +1,7 @@
 // Mobile number input text visibility regression tests
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const isCI = !!process.env.CI;
 
@@ -35,14 +36,7 @@ async function loadSampleFile(page) {
     timeout: 30_000,
   });
 
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 });
-    await notNowBtn.click();
-    await page.waitForTimeout(300);
-  } catch {
-    // Modal never appeared – carry on
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function openDrawer(page) {

@@ -17,6 +17,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { goToStep } from './helpers/map-steps.js';
 import { fingerDrag } from './helpers/finger.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const TILES = Object.fromEntries(
   [
@@ -77,13 +78,7 @@ async function routeServices(page) {
 async function openRouteMap(page, type = 'route') {
   await page.goto(`/?example=tactile-map&type=${type}`);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-  } catch {
-    // The prompt did not appear.
-  }
+  await dismissSaveQuestion(page);
   await expect(page.locator('#mapReviewSurface')).toBeVisible({
     timeout: 30000,
   });

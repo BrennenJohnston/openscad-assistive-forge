@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from '../e2e/helpers/save-question.js';
 
 // Rendering through a bundled library, in the built app.
 //
@@ -275,13 +276,7 @@ test.describe('Rendering through a library bundle', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 60_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 4_000 });
-      await notNow.click();
-    } catch {
-      // No save-project modal to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     const triangles = await renderAndCountTriangles(page);
 

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 /**
  * The fold gutter, drawn the desktop's way.
@@ -36,13 +37,7 @@ async function openClassicEditor(page) {
   });
   await page.locator('#fileInput').setInputFiles(FIXTURE);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page);
   await page.locator('#classicModeToggle').click();
   const density = page.locator('#classicDensityToggle');
   if ((await density.getAttribute('aria-checked')) !== 'true') {

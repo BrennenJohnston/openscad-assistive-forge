@@ -10,6 +10,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const SAMPLE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad')
 
@@ -38,11 +39,7 @@ test.beforeEach(async ({ page }) => {
   })
   await page.locator('#fileInput').setInputFiles(SAMPLE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  try {
-    await page.locator('#saveProjectNotNow').click({ timeout: 3_000 })
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const ui = page.locator('#uiModeToggle')
   if ((await ui.getAttribute('aria-checked')) !== 'true') await ui.click()
   await page.locator('#classicModeToggle').click()

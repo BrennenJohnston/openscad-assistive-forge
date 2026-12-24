@@ -14,6 +14,7 @@ import JSZip from 'jszip';
 import { PNG } from 'pngjs';
 import { parseSTL } from '../../scripts/parity/stl-stats.mjs';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const ALLOWED_AXE_VIOLATIONS = [];
 const WASM_READY_TIMEOUT = 180_000;
@@ -27,14 +28,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function dismissSavePrompt(page) {
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-  } catch {
-    // Prompt didn't appear
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function openTactileMap(page, type = 'drawing') {

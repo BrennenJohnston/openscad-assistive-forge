@@ -7,6 +7,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import JSZip from 'jszip';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const FAILURE = '#previewFailure';
 
@@ -28,12 +29,6 @@ const give = (page, name, body) =>
     mimeType: 'application/octet-stream',
     buffer: Buffer.from(body),
   });
-
-const notNow = (page) =>
-  page
-    .locator('#saveProjectNotNow')
-    .click({ timeout: 10_000 })
-    .catch(() => {});
 
 test('an empty file is called empty', async ({ page }) => {
   await openApp(page);
@@ -87,7 +82,7 @@ test.describe('Under a failed preview', () => {
     test(`${what} is named, with what to try`, async ({ page }) => {
       await openApp(page);
       await give(page, 'broken.scad', code);
-      await notNow(page);
+      await dismissSaveQuestion(page);
       const failure = page.locator(FAILURE);
       await expect(failure).toBeVisible({ timeout: 60_000 });
       await expect(failure.getByRole('heading')).toContainText(title);
@@ -110,7 +105,7 @@ test.describe('Under a failed preview', () => {
       'steps.scad',
       'steps = 5; // [1:10]\nmodule again(n) { cube(n + 1); if (steps > 1) again(n + 1); }\nagain(0);\n'
     );
-    await notNow(page);
+    await dismissSaveQuestion(page);
     const failure = page.locator(FAILURE);
     await expect(failure).toBeVisible({ timeout: 60_000 });
     const inside = await failure.evaluate((el) => {

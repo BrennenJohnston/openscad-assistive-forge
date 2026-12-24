@@ -14,6 +14,7 @@ import {
   getSelectedPresetLabel,
   getPresetOptions,
 } from './helpers/preset-helpers.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const isCI = !!process.env.CI
 
@@ -127,14 +128,7 @@ const uploadZip = async (page, zipPath) => {
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 60000 })
 
   // Dismiss save-project modal if it appears
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
   await page.waitForTimeout(500)
 }
 

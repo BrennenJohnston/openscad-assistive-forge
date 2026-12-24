@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Render must always mean render. Once a full render is cached, the hidden
 // Generate↔Download transformer button's action is 'download', so a Classic
@@ -31,13 +32,7 @@ test('Render never downloads: all three Classic Render surfaces', async ({
   })
   await page.setInputFiles('#fileInput', FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page)
 
   await page.locator('#classicModeToggle').click()
   await expect(page.locator('body')).toHaveAttribute('data-ui-mode', 'classic')
@@ -103,13 +98,7 @@ test('the Classic STL button gates on render state and exports without rendering
   })
   await page.setInputFiles('#fileInput', FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page)
 
   await page.locator('#classicModeToggle').click()
   await expect(page.locator('body')).toHaveAttribute('data-ui-mode', 'classic')
@@ -194,13 +183,7 @@ test('one home per workflow action across the Classic toolbars', async ({
   })
   await page.setInputFiles('#fileInput', FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page)
   await page.locator('#classicModeToggle').click()
   await expect(page.locator('body')).toHaveAttribute('data-ui-mode', 'classic')
 

@@ -25,6 +25,7 @@ import {
   getSelectedPresetLabel,
 } from './helpers/preset-helpers.js';
 import { recordConsole } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,11 +74,7 @@ async function uploadFile(page, filePath) {
   await fileInput.waitFor({ state: 'attached', timeout: 10_000 });
   await fileInput.setInputFiles(filePath);
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 30_000 });
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch { /* modal may not appear */ }
+  await dismissSaveQuestion(page);
 }
 
 async function uploadMultipleFiles(page, filePaths) {
@@ -98,11 +95,7 @@ async function uploadMultipleFiles(page, filePaths) {
     buffer,
   });
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 30_000 });
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch { /* modal may not appear */ }
+  await dismissSaveQuestion(page);
 }
 
 const KEYGUARD_FIXTURE = path.resolve(

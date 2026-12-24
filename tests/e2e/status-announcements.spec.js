@@ -13,6 +13,7 @@ import {
   announcementsSince,
   recordAnnouncements,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 async function openBox(page) {
   await page.addInitScript(() => {
@@ -316,7 +317,7 @@ test("a flat model's preview says it is ready on the status line", async ({
     mimeType: 'text/plain',
     buffer: Buffer.from(['projection(cut = true) sphere(10);', ''].join('\n')),
   });
-  await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
+  await dismissSaveQuestion(page);
   // The flat drawing is on screen and the badge says so; the status line
   // says the same, as it does for a solid model.
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
@@ -377,7 +378,7 @@ test('an SVG export with no 2D shape is said by its error dialog alone', async (
       ['generate = "SVG"; // [3D, SVG]', 'cube(10);', ''].join('\n')
     ),
   });
-  await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
+  await dismissSaveQuestion(page);
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
     /state-current/,
     { timeout: 120_000 }

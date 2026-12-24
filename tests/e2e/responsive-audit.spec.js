@@ -6,6 +6,7 @@
  */
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const isCI = !!process.env.CI
 const MOBILE_BREAKPOINT = 768
@@ -63,14 +64,7 @@ async function loadSampleFile(page) {
   await page.setInputFiles('#fileInput', fixturePath)
   await page.waitForSelector('.param-control', { state: 'attached', timeout: 30_000 })
 
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal never appeared
-  }
+  await dismissSaveQuestion(page)
 }
 
 async function checkNoHorizontalOverflow(page) {
@@ -288,14 +282,7 @@ for (const vp of VIEWPORTS) {
 
       await page.waitForSelector('.param-control', { state: 'attached', timeout: 30_000 })
 
-      try {
-        const notNowBtn = page.locator('#saveProjectNotNow')
-        await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-        await notNowBtn.click()
-        await page.waitForTimeout(300)
-      } catch {
-        // Modal never appeared
-      }
+      await dismissSaveQuestion(page)
 
       // Select an SVG from the gallery to trigger the SVG preparer
       const svgOption = page.locator('.svg-gallery-option, .svg-library-option').first()

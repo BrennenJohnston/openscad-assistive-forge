@@ -7,6 +7,7 @@
  */
 import { Buffer } from 'buffer';
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.skip(
   ({ browserName }) => browserName !== 'chromium',
@@ -47,7 +48,7 @@ async function openSlowModel(page) {
     mimeType: 'text/plain',
     buffer: Buffer.from(SLOW_MODEL),
   });
-  await page.locator('#saveProjectNotNow').click({ timeout: 30_000 });
+  await dismissSaveQuestion(page, { timeout: 180_000 });
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
     /state-current/,
     { timeout: 180_000 }

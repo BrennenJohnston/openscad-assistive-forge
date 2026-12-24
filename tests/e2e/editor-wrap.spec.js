@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Editor line wrapping (P2).
 //
@@ -53,13 +54,7 @@ test.describe('Editor line wrapping (P2)', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 30_000,
     });
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    try {
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNowBtn.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     // Classic opens in Simplified, which hides the editor slot by design.
     await page.locator('#classicModeToggle').click();

@@ -13,6 +13,7 @@
 import { goToStep } from './helpers/map-steps.js';
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const WASM_READY_TIMEOUT = 180_000;
 const PREVIEW_TIMEOUT = 120_000;
@@ -99,13 +100,7 @@ test('a route map from the Husky Union Building to the Bill & Melinda Gates Cent
   await expect(page.locator('#tactileMapPanel')).toBeVisible({
     timeout: 20000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-  } catch {
-    // Prompt didn't appear
-  }
+  await dismissSaveQuestion(page);
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     state: 'attached',
     timeout: WASM_READY_TIMEOUT,
@@ -247,13 +242,7 @@ test('a route by bus and train: the journeys found on a press, the walk to the 7
     state: 'attached',
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 6000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt this time.
-  }
+  await dismissSaveQuestion(page);
   await page.locator('#tactileMapAddress').fill('Husky Union Building');
   await page.locator('#tactileMapSearch').click();
   await page.locator('#tactileMapResults input[type="radio"]').first().check();

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { hasWebGL } from './helpers/webgl.js';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Skip WASM-dependent tests in CI - WASM initialization is slow/unreliable
 const isCI = !!process.env.CI;
@@ -87,14 +88,7 @@ async function waitForModelLoaded(
   });
   // Loading a model raises the Save Project prompt, whose dialog intercepts
   // pointer events. Same idiom as examples.spec.js's expectParamsLoaded.
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 2000 });
-    await notNow.click();
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 });
-  } catch {
-    // Save prompt did not appear for this source
-  }
+  await dismissSaveQuestion(page);
   if (expandGroups) {
     // Parameter groups load collapsed, so a control is attached long before
     // it is visible.
@@ -2930,13 +2924,7 @@ test.describe('UI Mode Toggle & Disclosure Section Accessibility', () => {
       state: 'attached',
       timeout: 30_000,
     });
-    try {
-      const notNow = page.locator('#saveProjectNotNow');
-      await notNow.waitFor({ state: 'visible', timeout: 3000 });
-      await notNow.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     // Legacy toggle must not exist
     const legacyToggle = page.locator('#settingsLevelToggle');
@@ -2985,13 +2973,7 @@ test.describe('UI Mode Toggle & Disclosure Section Accessibility', () => {
       state: 'attached',
       timeout: 30_000,
     });
-    try {
-      const notNow = page.locator('#saveProjectNotNow');
-      await notNow.waitFor({ state: 'visible', timeout: 3000 });
-      await notNow.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     const uiModeToggle = page.locator('#uiModeToggle');
 
@@ -3033,13 +3015,7 @@ test.describe('UI Mode Toggle & Disclosure Section Accessibility', () => {
       state: 'attached',
       timeout: 30_000,
     });
-    try {
-      const notNow = page.locator('#saveProjectNotNow');
-      await notNow.waitFor({ state: 'visible', timeout: 3000 });
-      await notNow.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     // Test that forge-disclosure details can be toggled with keyboard
     const disclosures = page.locator('.forge-disclosure');
@@ -3689,13 +3665,7 @@ test.describe('One action, one announcement', () => {
       path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad')
     );
     await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 15000 });
-    try {
-      const notNowBtn = page.locator('#saveProjectNotNow');
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3000 });
-      await notNowBtn.click();
-    } catch {
-      // No save-project modal this run.
-    }
+    await dismissSaveQuestion(page);
     // Let the LOAD's own preview finish first, so the observer measures
     // the parameter-change render alone.
     await expect(page.locator('#previewStatusText')).toContainText(

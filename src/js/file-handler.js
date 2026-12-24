@@ -91,6 +91,11 @@ import { STORAGE_KEY_MODEL_COLOR } from './storage-keys.js';
 import { readScopedPref } from './ui-scoped-prefs.js';
 import { initBraillePanel, destroyBraillePanel } from './braille-panel.js';
 import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
+import {
+  askOnceDrawn,
+  expectSaveQuestion,
+  waitForClearPage,
+} from './save-question.js';
 
 let currentExampleKey = null;
 
@@ -641,6 +646,43 @@ export function initFileHandler({
   }
 
   // ------------------------------------------------------------------
+  // "Save this file for quick access?"
+  // ------------------------------------------------------------------
+
+  let dropSaveQuestion = () => {};
+
+  async function askToSave() {
+    const parametersContainer = document.getElementById('parametersContainer');
+    const before = document.activeElement;
+    // Back to where the person was. The control is looked up again on
+    // closing: the parameters may have been redrawn in between.
+    const focusAfter = () =>
+      before?.isConnected && before !== document.body
+        ? before
+        : firstParameterControl(parametersContainer);
+    try {
+      const state = stateManager.getState();
+      const result = await getSavedProjectsUI().showSaveProjectPrompt(
+        currentExampleKey
+          ? { ...state, sourceExampleKey: currentExampleKey }
+          : state,
+        { focusAfter }
+      );
+      if (result?.saved && result.projectId) {
+        await loadUserSvgsIntoGallery(result.projectId);
+      }
+      return result;
+    } catch (error) {
+      console.error('[Saved Projects] Error showing save prompt:', error);
+      showErrorToast({
+        title: 'Save Failed',
+        message: `Failed to save: ${error.message}`,
+      });
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------
   // Core file handler
   // ------------------------------------------------------------------
 
@@ -670,6 +712,8 @@ export function initFileHandler({
     // A manifest link or Reload passes content with no file object,
     // but it does name the main file, which is what a ZIP goes by as well.
     let fileName = rawFileName || mainFilePathArg || 'example.scad';
+    const asksToSave = source === 'user' || source === 'program-example';
+    let settleSaveQuestion = () => {};
     let fileContent = content;
     let projectFiles = extractedFiles;
     let mainFilePath = mainFilePathArg;
@@ -1033,6 +1077,10 @@ export function initFileHandler({
         setCurrentSavedProjectId(null);
       }
 
+      // The same file read again keeps a question it was never asked.
+      if (source !== 'reload') dropSaveQuestion();
+      if (asksToSave) settleSaveQuestion = expectSaveQuestion();
+
       const outputFormatSelect = document.getElementById('outputFormat');
       if (outputFormatSelect && outputFormatSelect.value !== 'stl') {
         outputFormatSelect.value = 'stl';
@@ -1168,9 +1216,9 @@ export function initFileHandler({
       // Braille Card Customizer: mount the translation panel above the
       // parameter controls when the manifest declares brailleTranslation.
       destroyBraillePanel();
-      // Said once "Save this file for quick access?" is answered: the prompt
-      // takes the focus, which would cut the sentence off, and the toast
-      // could time out behind it.
+      // Said once "Save this file for quick access?" is answered or is known
+      // not to come: the prompt takes the focus, which would cut the sentence
+      // off, and the toast could time out behind it.
       const notLoadedSentences = [];
       // A panel mounted for an earlier tile goes before this tile's controls
       // settle; a page that never opened a map tile has nothing to remove.
@@ -1605,25 +1653,42 @@ export function initFileHandler({
 
       // A link that applies a preset next asks for the first preview
       // itself; one started here would render values it is about to replace.
-      if (autoPreviewController && !deferInitialPreview) {
-        if (getAutoPreviewEnabled()) {
-          autoPreviewController
-            .forcePreview(stateManager.getState().parameters)
-            .then((initiated) => {
-              if (initiated) {
-                console.log('[Init] Initial preview render started');
-              } else {
-                console.warn('[Init] Initial preview render was skipped');
-              }
-            })
-            .catch((error) => {
-              console.error('[Init] Initial preview render failed:', error);
-              updatePreviewStateUI(PREVIEW_STATE.ERROR, {
-                error: error.message,
-              });
-              updateStatus(`Initial preview failed: ${error.message}`);
+      const drawNow =
+        Boolean(autoPreviewController) &&
+        !deferInitialPreview &&
+        getAutoPreviewEnabled();
+
+      if (asksToSave) {
+        dropSaveQuestion();
+        const saveQuestion = askOnceDrawn({
+          ask: askToSave,
+          wanted: () =>
+            Boolean(stateManager.getState().uploadedFile) &&
+            !getCurrentSavedProjectId?.(),
+          atWork: () => stateManager.hasUnsavedWork(),
+          drawing: drawNow,
+        });
+        dropSaveQuestion = saveQuestion.drop;
+        settleSaveQuestion(saveQuestion.settled);
+      }
+
+      if (drawNow) {
+        autoPreviewController
+          .forcePreview(stateManager.getState().parameters)
+          .then((initiated) => {
+            if (initiated) {
+              console.log('[Init] Initial preview render started');
+            } else {
+              console.warn('[Init] Initial preview render was skipped');
+            }
+          })
+          .catch((error) => {
+            console.error('[Init] Initial preview render failed:', error);
+            updatePreviewStateUI(PREVIEW_STATE.ERROR, {
+              error: error.message,
             });
-        }
+            updateStatus(`Initial preview failed: ${error.message}`);
+          });
       }
 
       if (source === 'saved') {
@@ -1639,28 +1704,11 @@ export function initFileHandler({
             );
           }
         }
-      } else if (source === 'user' || source === 'program-example') {
-        try {
-          const state = stateManager.getState();
-          const promptState = currentExampleKey
-            ? { ...state, sourceExampleKey: currentExampleKey }
-            : state;
-          // After Save or Not now, back to the model just loaded: its first
-          // parameter, looked up again on closing in case it was redrawn.
-          const promptResult = await getSavedProjectsUI().showSaveProjectPrompt(
-            promptState,
-            { focusAfter: () => firstParameterControl(parametersContainer) }
-          );
-
-          if (promptResult?.saved && promptResult.projectId) {
-            await loadUserSvgsIntoGallery(promptResult.projectId);
-          }
-        } catch (error) {
-          console.error('[Saved Projects] Error showing save prompt:', error);
-        }
       }
+      if (notLoadedSentences.length > 0) await waitForClearPage();
       for (const message of notLoadedSentences) showErrorToast({ message });
     } catch (error) {
+      settleSaveQuestion(null);
       console.error('Failed to extract parameters:', error);
       updateStatus('Error: Failed to extract parameters', 'error', {
         announce: false,

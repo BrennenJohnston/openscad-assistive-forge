@@ -14,6 +14,7 @@ import {
   expectNoPageErrors,
   expectPageFitsViewport,
 } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const RECENT_KEY = 'openscad-forge-recent-files'
 const RECENT_UNAVAILABLE_REASON =
@@ -110,11 +111,7 @@ async function loadFixture(page) {
     state: 'attached',
     timeout: 30_000,
   })
-  const notNow = page.locator('#saveProjectNotNow')
-  if (await notNow.isVisible().catch(() => false)) {
-    await notNow.click()
-    await page.waitForTimeout(200)
-  }
+  await dismissSaveQuestion(page)
   // The menu bar is hidden in the Simplified interface mode.
   await page.locator('#uiModeToggle').click()
   await expect(page.locator('#fileMenuBtn')).toBeVisible()

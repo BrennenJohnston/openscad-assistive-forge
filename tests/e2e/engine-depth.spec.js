@@ -12,6 +12,7 @@
 
 import { test, expect } from '@playwright/test'
 import { Buffer } from 'node:buffer'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const DEPTH = 150
 
@@ -45,13 +46,7 @@ test(`a model ${DEPTH} levels deep previews`, async ({ page }) => {
     timeout: 180_000,
   })
   await page.locator('#fileInput').setInputFiles(DEEP_MODEL)
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const indicator = page.locator('.preview-state-indicator')
   await expect(indicator).toHaveClass(/state-current|state-error/, {
     timeout: 180_000,

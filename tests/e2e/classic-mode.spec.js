@@ -3,6 +3,7 @@ import path from 'path';
 import { changeOneParameter, reloadAnsweringDraft } from './helpers/draft-question.js';
 import { skipWithoutWebGL } from './helpers/webgl.js';
 import { drawersBack } from './helpers/alt-view.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Classic mode (desktop-OpenSCAD-style layout).
 //
@@ -33,13 +34,7 @@ async function loadSampleProject(page, { query = '' } = {}) {
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 10_000 });
 
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function switchToStandardMode(page) {
@@ -690,13 +685,7 @@ test.describe('Classic editor content integrity', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 30_000,
     });
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    try {
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNowBtn.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     // The Classic editor pane shows the file's source
     const cmContent = page.locator('#expertModeBody .cm-content');
@@ -3132,8 +3121,7 @@ test.describe('The Classic Console dock is never an empty frame', () => {
       .setInputFiles(
         path.join(process.cwd(), 'tests', 'fixtures', 'sample-advanced.scad')
       );
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible().catch(() => false)) await notNow.click();
+    await dismissSaveQuestion(page);
     await expect(page.locator('#fileInfoSummary')).toHaveText(
       'sample-advanced.scad'
     );

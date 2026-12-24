@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // The welcome screen is one decluttered surface: a single "Main Page"
 // heading over side-by-side start actions and saved projects, with the
@@ -38,13 +39,7 @@ async function loadSampleProject(page) {
   })
   await page.locator('#fileInput').setInputFiles(FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page)
 }
 
 async function returnToMainPage(page) {

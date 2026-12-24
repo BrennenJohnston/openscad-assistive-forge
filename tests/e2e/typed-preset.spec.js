@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const PROJECT = path.join(process.cwd(), 'tests', 'fixtures', 'typed-preset')
 
@@ -36,13 +37,7 @@ test('a preset chosen during a typed edit renders the whole preset', async ({
   page,
 }) => {
   await page.locator('#importFolderInput').setInputFiles(PROJECT)
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const indicator = page.locator('.preview-state-indicator')
   await expect(indicator).toHaveClass(/state-current/, { timeout: 90_000 })
   const expandAll = page.locator('#expandAllGroupsBtn')

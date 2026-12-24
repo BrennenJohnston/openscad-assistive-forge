@@ -12,6 +12,7 @@ import {
   announcementMark,
   announcementsSince,
 } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const SENTENCE = 'Alt View needs 3D graphics, which this browser has turned off.'
 
@@ -40,8 +41,7 @@ test('the key says why it cannot start, once, and stays off', async ({
     timeout: 120_000,
   })
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 60_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  if (await notNow.isVisible().catch(() => false)) await notNow.click()
+  await dismissSaveQuestion(page)
   // The browser made no 3D canvas: the condition this case is about.
   expect(await page.locator('#previewContainer canvas').count()).toBe(0)
 

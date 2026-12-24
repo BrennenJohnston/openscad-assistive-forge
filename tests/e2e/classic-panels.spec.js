@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
 import AxeBuilder from '@axe-core/playwright';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Classic panels: the Error-Log's keyboard route and the three panels the
 // desktop has: Font List, Viewport-Control and Animate.
@@ -89,13 +90,7 @@ async function loadProject(page, fixture = SAMPLE) {
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 10_000 });
 
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 /** The app boots Simplified, which hides the console and the Window menu. */

@@ -13,6 +13,7 @@ import { test, expect } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { goToStep } from '../e2e/helpers/map-steps.js';
+import { dismissSaveQuestion } from '../e2e/helpers/save-question.js';
 
 /** A draft, or a sentence that ends the press without one. */
 const READY = /^(Draft|Route) map ready: /;
@@ -32,13 +33,7 @@ test.beforeEach(async ({ page }) => {
 async function openTile(page, type) {
   await page.goto(`/?example=tactile-map&type=${type}`);
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 60000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 8000 });
-    await notNow.click();
-  } catch {
-    // The prompt did not appear.
-  }
+  await dismissSaveQuestion(page);
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     state: 'attached',
     timeout: 180000,

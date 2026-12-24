@@ -10,6 +10,7 @@ import {
   recordAnnouncements,
 } from './helpers/invariants.js';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // With a project open the Alt View draws from the 3D picture.
 const NEEDS_WEBGL =
@@ -610,13 +611,7 @@ test.describe('Editor follows the app theme, not the OS', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 30_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project modal to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const uiToggle = page.locator('#uiModeToggle');
     if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
       await uiToggle.click();
@@ -839,13 +834,7 @@ test.describe('The unlock is heard', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const uiToggle = page.locator('#uiModeToggle');
     if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
       await uiToggle.click();
@@ -944,13 +933,7 @@ test.describe('The Alt View and pan adjust speak plainly', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const uiToggle = page.locator('#uiModeToggle');
     if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
       await uiToggle.click();
@@ -1008,13 +991,7 @@ test.describe('The character-size shortcuts', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const uiToggle = page.locator('#uiModeToggle');
     if ((await uiToggle.getAttribute('aria-checked')) !== 'true') {
       await uiToggle.click();
@@ -1074,13 +1051,7 @@ test.describe('The Alt View controls in the phone Lens drawer', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const key = page.locator('#_hfmToggle');
     await key.click();
     await expect(key).toHaveAttribute('aria-pressed', 'true');
@@ -1138,13 +1109,7 @@ test.describe('The grid in the Alt View', () => {
     await page.waitForFunction(() => window.previewManager?.gridHelper, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const gridShown = () =>
       page.evaluate(() => window.previewManager.gridHelper.visible);
     expect(await gridShown()).toBe(true);
@@ -1185,13 +1150,7 @@ test.describe('The Alt View starts with finer characters', () => {
     await page.waitForFunction(() => window.previewManager?.gridHelper, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const toggle = page.locator('#_hfmToggle');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -1211,13 +1170,7 @@ test.describe('The Alt View starts with finer characters', () => {
     await page.waitForFunction(() => window.previewManager?.gridHelper, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const toggle = page.locator('#_hfmToggle');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -1246,13 +1199,7 @@ test.describe('The model stays on the bed in the Alt View', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: 180_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // No save-project prompt to dismiss.
-    }
+    await dismissSaveQuestion(page);
     const bed = () =>
       page.evaluate(() => {
         const pm = window.previewManager;

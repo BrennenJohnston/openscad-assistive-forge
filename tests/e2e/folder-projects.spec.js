@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import process from 'node:process'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const FOLDER = path.join(process.cwd(), 'tests', 'fixtures', 'many-projects')
 
@@ -52,13 +53,7 @@ test.describe('A folder of several projects', () => {
     await page.keyboard.press('Enter')
     await expect(dialog).toBeHidden()
 
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-      await notNow.click()
-    } catch {
-      // Not every load raises the save prompt
-    }
+    await dismissSaveQuestion(page)
     await expect(page.locator('.preview-state-indicator')).toHaveClass(
       /state-current/,
       { timeout: 90_000 }

@@ -24,6 +24,7 @@ import {
   announcementMark,
   announcementsSince,
 } from './helpers/invariants.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Every press in this file waits for the CI runner's page. A press lands at
 // once and then waits for the page to acknowledge it, and on a slow CI
@@ -122,13 +123,7 @@ test.describe('the Drawing / Charm switch', () => {
       null,
       { timeout: 120000 }
     );
-    for (let i = 0; i < 2; i++) {
-      const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(300);
-      }
-    }
+    await dismissSaveQuestion(page);
     await page.setInputFiles('#param-design_file', NESTED);
     await page.evaluate(() => {
       let d = document.querySelector('#param-design_file')?.closest('details');
@@ -472,13 +467,7 @@ test.describe('the toolbar on the charm host', () => {
       null,
       { timeout: 120000 }
     );
-    for (let i = 0; i < 2; i++) {
-      const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(300);
-      }
-    }
+    await dismissSaveQuestion(page);
     await page.setInputFiles('#param-design_file', NESTED);
     await page.evaluate(() => {
       let d = document.querySelector('#param-design_file')?.closest('details');
@@ -728,13 +717,7 @@ test.describe('the toolbar on the charm host', () => {
       null,
       { timeout: 120000 }
     );
-    for (let i = 0; i < 2; i++) {
-      const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(300);
-      }
-    }
+    await dismissSaveQuestion(page);
     await page.setInputFiles('#param-design_file', LOGO_TRACE);
     await page.evaluate(() => {
       let d = document.querySelector('#param-design_file')?.closest('details');
@@ -848,13 +831,7 @@ test.describe('two previews: the drawing by itself, the charm on request', () =>
       null,
       { timeout: 120000 }
     );
-    for (let i = 0; i < 2; i++) {
-      const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(300);
-      }
-    }
+    await dismissSaveQuestion(page);
     await page.setInputFiles('#param-design_file', LOGO_TRACE);
     await page.evaluate(() => {
       let d = document.querySelector('#param-design_file')?.closest('details');
@@ -993,13 +970,7 @@ async function openCharmHost(page) {
     null,
     { timeout: 120000 }
   );
-  for (let i = 0; i < 2; i++) {
-    const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-    if (await notNow.isVisible().catch(() => false)) {
-      await notNow.click();
-      await page.waitForTimeout(300);
-    }
-  }
+  await dismissSaveQuestion(page);
   // The charm's first render carries the fit box; the host must have it.
   await expect(page.locator('.preview-state-indicator')).toHaveText(
     /Preview ready|Preview \(cached\)/,
@@ -2463,17 +2434,7 @@ test.describe('the map purpose', () => {
       null,
       { timeout: 120000 }
     );
-    // The save-project prompt comes up a moment after the parameters land
-    // (the map panel loads as its own chunk first); wait for it rather than
-    // glance, or it opens over the door below.
-    const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 8000 });
-      await notNow.click();
-      await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-    } catch {
-      // No save-project prompt this time.
-    }
+    await dismissSaveQuestion(page);
     // The map's one door, on the sample station.
     await page.locator('#tactileMapSteps-next').click();
     await page.locator('#tactileMapSteps-next').click();
@@ -2596,13 +2557,7 @@ test.describe('the map purpose on its canvas', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
       '<rect x="10" y="10" width="60" height="30"/>' +
@@ -2716,13 +2671,7 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
     await expect(page.locator('#tactileMapPanel')).toBeAttached({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     const drawer = page.locator('#mobileDrawerToggle');
     if (
       (await drawer.isVisible()) &&
@@ -2955,13 +2904,7 @@ test.describe('the map purpose in color', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
       '<rect x="10" y="10" width="60" height="30"/>' +
@@ -3096,14 +3039,7 @@ test.describe('a map from your drawing, step by step', () => {
     await expect(page.locator('#tactileMapChooser')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 6000 });
-      await notNow.click();
-      await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-    } catch {
-      // No save-project prompt this time.
-    }
+    await dismissSaveQuestion(page);
     await page.locator('#tactileMapType-drawing').check();
     await page.locator('#tactileMapChooserNext').click();
     const heading = page.locator('#tactileMapSteps-heading');
@@ -3222,13 +3158,7 @@ test.describe('the drawing editor without a picture', () => {
       null,
       { timeout: 120000 }
     );
-    for (let i = 0; i < 2; i++) {
-      const notNow = page.getByRole('button', { name: 'Not now', exact: true });
-      if (await notNow.isVisible().catch(() => false)) {
-        await notNow.click();
-        await page.waitForTimeout(300);
-      }
-    }
+    await dismissSaveQuestion(page);
     await page.evaluate(() => {
       let d = document.querySelector('#param-design_file')?.closest('details');
       while (d) {
@@ -3329,13 +3259,7 @@ test.describe('the route tool', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     await page.locator('#tactileMapAddress').fill('1000 4th Ave, Seattle');
     await page.locator('#tactileMapSearch').click();
     await page.locator('#tactileMapPlace1').check();
@@ -3597,13 +3521,7 @@ test.describe('a class made on the map', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     // Three paths across a room and a short island between two of them.
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="300mm" viewBox="0 0 400 300">' +
@@ -3705,13 +3623,7 @@ test.describe('a class made on the map', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     // Two wires of a circuit, drawn as thin shapes; both start as Area.
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
@@ -3799,13 +3711,7 @@ test.describe('a class made on the map', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     // Two wires of a circuit, drawn as thin shapes; both start as Area.
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
@@ -3885,13 +3791,7 @@ test.describe('a class made on the map', () => {
     await expect(page.locator('#tactileMapPanel')).toBeVisible({
       timeout: 60000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 5000 });
-      await notNow.click();
-    } catch {
-      // no prompt
-    }
+    await dismissSaveQuestion(page);
     // A wire and three symbols of a circuit; all start as Area.
     const drawing =
       '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +

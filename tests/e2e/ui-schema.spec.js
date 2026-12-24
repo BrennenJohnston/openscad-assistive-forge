@@ -9,6 +9,7 @@ import {
   reloadPhoneProject,
   WASM_READY_TIMEOUT,
 } from './helpers/phone-sheets.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // The drawer and menu rules in docs/specs/UI_STANDARDS.md ("Drawers, sheets
 // and menus: the schema"), measured on the page as a person meets it: the
@@ -173,15 +174,7 @@ for (const size of SIZES) {
           .locator('.param-control')
           .first()
           .waitFor({ state: 'attached', timeout: 60_000 });
-        const notNow = page.locator('#saveProjectNotNow');
-        if (
-          await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-            () => true,
-            () => false
-          )
-        ) {
-          await notNow.click();
-        }
+        await dismissSaveQuestion(page);
         const density = page.locator('#uiModeToggle');
         if ((await density.getAttribute('aria-checked')) !== 'true') {
           await density.click();
@@ -625,15 +618,7 @@ async function openDesktopCameraProject(page, look, { open }) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   const panelToggle = page.locator('#cameraPanelToggle');
   if (open && (await panelToggle.getAttribute('aria-expanded')) !== 'true') {
     await panelToggle.focus();
@@ -1745,15 +1730,7 @@ async function openSideways(page) {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   await page.waitForTimeout(1_000);
 }
 
@@ -2438,15 +2415,7 @@ async function s9Ready(page, url) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
 }
 
 /** On a phone the Customizer is a drawer: open it before reaching a control. */
@@ -2942,15 +2911,7 @@ async function openEditorSideways(page) {
     state: 'attached',
     timeout: 60_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   await expect(page.locator('.preview-state-indicator')).toHaveText(
     /Preview ready|Preview \(cached\)/,
     { timeout: WASM_READY_TIMEOUT }
@@ -3102,15 +3063,7 @@ for (const size of [
         state: 'attached',
         timeout: WASM_READY_TIMEOUT,
       });
-      const notNow = page.locator('#saveProjectNotNow');
-      if (
-        await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-          () => true,
-          () => false
-        )
-      ) {
-        await notNow.click();
-      }
+      await dismissSaveQuestion(page);
       const column = page.locator('#collapseParamPanelBtn');
       test.skip(
         !(await column.isVisible()),

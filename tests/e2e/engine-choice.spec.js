@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // An official OpenSCAD engine, downloaded and kept: the download counts up
 // and keeps the engine's three files, the chosen engine is the one that
@@ -29,15 +30,7 @@ async function openBox(page) {
     state: 'attached',
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 }).then(
-      () => true,
-      () => false
-    )
-  ) {
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page);
   await expect(page.locator('.preview-state-indicator')).toHaveClass(
     /state-current/,
     { timeout: 90_000 }

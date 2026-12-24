@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { initSavedProjectsUI } from '../../src/js/saved-projects-ui.js';
+import { initSavedProjectsUI, nameForCopy } from '../../src/js/saved-projects-ui.js';
 
 describe('the Save prompt', () => {
   let moves;
@@ -50,5 +50,49 @@ describe('the Save prompt', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe('saveProjectTitle');
     expect(dialog.hasAttribute('aria-label')).toBe(false);
     expect(dialog.hasAttribute('title')).toBe(false);
+  });
+
+  it('says Not now only when the app asks by itself', () => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}]);
+    const ui = initSavedProjectsUI({
+      showConfirmDialog: vi.fn(),
+      showProcessingOverlay: vi.fn(),
+      handleFile: vi.fn(),
+      updateStatus: vi.fn(),
+      updateCompanionSaveButton: vi.fn(),
+      downloadSingleProject: vi.fn(),
+      setCurrentSavedProjectId: vi.fn(),
+    });
+    const file = { uploadedFile: { name: 'box.scad', content: 'cube(1);' } };
+    const words = () => [
+      document.getElementById('saveProjectTitle').textContent,
+      document.getElementById('saveProjectNotNow').textContent,
+      document.getElementById('saveProjectName').value,
+      document.getElementById('saveProjectNotes').value,
+      document.getElementById('saveProjectNotesCount').textContent,
+    ];
+
+    ui.showSaveProjectPrompt(file);
+    expect(words()).toEqual(['Save this file for quick access?', 'Not now', 'box.scad', '', '0']);
+    document.querySelector('.save-project-modal').remove();
+
+    ui.showSaveProjectPrompt(file, {
+      title: 'Save a Copy',
+      name: 'Pen <box> copy',
+      notes: 'For Ana & Bo',
+    });
+    expect(words()).toEqual(['Save a Copy', 'Cancel', 'Pen <box> copy', 'For Ana & Bo', '12']);
+  });
+});
+
+describe('the name Save a Copy offers', () => {
+  it.each([
+    ['QA box one', [], 'QA box one copy'],
+    ['QA box one', ['QA box one', 'QA box one copy'], 'QA box one copy 2'],
+    ['a', ['a copy', 'a copy 2'], 'a copy 3'],
+    ['simple_box.scad', [], 'simple_box copy.scad'],
+    ['kit.v2.zip', ['kit.v2 copy.zip'], 'kit.v2 copy 2.zip'],
+  ])('%s, with %j there: %s', (name, taken, offered) => {
+    expect(nameForCopy(name, taken)).toBe(offered);
   });
 });

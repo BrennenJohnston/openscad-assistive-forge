@@ -5,6 +5,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Skip WASM-dependent tests in CI - WASM initialization is slow/unreliable
 const isCI = !!process.env.CI
@@ -26,14 +27,7 @@ async function expectParamsLoaded(page) {
   // Some example sources raise the save-project prompt (q-charm loads as
   // 'program-example'); its dialog intercepts pointer events, so clear it
   // before clicking anything.
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 2000 })
-    await notNow.click()
-    await notNow.waitFor({ state: 'hidden', timeout: 3000 })
-  } catch {
-    // Save prompt did not appear for this example source
-  }
+  await dismissSaveQuestion(page)
   const expandAll = page.locator('#expandAllGroupsBtn')
   if (await expandAll.isVisible().catch(() => false)) {
     await expandAll.click()
@@ -103,13 +97,7 @@ test.describe('An example brings every file it needs', () => {
       .locator('.param-control')
       .first()
       .waitFor({ state: 'attached', timeout: 60000 })
-    const notNow = page.locator('#saveProjectNotNow')
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3000 })
-      await notNow.click()
-    } catch {
-      // no save prompt for this example
-    }
+    await dismissSaveQuestion(page)
 
     // "Preview ready", not /ready/i: the status area already says "Ready"
     // before anything has rendered, and a poll that matches it passes before

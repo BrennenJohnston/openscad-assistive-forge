@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
+import { dismissSaveQuestion } from '../e2e/helpers/save-question.js';
 
 // Production-parity smoke: the built app behind the shipped CSP.
 //
@@ -77,13 +78,7 @@ test.describe('Production build behind the shipped CSP', () => {
       timeout: 30_000,
     });
 
-    const notNowBtn = page.locator('#saveProjectNotNow');
-    try {
-      await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNowBtn.click();
-    } catch {
-      // Save-project modal did not appear; nothing to dismiss.
-    }
+    await dismissSaveQuestion(page);
 
     // Classic opens in Simplified, which hides the editor slot by design.
     // Standard is the density this defect lives in.
@@ -267,13 +262,7 @@ test.describe('Production build behind the shipped CSP', () => {
     await expect(page.locator('#mainInterface')).toBeVisible({
       timeout: 30_000,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-      await notNow.click();
-    } catch {
-      // Save-project modal did not appear.
-    }
+    await dismissSaveQuestion(page);
     await page.locator('#uiModeToggle').click();
 
     // The scheme group exists only in Classic now, so the

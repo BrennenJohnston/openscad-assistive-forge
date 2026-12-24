@@ -15,6 +15,7 @@ import {
   announcementsSince,
   recordAnnouncements,
 } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 test.describe.configure({ timeout: 120_000 })
 
@@ -31,13 +32,7 @@ async function openExample(page) {
     .locator('.param-control')
     .first()
     .waitFor({ state: 'attached', timeout: 60_000 })
-  const notNow = page.locator('#saveProjectNotNow')
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNow.click()
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const toggle = page.locator('#uiModeToggle')
   if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
@@ -91,11 +86,7 @@ test('the full console takes focus, and Escape and Close go back to View Full Co
   } catch {
     // No replace question
   }
-  try {
-    await page.locator('#saveProjectNotNow').click({ timeout: 8_000 })
-  } catch {
-    // Not every load raises the save prompt
-  }
+  await dismissSaveQuestion(page)
   const opener = page.locator('#echoViewConsoleBtn')
   // A drawing that starts folds the bar again, so open it until it stays open.
   await expect(async () => {

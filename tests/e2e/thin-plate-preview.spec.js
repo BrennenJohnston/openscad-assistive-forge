@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // A thin plate seen from far, the way a tactile map sits in the 3D preview.
 //
@@ -44,13 +45,7 @@ async function loadModel(page, scad) {
     buffer: Buffer.from(scad),
   });
   await expect(page.locator('#welcomeScreen')).toBeHidden({ timeout: 30_000 });
-  const notNowBtn = page.locator('#saveProjectNotNow');
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNowBtn.click();
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page);
 }
 
 async function skipWithoutModelOnScreen(page) {

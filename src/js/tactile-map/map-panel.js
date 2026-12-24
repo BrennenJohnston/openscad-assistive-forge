@@ -166,7 +166,7 @@ import {
   setLibrary,
 } from './symbol-library.js';
 import { centerWith, projectLatLon } from './osm-geometry.js';
-import { waitForNoModal } from '../linked-drawing.js';
+import { waitForClearPage } from '../save-question.js';
 import {
   ADDRESS_STRINGS,
   BIG_BYTES,
@@ -3743,7 +3743,7 @@ class MapPanel {
     // The map is made as the page opens, when "Save this file for quick
     // access?" may take the focus and cut the sentence off: it waits until
     // no dialog stands in front, and goes unsaid if the map came back.
-    waitForNoModal().then(() => {
+    waitForClearPage().then(() => {
       if (this.reviewFailure === sentence) {
         announceError(sentence, { source: SOURCE });
       }

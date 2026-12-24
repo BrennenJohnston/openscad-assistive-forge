@@ -9,6 +9,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -63,10 +64,7 @@ test.describe('A kept draft of a project of several files', () => {
     });
     await page.locator('#fileInput').setInputFiles(await twoFileProject());
     await page.locator('#mainInterface').waitFor({ state: 'visible' });
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await notNow.click();
-    }
+    await dismissSaveQuestion(page);
     await expect(page.locator('.preview-state-indicator')).toHaveClass(
       /state-current/,
       { timeout: 120_000 }

@@ -12,6 +12,7 @@
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
 import { drawersBack } from './helpers/alt-view.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -41,8 +42,7 @@ async function openBox(page, mode, example = 'simple-box') {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible()) await notNow.click();
+  await dismissSaveQuestion(page);
   await page.locator('#_hfmToggle').click();
   await expect(page.locator('html')).toHaveAttribute('data-ui-variant', 'mono');
   await drawersBack(page);
@@ -549,8 +549,7 @@ test.describe('The vector look', () => {
     await page.waitForFunction(() => window.previewManager?.mesh, null, {
       timeout: WASM_READY_TIMEOUT,
     });
-    const notNow = page.locator('#saveProjectNotNow');
-    if (await notNow.isVisible()) await notNow.click();
+    await dismissSaveQuestion(page);
     await page.locator('#_hfmToggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-ui-variant', 'mono');
     await drawersBack(page);

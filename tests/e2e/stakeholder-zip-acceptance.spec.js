@@ -16,6 +16,7 @@ import {
   getPresetOptions,
   getSelectedPresetValue,
 } from './helpers/preset-helpers.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -97,14 +98,7 @@ async function uploadZipAndWait(page, diag) {
   diag.endTimer('zip_upload_to_params')
 
   // Dismiss save-project modal if it appears
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 // expandPresetControls imported from ./helpers/preset-helpers.js

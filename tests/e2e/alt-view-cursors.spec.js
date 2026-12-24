@@ -8,6 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { skipWithoutWebGL } from './helpers/webgl.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const WASM_READY_TIMEOUT = 180_000;
 
@@ -62,8 +63,7 @@ async function openLook(page, { theme, mode }) {
   await page.waitForFunction(() => window.previewManager?.mesh, null, {
     timeout: WASM_READY_TIMEOUT,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible()) await notNow.click();
+  await dismissSaveQuestion(page);
   await page.locator('#_hfmToggle').click();
   await expect(page.locator('html')).toHaveAttribute('data-ui-variant', 'mono');
 }

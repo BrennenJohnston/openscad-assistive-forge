@@ -22,6 +22,7 @@ import {
   nextStep,
   searchByKeyboard,
 } from './helpers/map-keyboard.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const FERRY = {
   place_id: 1,
@@ -797,14 +798,7 @@ test.describe('the marks on a phone', () => {
     );
     // On a phone the panel is a drawer: open it to reach the chooser.
     await page.goto('/?example=tactile-map');
-    const notNow = page.locator('#saveProjectNotNow');
-    try {
-      await notNow.waitFor({ state: 'visible', timeout: 6000 });
-      await notNow.click();
-      await notNow.waitFor({ state: 'hidden', timeout: 5000 });
-    } catch {
-      // The prompt did not appear.
-    }
+    await dismissSaveQuestion(page);
     const toggle = page.locator('#mobileDrawerToggle');
     await expect(toggle).toBeVisible({ timeout: 30000 });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') {

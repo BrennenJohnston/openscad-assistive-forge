@@ -5,6 +5,7 @@
  * @license GPL-3.0-or-later
  */
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Tens of seconds of work at 60, none worth naming at 1.
 const SLOW = `n = 60; // [1:200]
@@ -27,10 +28,6 @@ async function openModel(page, name, code) {
     mimeType: 'text/plain',
     buffer: Buffer.from(code),
   });
-  await page
-    .locator('#saveProjectNotNow')
-    .click({ timeout: 10_000 })
-    .catch(() => {});
 }
 
 test('Cancel during a preview stops it and the waiting Generate at once, and the next change draws', async ({
@@ -76,6 +73,7 @@ test('after a code edit the badge says the model on screen is outdated', async (
   );
   await openModel(page, 'cube.scad', 'cube(10);\n');
   const badge = page.locator('.preview-state-indicator');
+  await dismissSaveQuestion(page);
   await expect(badge).toContainText('Preview ready', { timeout: 60_000 });
   await page.locator('#expertModeToggle').click();
   const editor = page.locator('#expertModeBody .cm-content').first();

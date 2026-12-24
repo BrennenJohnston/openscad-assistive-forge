@@ -10,6 +10,7 @@ import fs from 'fs'
 import { Buffer } from 'node:buffer'
 import JSZip from 'jszip'
 import { attachInvariants, expectNoNativeDialog } from './helpers/invariants.js'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Skip WASM-dependent tests in CI - WASM initialization is slow/unreliable
 const isCI = !!process.env.CI
@@ -133,14 +134,7 @@ const uploadZipProject = async (page) => {
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 30000 })
 
   // Dismiss save-project modal if it appears
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 /** Same upload path as uploadZipProject, with the seven-row fixture. */
@@ -153,14 +147,7 @@ const uploadWideZipProject = async (page) => {
   await page.locator('#fileInput').setInputFiles(await createWideZipFixture())
   await page.locator('#mainInterface').waitFor({ state: 'visible', timeout: 30000 })
 
-  try {
-    const notNowBtn = page.locator('#saveProjectNotNow')
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3000 })
-    await notNowBtn.click()
-    await page.waitForTimeout(300)
-  } catch {
-    // Modal didn't appear
-  }
+  await dismissSaveQuestion(page)
 }
 
 /**

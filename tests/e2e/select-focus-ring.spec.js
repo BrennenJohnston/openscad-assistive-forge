@@ -11,6 +11,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { goToStep } from './helpers/map-steps.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 
@@ -32,13 +33,7 @@ async function seed(page, theme) {
 async function openTile(page) {
   await page.goto('/?example=tactile-map&type=drawing');
   await expect(page.locator('#tactileMapPanel')).toBeVisible({ timeout: 60000 });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 5000 });
-    await notNow.click();
-  } catch {
-    // No save-project prompt to dismiss.
-  }
+  await dismissSaveQuestion(page);
   await goToStep(page, 5);
 }
 

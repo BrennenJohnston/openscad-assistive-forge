@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { dismissSaveQuestion } from './helpers/save-question.js'
 
 // Parameter-group accordion geometry: the hide '✕' is a full 44px
 // target anchored far right (chevron moved LEFT of the label), mis-presses
@@ -43,13 +44,7 @@ async function loadSample(page) {
   })
   await page.locator('#fileInput').setInputFiles(FIXTURE)
   await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 30_000 })
-  const notNowBtn = page.locator('#saveProjectNotNow')
-  try {
-    await notNowBtn.waitFor({ state: 'visible', timeout: 3_000 })
-    await notNowBtn.click()
-  } catch {
-    // Save-project modal did not appear; nothing to dismiss.
-  }
+  await dismissSaveQuestion(page)
   await page.waitForSelector('details.param-group', {
     state: 'attached',
     timeout: 15_000,

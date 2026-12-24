@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const SAMPLE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad');
 
@@ -52,13 +53,7 @@ test('dark Forge theme cannot bleed into Classic axis marks, and the scheme choi
   await expect(page.locator('#mainInterface')).toBeVisible({
     timeout: 30_000,
   });
-  const notNow = page.locator('#saveProjectNotNow');
-  try {
-    await notNow.waitFor({ state: 'visible', timeout: 3_000 });
-    await notNow.click();
-  } catch {
-    // No save-project modal to dismiss.
-  }
+  await dismissSaveQuestion(page);
 
   // Standard first, so Classic enters Standard density with the menu bar
   // (the Preferences dialog is reached through Edit).
