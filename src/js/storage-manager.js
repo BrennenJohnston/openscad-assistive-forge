@@ -22,6 +22,7 @@ import {
   getSavedProjectsSummary,
 } from './saved-projects-manager.js';
 import { NOT_DONE, partDidNotLoad, partNotLoaded } from './part-not-loaded.js';
+import { presetManager } from './preset-manager.js';
 
 const FIRST_VISIT_KEY = 'openscad-forge-first-visit-seen';
 const STORAGE_PREFS_KEY = 'openscad-forge-storage-prefs';
@@ -907,6 +908,32 @@ export async function linkProjectFromFiles(
 // ============================================================================
 
 /**
+ * The name a project's presets are kept under once it is open: its main file
+ * when it has several, else the file it was saved from.
+ */
+function presetKeyOfProject({ projectFiles, mainFilePath, originalName }) {
+  const files =
+    typeof projectFiles === 'string' ? JSON.parse(projectFiles) : projectFiles;
+  return files && Object.keys(files).length > 0 && mainFilePath
+    ? mainFilePath
+    : originalName;
+}
+
+function presetsOfProject(project) {
+  const key = presetKeyOfProject(project);
+  const presets = presetManager.getPresetsForModel(key);
+  if (key === project.originalName) return presets;
+  // Older presets stay under the archive's name until the project is opened.
+  const names = new Set(presets.map((p) => p.name));
+  return [
+    ...presets,
+    ...presetManager
+      .getPresetsForModel(project.originalName)
+      .filter((p) => !names.has(p.name)),
+  ];
+}
+
+/**
  * Export all projects and folders as a ZIP backup
  * @returns {Promise<{success: boolean, blob?: Blob, fileName?: string, error?: string}>}
  */
@@ -997,7 +1024,7 @@ export async function exportProjectsBackup() {
         savedAt: project.savedAt,
         lastLoadedAt: project.lastLoadedAt,
         overlayFiles: project.overlayFiles || {},
-        presets: project.presets || [],
+        presets: presetsOfProject(project),
         uiPreferences,
         settings: project.settings ?? null,
       };
@@ -1125,7 +1152,7 @@ export async function exportSingleProject(projectId) {
       savedAt: project.savedAt,
       lastLoadedAt: project.lastLoadedAt,
       overlayFiles: project.overlayFiles || {},
-      presets: project.presets || [],
+      presets: presetsOfProject(project),
       uiPreferences,
       settings: project.settings ?? null,
     };
@@ -1206,13 +1233,15 @@ export async function exportSingleProject(projectId) {
 /**
  * Import projects from a backup ZIP file
  * @param {File|Blob} file - The backup ZIP file
- * @returns {Promise<{success: boolean, imported: number, errors: string[]}>}
+ * @returns {Promise<{success: boolean, imported: number, errors: string[], presetsLeftOut: string[]}>}
+ *   presetsLeftOut: names of presets that were not added
  */
 export async function importProjectsBackup(file) {
   const result = {
     success: false,
     imported: 0,
     errors: [],
+    presetsLeftOut: [],
   };
 
   try {
@@ -1311,6 +1340,15 @@ export async function importProjectsBackup(file) {
 
         if (saveResult.success) {
           result.imported++;
+
+          if (Array.isArray(projectMeta.presets)) {
+            result.presetsLeftOut.push(
+              ...(await presetManager.addPresetsFromBackup(
+                presetKeyOfProject({ ...projectMeta, projectFiles }),
+                projectMeta.presets
+              ))
+            );
+          }
 
           // Import project files (presets, overlays)
           const presetsDir = `${projectRef.path}/presets/`;

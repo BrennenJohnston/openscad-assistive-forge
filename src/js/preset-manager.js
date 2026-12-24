@@ -601,6 +601,61 @@ export class PresetManager {
   }
 
   /**
+   * Add presets that came with a project from elsewhere. One whose name is
+   * taken here is left out, and nothing here is changed.
+   * @param {string} modelName - Name of the model
+   * @param {Object[]} presets - Presets as a backup holds them
+   * @returns {Promise<string[]>} The names left out: taken here by other values, or
+   *   more than a design may have
+   */
+  async addPresetsFromBackup(modelName, presets) {
+    const { validatePresetsCollection } =
+      await import('./validation-schemas.js');
+    const here = [...this.getPresetsForModel(modelName)];
+    const before = here.length;
+    const leftOut = [];
+    for (const brought of presets) {
+      const { name, parameters, description, created, modified } =
+        brought || {};
+      const preset = {
+        id: this.generateId(),
+        name,
+        parameters,
+        description: description || '',
+        companionFiles: null,
+        created: created || Date.now(),
+        modified: modified || Date.now(),
+      };
+      if (!validatePresetsCollection([preset])) continue;
+      const own = here.find((p) => p.name === name);
+      if (own) {
+        if (!this.sameParameters(own.parameters, parameters)) {
+          leftOut.push(name);
+        }
+      } else if (validatePresetsCollection([...here, preset])) {
+        here.push(preset);
+      } else {
+        // One more than a design may have, and none would load again.
+        leftOut.push(name);
+      }
+    }
+    if (here.length > before) {
+      this.presets[modelName] = here;
+      this.persist();
+      this.notifyListeners('save', null, modelName);
+    }
+    return leftOut;
+  }
+
+  sameParameters(a, b) {
+    const names = Object.keys(a);
+    return (
+      names.length === Object.keys(b).length &&
+      names.every((name) => name in b && this.valuesEqual(a[name], b[name]))
+    );
+  }
+
+  /**
    * Load a preset by ID
    * @param {string} modelName - Name of the model
    * @param {string} presetId - ID of the preset

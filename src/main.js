@@ -2589,6 +2589,13 @@ async function initApp() {
         const msg = `Imported ${result.imported} project${result.imported !== 1 ? 's' : ''}`;
         updateStatus(msg, 'success');
         stateManager.announceChange(msg);
+        if (result.presetsLeftOut.length > 0) {
+          showErrorToast({
+            title: 'Presets not added',
+            message: `The design already has a preset of that name, or has no room for more: ${result.presetsLeftOut.join(', ')}`,
+            duration: 0,
+          });
+        }
 
         if (result.errors.length > 0) {
           console.warn('[Storage] Import errors:', result.errors);
