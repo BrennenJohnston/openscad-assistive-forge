@@ -1054,6 +1054,41 @@ describe('Parameter Parser', () => {
       expect(result.parameters.hole_count.dependency.value).toBe('yes')
     })
 
+    it('reads several conditions with || between them, values with spaces too', () => {
+      const result = extractParameters(`
+        shape = "cone"; // [cylinder, cone, tapered tube]
+        // Top diameter (for cones) @depends(shape==cone || shape==tapered tube)
+        top = 20; // [5:100]
+      `)
+
+      expect(result.parameters.top.dependency).toEqual({
+        parameter: 'shape',
+        operator: '==',
+        value: 'cone',
+        or: [{ parameter: 'shape', operator: '==', value: 'tapered tube' }]
+      })
+    })
+
+    it('keeps the annotation out of the words a person reads', () => {
+      const result = extractParameters(`
+        vents = "no"; // [yes, no]
+        // Holes per side @depends(vents==yes)
+        holes = 3; // [1:10]
+      `)
+
+      expect(result.parameters.holes.description).toBe('Holes per side')
+    })
+
+    it('hides nothing when a condition cannot be read', () => {
+      const result = extractParameters(`
+        vents = "no"; // [yes, no]
+        // Holes per side @depends(vents==yes || often)
+        holes = 3; // [1:10]
+      `)
+
+      expect(result.parameters.holes.dependency).toBeUndefined()
+    })
+
     it('should handle parameters without dependencies', () => {
       const scad = `
         /*[Features]*/
@@ -1206,9 +1241,7 @@ describe('Parameter Parser', () => {
       expect(result.parameters.hole_count.dependency.parameter).toBe(
         'ventilation'
       )
-      expect(result.parameters.hole_count.description).toBe(
-        'Hole count @depends(ventilation==yes)'
-      )
+      expect(result.parameters.hole_count.description).toBe('Hole count')
     })
 
     it('should keep the unit that the description carries', () => {

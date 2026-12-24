@@ -22,14 +22,14 @@ grid_height = 15; // [3:50]
 // Add a bottom plate
 include_bottom = "no"; // [yes, no]
 
-// Bottom plate thickness
+// Bottom plate thickness @depends(include_bottom==yes)
 bottom_thickness = 1.5; // [0.5:0.5:5]
 
 /* [Style] */
 // Cell shape
 cell_shape = "hexagon"; // [hexagon, circle, rounded_hex]
 
-// Rounding for rounded_hex
+// Rounding for rounded_hex @depends(cell_shape==rounded_hex)
 hex_rounding = 2; // [0:5]
 
 /* [Quality] */
