@@ -1071,6 +1071,17 @@ test.describe('the review map on a phone, 412 x 915', () => {
       '.map-review-route-label:not([display]):not(.is-chosen)'
     );
     const pick = Number(await other.first().getAttribute('data-route'));
+    // The Customizer slides away over the map: tap once the label is clear.
+    await expect
+      .poll(() =>
+        other.first().evaluate((label) => {
+          const r = label.getBoundingClientRect();
+          return label.contains(
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          );
+        })
+      )
+      .toBe(true);
     const box = await other.first().boundingBox();
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect(radios.nth(pick)).toBeChecked();
