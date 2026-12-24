@@ -427,29 +427,31 @@ function findLabelSeparator(item) {
   return -1;
 }
 
+const DEPENDS_ANNOTATION = /@depends\(([^)]*)\)/i;
+const DEPENDS_CONDITION = /^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(==|!=)\s*(.+)$/;
+
 /**
- * Parse dependency condition from comment
- * Supports: @depends(param_name==value) or @depends(param_name!=value)
+ * Parse dependency conditions from a comment
+ * Supports: @depends(name==value), @depends(name!=value), and several of them
+ * with || between, where one that holds is enough
  * @param {string} comment - Comment text to parse
- * @returns {Object|null} Dependency object or null if no dependency
+ * @returns {Object|null} The first condition, with any others in its `or`
  */
 function parseDependency(comment) {
-  if (!comment) return null;
+  const annotation = comment?.match(DEPENDS_ANNOTATION);
+  if (!annotation) return null;
 
-  // Match: @depends(param_name==value) or @depends(param_name!=value)
-  const dependsMatch = comment.match(
-    /@depends\(\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(==|!=)\s*(\S+)\s*\)/i
-  );
+  const conditions = annotation[1].split('||').map((part) => {
+    const found = part.trim().match(DEPENDS_CONDITION);
+    return (
+      found && { parameter: found[1], operator: found[2], value: found[3] }
+    );
+  });
+  // A condition nobody can read must not hide a setting.
+  if (conditions.includes(null)) return null;
 
-  if (dependsMatch) {
-    return {
-      parameter: dependsMatch[1],
-      operator: dependsMatch[2],
-      value: dependsMatch[3],
-    };
-  }
-
-  return null;
+  const [first, ...or] = conditions;
+  return or.length > 0 ? { ...first, or } : first;
 }
 
 const LABEL_ANNOTATION = /@label\(\s*([^)]*?)\s*\)/i;
@@ -470,14 +472,18 @@ function parseLabel(comment) {
 }
 
 /**
- * Remove an @label(...) annotation from a description
- * @param {string} description - Description that may carry the annotation
- * @returns {string} Description without the annotation
+ * Remove the @label(...) and @depends(...) annotations from a description
+ * @param {string} description - Description that may carry them
+ * @returns {string} Description without them
  */
-function stripLabelAnnotation(description) {
+function stripAnnotations(description) {
   if (!description) return description;
 
-  return description.replace(LABEL_ANNOTATION, ' ').replace(/\s+/g, ' ').trim();
+  return description
+    .replace(LABEL_ANNOTATION, ' ')
+    .replace(DEPENDS_ANNOTATION, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
@@ -1016,7 +1022,7 @@ export function extractParameters(scadContent) {
         const label = parseLabel(fullComment);
         if (label) {
           param.label = label;
-          param.description = stripLabelAnnotation(param.description);
+          param.description = stripAnnotations(param.description);
         }
 
         // Extract unit for numeric parameters (with tab-name fallback)
@@ -1079,10 +1085,10 @@ export function extractParameters(scadContent) {
           }
         }
 
-        // Extract dependency from comment (supports @depends(param==value))
         const dependency = parseDependency(fullComment);
         if (dependency) {
           param.dependency = dependency;
+          param.description = stripAnnotations(param.description);
         }
 
         parameters[paramName] = param;

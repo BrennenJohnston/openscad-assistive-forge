@@ -903,25 +903,64 @@ export function resetParameter(paramName, onChange) {
   return defaultValue;
 }
 
+/** What each setting that waits for another one waits for, by its control. */
+const controlDependencies = new WeakMap();
+
+const conditionsOf = (dependency) => [dependency, ...(dependency.or || [])];
+
 /**
- * Check if a dependency condition is met
- * @param {Object} dependency - Dependency object with parameter, operator, value
+ * Check if one of a dependency's conditions is met
+ * @param {Object} dependency - Dependency object with parameter, operator,
+ *   value, and any further conditions in `or`
  * @param {Object} currentParams - Current parameter values
  * @returns {boolean} True if dependency is met (parameter should be visible)
  */
 function checkDependency(dependency, currentParams) {
   if (!dependency) return true;
 
-  const actualValue = String(currentParams[dependency.parameter] ?? '');
-  const expectedValue = dependency.value;
+  return conditionsOf(dependency).some(({ parameter, operator, value }) => {
+    const same = String(currentParams[parameter] ?? '') === value;
+    return operator === '!=' ? !same : same;
+  });
+}
 
-  if (dependency.operator === '==') {
-    return actualValue === expectedValue;
-  } else if (dependency.operator === '!=') {
-    return actualValue !== expectedValue;
-  }
+/**
+ * Say in one sentence which settings came or went.
+ * @param {string[]} names - The settings' names as they are shown
+ * @param {'visible'|'hidden'} state
+ */
+function visibilitySentence(names, state) {
+  if (names.length === 0) return '';
+  if (names.length > 3) return `${names.length} settings are now ${state}`;
+  const last = names[names.length - 1];
+  const list =
+    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${last}` : last;
+  return `${list} ${names.length > 1 ? 'are' : 'is'} now ${state}`;
+}
 
-  return true;
+/**
+ * A group is on screen while one of its settings is. The jump list leaves out
+ * a group whose settings all wait for another one.
+ */
+function refreshGroupVisibility() {
+  const jumpSelect = document.getElementById('paramJumpSelect');
+  const waits = (control) => control.getAttribute('aria-hidden') === 'true';
+
+  document.querySelectorAll('.param-group').forEach((group) => {
+    const controls = [...group.querySelectorAll('.param-control')];
+    group.classList.toggle(
+      'search-empty',
+      !controls.some((c) => !waits(c) && !c.classList.contains('search-hidden'))
+    );
+
+    const option = [...(jumpSelect?.options || [])].find(
+      (o) => o.value === group.dataset.groupId
+    );
+    if (option) {
+      option.hidden = controls.length > 0 && controls.every(waits);
+      option.disabled = option.hidden;
+    }
+  });
 }
 
 /**
@@ -935,21 +974,17 @@ export function updateDependentParameters(changedParam, newValue) {
 
   // Find all parameters that depend on changedParam
   const allControls = document.querySelectorAll('.param-control[data-depends]');
+  const shown = [];
+  const hidden = [];
 
   allControls.forEach((control) => {
-    const dependsOn = control.dataset.depends;
+    const dependency = controlDependencies.get(control);
+    if (!dependency) return;
 
-    if (dependsOn === changedParam) {
-      const operator = control.dataset.dependsOperator;
-      const expectedValue = control.dataset.dependsValue;
-      const actualValue = String(newValue);
-
-      let shouldShow = false;
-      if (operator === '==') {
-        shouldShow = actualValue === expectedValue;
-      } else if (operator === '!=') {
-        shouldShow = actualValue !== expectedValue;
-      }
+    if (conditionsOf(dependency).some((c) => c.parameter === changedParam)) {
+      const shouldShow = checkDependency(dependency, currentParameterValues);
+      const isShown = control.getAttribute('aria-hidden') !== 'true';
+      if (shouldShow === isShown) return;
 
       const paramName = control.dataset.paramName;
 
@@ -961,8 +996,7 @@ export function updateDependentParameters(changedParam, newValue) {
         const inputs = control.querySelectorAll('input, select, textarea');
         inputs.forEach((input) => input.removeAttribute('tabindex'));
 
-        // Announce to screen readers
-        announceChange(`${formatParamName(paramName)} is now visible`);
+        shown.push(formatParamName(paramName));
       } else {
         control.classList.add('hidden');
         control.setAttribute('aria-hidden', 'true');
@@ -988,10 +1022,18 @@ export function updateDependentParameters(changedParam, newValue) {
         const inputs = control.querySelectorAll('input, select, textarea');
         inputs.forEach((input) => input.setAttribute('tabindex', '-1'));
 
-        announceChange(`${formatParamName(paramName)} is now hidden`);
+        hidden.push(formatParamName(paramName));
       }
     }
   });
+
+  if (shown.length === 0 && hidden.length === 0) return;
+  refreshGroupVisibility();
+  announceChange(
+    [visibilitySentence(shown, 'visible'), visibilitySentence(hidden, 'hidden')]
+      .filter(Boolean)
+      .join('. ')
+  );
 }
 
 /**
@@ -1005,8 +1047,7 @@ function applyDependency(container, param, currentParams) {
 
   container.dataset.paramName = param.name;
   container.dataset.depends = param.dependency.parameter;
-  container.dataset.dependsOperator = param.dependency.operator;
-  container.dataset.dependsValue = param.dependency.value;
+  controlDependencies.set(container, param.dependency);
 
   // Check if dependency is met and set initial visibility
   if (!checkDependency(param.dependency, currentParams)) {
@@ -1309,18 +1350,14 @@ function filterParameters(query) {
     }
   });
 
-  // Update group visibility based on whether they have visible parameters
-  paramGroups.forEach((group) => {
-    const visibleParams = group.querySelectorAll(
-      '.param-control:not(.search-hidden):not([aria-hidden="true"])'
-    );
-    group.classList.toggle('search-empty', visibleParams.length === 0);
+  refreshGroupVisibility();
 
-    // Auto-expand groups with matches when searching
-    if (query && visibleParams.length > 0) {
-      group.open = true;
-    }
-  });
+  // Auto-expand groups with matches when searching
+  if (query) {
+    paramGroups.forEach((group) => {
+      if (!group.classList.contains('search-empty')) group.open = true;
+    });
+  }
 
   // Update filter stats display
   if (filterStats && filterCount) {
@@ -1381,6 +1418,7 @@ export function populateGroupJumpSelect(groups) {
     option.textContent = group.label;
     jumpSelect.appendChild(option);
   });
+  refreshGroupVisibility();
 }
 
 /**
@@ -5951,6 +5989,8 @@ export function renderParameterUI(
   // one button away. Applied AFTER the groups exist, because it is a decision
   // about what is on screen, not about what is built.
   applyStarterView(container, extractedParams);
+
+  refreshGroupVisibility();
 
   // Initialize parameter search after rendering
   initParameterSearch();

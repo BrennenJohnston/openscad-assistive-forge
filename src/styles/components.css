@@ -300,7 +300,8 @@ details.param-group.forge-disclosure[open] > summary::before {
    and this is every one the app uses: Classic relocates whole panels
    between docks with appendChild, which moves the <details> and leaves the
    row behind; Simplified adds .ui-mode-hidden; a hidden param group gets
-   [hidden]; the parameter search adds .search-empty; the starter subset
+   [hidden]; the parameter search adds .search-empty, and so does a group
+   whose settings all wait for another one; the starter subset
    adds .starter-empty; and .hidden is the shared utility. A seventh idiom
    would need a line here, so add one with any new way of hiding a
    disclosure. */

@@ -1188,6 +1188,41 @@ describe('UI Generator', () => {
       // Should now be hidden - uses .hidden class per UI_STANDARDS.md
       expect(optionsControl.classList.contains('hidden')).toBe(true);
     });
+
+    it('shows a setting while one of several conditions holds', () => {
+      const schema = buildParams({
+        params: [
+          { name: 'holes', type: 'string', default: 'no', uiType: 'input' },
+          { name: 'mount', type: 'string', default: 'desk', uiType: 'input' },
+          {
+            name: 'screw',
+            type: 'number',
+            default: 4,
+            uiType: 'input',
+            dependency: {
+              parameter: 'holes',
+              operator: '==',
+              value: 'yes',
+              or: [{ parameter: 'mount', operator: '==', value: 'screws' }],
+            },
+          },
+        ],
+      });
+      renderParameterUI(schema, container, vi.fn(), {});
+      const hidden = () =>
+        container
+          .querySelector('[data-param-name="screw"]')
+          .classList.contains('hidden');
+
+      expect(hidden()).toBe(true);
+      updateDependentParameters('mount', 'screws');
+      expect(hidden()).toBe(false);
+      updateDependentParameters('holes', 'yes');
+      updateDependentParameters('mount', 'desk');
+      expect(hidden()).toBe(false);
+      updateDependentParameters('holes', 'no');
+      expect(hidden()).toBe(true);
+    });
   });
 
   describe('Unit Display', () => {
