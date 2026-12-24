@@ -653,7 +653,7 @@ export function initFileHandler({
     originalFileNameArg = null,
     { deferInitialPreview = false, startingSettings = null } = {}
   ) {
-    if (!file && !content) return;
+    if (!file && content === null) return;
 
     // A design opened again keeps what its manifest gave it: its panel.
     if (!['example', 'program-example', 'reload'].includes(source)) {
@@ -830,6 +830,15 @@ export function initFileHandler({
           updateStatus(notLoaded || 'Failed to extract ZIP file', 'error', {
             announce: false,
           });
+          if (error.code === 'NO_SCAD_IN_ZIP') {
+            showErrorModal({
+              title: 'No .scad File in This ZIP',
+              message: `${file.name} opened, but there is no OpenSCAD model (.scad) in it.`,
+              suggestion:
+                'Choose the ZIP that holds the model, or open the .scad file by itself.',
+            });
+            return;
+          }
           showErrorModal({
             title: 'ZIP Extraction Failed',
             message:
@@ -855,10 +864,17 @@ export function initFileHandler({
       }
     }
 
-    if (file && !content) {
+    if (file && content === null) {
       const origName = fileName;
       const reader = new FileReader();
       reader.onload = (e) => {
+        if (!e.target.result) {
+          showErrorToast({
+            title: 'This File Is Empty',
+            message: `${origName} has nothing in it. Choose another file, or press Start New Project.`,
+          });
+          return;
+        }
         handleFile(
           { name: origName },
           e.target.result,

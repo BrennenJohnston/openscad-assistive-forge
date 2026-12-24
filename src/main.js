@@ -147,6 +147,8 @@ import {
 import {
   translateError,
   previewFailureSentence,
+  createFriendlyErrorDisplay,
+  findNamedCause,
   findFailedCheck,
   findMissingLibrary,
   showErrorModal,
@@ -7005,6 +7007,10 @@ async function initApp() {
       return true;
     }
 
+    // The engine's output names the cause (a file that is not there, a loop
+    // or a module without end): that is told, not the empty top level.
+    if (findNamedCause(code, detailsStr)) return false;
+
     // A module the engine does not know (or does not switch on) leaves the
     // top level empty too, but the advice to look for a required option
     // would point at the wrong cause: the error dialog names the module.
@@ -8476,6 +8482,8 @@ async function initApp() {
         onError: (error, type) => {
           if (type === 'preview') {
             console.error('[AutoPreview] Preview error:', error);
+            const failure = document.getElementById('previewFailure');
+            failure?.replaceChildren();
             // If the backend indicates a blocked/empty-geometry configuration,
             // guide the user to the required toggle instead of a generic failure.
             if (handleConfigDependencyError(error)) {
@@ -8486,7 +8494,25 @@ async function initApp() {
             // Said once, assertively; through updateStatus as well it was
             // said twice.
             updateStatus(sentence, 'error', { announce: false });
-            _announceError(sentence);
+            // Classic says it as the desktop does, in its console.
+            const explained =
+              failure &&
+              !partDidNotLoad(error) &&
+              getUIModeController().getMode() !== 'classic';
+            if (explained) {
+              failure.append(
+                createFriendlyErrorDisplay(error?.message || String(error), {
+                  code: error?.code,
+                  details: error?.details,
+                  live: false,
+                })
+              );
+            }
+            _announceError(
+              explained
+                ? `${sentence.replace(/[.\s]+$/, '')}. The preview says what to try.`
+                : sentence
+            );
           }
         },
       }
