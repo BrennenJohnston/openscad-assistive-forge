@@ -12757,6 +12757,29 @@ body.tutorial-body-locked {
   line-height: 1.4;
 }
 
+/* News that is not an error: the same notice, its own mark and color. */
+.error-toast.toast-success {
+  border-color: var(--color-success);
+}
+
+.toast-success .error-toast-icon,
+.toast-success .error-toast-title {
+  color: var(--color-success-text);
+}
+
+.error-toast.toast-info {
+  border-color: var(--color-info);
+}
+
+.toast-info .error-toast-icon,
+.toast-info .error-toast-title {
+  color: var(--color-info-text);
+}
+
+.toast-info .error-toast-icon {
+  font-weight: 700;
+}
+
 .error-toast-message {
   display: block;
   font-size: var(--font-size-sm);

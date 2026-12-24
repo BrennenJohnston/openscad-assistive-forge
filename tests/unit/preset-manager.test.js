@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { PresetManager, coercePresetValues, extractScadVersion, compareVersions } from '../../src/js/preset-manager.js'
+import { PresetManager, coercePresetValues, extractScadVersion, compareVersions, describePresetImport, readPresetFile } from '../../src/js/preset-manager.js'
 
 describe('Preset Manager', () => {
   let presetManager
@@ -1015,6 +1015,79 @@ describe('Preset Manager', () => {
       expect(result.imported).toBe(1)
       expect(result.errors).toBeDefined()
       expect(result.errors).toHaveLength(1)
+    })
+  })
+
+  describe('what an import takes in and says', () => {
+    const native = (parameterSets) =>
+      JSON.stringify({ parameterSets, fileFormatVersion: '1' })
+    const schema = {
+      width: { type: 'number', default: 20 },
+      height: { type: 'number', default: 10 },
+    }
+    const importAndSay = (texts, strategy = 'keep', names = []) => {
+      const result = presetManager.importAndMergePresets(texts, 'box.scad', schema, strategy, names)
+      return describePresetImport(
+        result,
+        result.presets.map((p) => presetManager.analyzePresetCompatibility(p.parameters, schema))
+      )
+    }
+
+    it.each(['keep', 'overwrite', 'rename'])("leaves the model's own defaults in the file out (%s)", (strategy) => {
+      const file = native({ 'design default values': {}, Small: { width: '15' } })
+      importAndSay([file], strategy)
+      importAndSay([file], strategy)
+      const names = presetManager.getPresetsForModel('box.scad').map((p) => p.name)
+      expect(names.filter((n) => n.startsWith('design default values'))).toEqual([])
+      expect(names).toContain('Small')
+    })
+
+    it('says how many settings fit when a preset is of another model', () => {
+      const file = native({ Other: { ring: '1', tail: 'yes', eyes: '2', fur: '3', paw: '4' } })
+      const said = importAndSay([file])
+      expect(said.kind).toBe('error')
+      expect(said.title).toBe('Presets Imported, Not All Settings Fit')
+      expect(said.message).toBe('Imported 1 preset. "Other": 0 of 5 settings fit this model.')
+    })
+
+    it('names three that fit in part and counts the rest', () => {
+      const one = { width: '1', tail: 'x' }
+      const said = importAndSay([native({ A: one, B: one, C: one, D: one, E: one, F: { width: '2' } })])
+      expect(said.message).toBe(
+        'Imported 6 presets. "A": 1 of 2 settings fit this model. "B": 1 of 2 settings fit this model. "C": 1 of 2 settings fit this model. 2 more fit only in part.'
+      )
+    })
+
+    it('shows good news as good news', () => {
+      const file = native({ Small: { width: '15' }, Big: { width: '90', height: '40' } })
+      expect(importAndSay([file])).toEqual({
+        kind: 'success',
+        title: 'Presets Imported',
+        message: 'Imported 2 presets. All settings fit this model.',
+      })
+      expect(importAndSay([file])).toEqual({
+        kind: 'info',
+        title: 'No New Presets',
+        message: 'Skipped 2 presets: the list has some with the same name.',
+      })
+    })
+
+    it('says what is wrong with a file, by its name, and what to do', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const said = importAndSay(['{ "parameterSets": {', '{"name":"x"}'], 'keep', ['half.json', 'project.json'])
+      expect(said.kind).toBe('error')
+      expect(said.title).toBe('No Presets Imported')
+      expect(said.message).toContain('"half.json" is damaged or not a preset file. Export the presets again')
+      expect(said.message).toContain('"project.json" is not a preset file.')
+      expect(importAndSay([native({ 'design default values': {} })]).message).toBe(
+        'There are no presets in what you chose.'
+      )
+    })
+
+    it('takes a file with a broken entry without stopping', () => {
+      expect(readPresetFile('{"type":"openscad-presets-collection"}').presets).toEqual([])
+      expect(readPresetFile('{"type":"openscad-preset"}').presets).toEqual([])
+      expect(readPresetFile(native({ Empty: null })).presets).toEqual([{ name: 'Empty', parameters: {} }])
     })
   })
 

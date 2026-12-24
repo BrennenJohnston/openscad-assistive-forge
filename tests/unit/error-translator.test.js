@@ -10,6 +10,7 @@ import {
   findFailedCheck,
   showErrorModal,
   showErrorToast,
+  showToast,
 } from '../../src/js/error-translator.js';
 import { libraryManager } from '../../src/js/library-manager.js';
 
@@ -435,6 +436,15 @@ describe('Error Translator', () => {
       const toast = document.querySelector('.error-toast');
       expect(toast).toBeTruthy();
       expect(toast.getAttribute('role')).toBe('alert');
+    });
+
+    test('good news has its own mark and is no alert', () => {
+      showToast({ kind: 'success', title: 'Presets Imported', message: 'Imported 2 presets.' });
+
+      const toast = document.querySelector('.error-toast');
+      expect(toast.classList.contains('toast-success')).toBe(true);
+      expect(toast.hasAttribute('role')).toBe(false);
+      expect(toast.querySelector('.error-toast-icon').textContent).toBe('\u2713');
     });
 
     test('should create a toast container if absent', () => {
