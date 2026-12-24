@@ -44,6 +44,15 @@ export function renderSuperseded() {
 }
 
 /**
+ * The name a full render is kept under: one per export quality.
+ * @param {Object|null} quality - Export preset; null for the model's own
+ * @returns {string}
+ */
+function fullQualityKeyFor(quality) {
+  return quality?.name ? `full-${quality.name}` : 'full';
+}
+
+/**
  * Auto-Preview Controller
  * Manages debounced auto-rendering with caching for progressive enhancement
  */
@@ -1398,7 +1407,7 @@ export class AutoPreviewController {
     this.onFullRenderStart();
     const paramHash = this.hashParams(parameters);
     const quality = options.quality || null;
-    const qualityKey = quality?.name ? `full-${quality.name}` : 'full';
+    const qualityKey = fullQualityKeyFor(quality);
     const cacheKey = this.getPreviewCacheKey(paramHash, qualityKey);
 
     // Check if we already have full quality for these params.
@@ -1733,25 +1742,38 @@ export class AutoPreviewController {
   }
 
   /**
+   * Whether the full render kept was made from these values at this quality.
+   * @param {Object} parameters
+   * @param {Object|null} quality - Export preset; null for the model's own
+   * @returns {boolean}
+   */
+  _isFullRenderOf(parameters, quality) {
+    return Boolean(
+      this.fullQualitySTL &&
+      this.hashParams(parameters) === this.fullRenderParamHash &&
+      this.fullQualityKey === fullQualityKeyFor(quality)
+    );
+  }
+
+  /**
    * Check if we need a full render for the current parameters
    * @param {Object} parameters - Current parameter values
+   * @param {Object|null} [quality] - Export preset; null for the model's own
    * @returns {boolean} True if full render is needed
    */
-  needsFullRender(parameters) {
-    const paramHash = this.hashParams(parameters);
-    return paramHash !== this.fullRenderParamHash || !this.fullQualitySTL;
+  needsFullRender(parameters, quality = null) {
+    return !this._isFullRenderOf(parameters, quality);
   }
 
   /**
    * Get the current full quality STL if available and current
    * @param {Object} parameters - Current parameter values
+   * @param {Object|null} [quality] - Export preset; null for the model's own
    * @returns {Object|null} { stl, stats } or null if not available
    */
-  getCurrentFullSTL(parameters) {
-    const paramHash = this.hashParams(parameters);
+  getCurrentFullSTL(parameters, quality = null) {
     if (
-      paramHash === this.fullRenderParamHash &&
-      this.fullQualitySTL &&
+      this._isFullRenderOf(parameters, quality) &&
       (this.fullQualityFormat || 'stl') === 'stl'
     ) {
       return {
@@ -1766,11 +1788,11 @@ export class AutoPreviewController {
    * Format-agnostic accessor for the current full-quality output.
    * Returns data, format, and stats for any generated output type.
    * @param {Object} parameters - Current parameter values
+   * @param {Object|null} [quality] - Export preset; null for the model's own
    * @returns {Object|null} { data, format, stats } or null
    */
-  getCurrentFullOutput(parameters) {
-    const paramHash = this.hashParams(parameters);
-    if (paramHash === this.fullRenderParamHash && this.fullQualitySTL) {
+  getCurrentFullOutput(parameters, quality = null) {
+    if (this._isFullRenderOf(parameters, quality)) {
       return {
         data: this.fullQualitySTL,
         format: this.fullQualityFormat || 'stl',

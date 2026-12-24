@@ -533,6 +533,9 @@ let autoPreviewController = null;
  */
 let exportQualityMode = 'model';
 
+/** The preset `exportQualityMode` stands for; null for the model's own. */
+let exportQualityPreset = null;
+
 /**
  * The expert block's ▶ Preview handler, published for the Classic editor
  * toolbar. Null until the expert block initializes.
@@ -542,7 +545,8 @@ let editorPreviewTrigger = null;
 
 /**
  * Whether a full-quality STL for the given parameters is available right now —
- * i.e. Generate has been pressed and the result still matches the parameters.
+ * i.e. Generate has been pressed and the result still matches the parameters
+ * and the export quality chosen.
  *
  * This is the single source for render-state enablement. It gates the File
  * menu's export items, the Generate button's Download state, and the Classic
@@ -553,8 +557,7 @@ let editorPreviewTrigger = null;
  */
 function hasFullQualitySTLFor(parameters) {
   return Boolean(
-    autoPreviewController?.getCurrentFullSTL(parameters) &&
-    !autoPreviewController?.needsFullRender(parameters)
+    autoPreviewController?.getCurrentFullSTL(parameters, exportQualityPreset)
   );
 }
 
@@ -3713,6 +3716,7 @@ async function initApp() {
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
     const session = projectSession;
+    const quality = exportQualityPreset;
     if (!state.uploadedFile) {
       showErrorToast({
         title: 'No File Open',
@@ -3768,6 +3772,7 @@ async function initApp() {
         files: state.projectFiles,
         mainFile: state.mainFilePath,
         libraries: libsForRender,
+        ...(quality ? { quality } : {}),
         // Said once, above; progress only keeps the words on screen.
         onProgress: () =>
           updateStatus(`Generating ${formatName}\u2026`, 'default', {
@@ -3817,6 +3822,7 @@ async function initApp() {
           stats: result.stats,
           paramsHash: hashParams(state.parameters),
           inputsRevision,
+          quality: quality?.name ?? null,
         },
         stl: data,
         outputFormat: resolvedFormat,
@@ -3895,6 +3901,7 @@ async function initApp() {
       format,
       paramsHash: hashParams(parameters),
       inputsRevision: stateManager.getRenderInputsRevision(),
+      quality: exportQualityPreset?.name ?? null,
     });
     if (!matches) return false;
     if (format !== 'stl') return true;
@@ -3924,6 +3931,7 @@ async function initApp() {
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
     const session = projectSession;
+    const quality = exportQualityPreset;
     if (!renderController) {
       showErrorToast({
         title: 'Engine Not Ready',
@@ -3953,6 +3961,7 @@ async function initApp() {
           files: state.projectFiles,
           mainFile: state.mainFilePath,
           libraries: getEnabledLibrariesForRender(),
+          ...(quality ? { quality } : {}),
           onProgress: () =>
             updateStatus(`Generating ${formatName}\u2026`, 'default', {
               announce: false,
@@ -3976,6 +3985,7 @@ async function initApp() {
           stats: result.stats,
           paramsHash: hashParams(state.parameters),
           inputsRevision,
+          quality: quality?.name ?? null,
           stlBinary: resolvedFormat === 'stl' ? stlBinary : undefined,
         },
         stl: data,
@@ -7152,6 +7162,9 @@ async function initApp() {
   function setExportQualityMode(mode) {
     exportQualityMode = mode;
     exportQualityPreset = getExportQualityPreset(mode);
+    // The file in hand may be of another quality. While one is being made
+    // the button says so, and is set again when that ends.
+    if (!primaryActionBtn.disabled) updatePrimaryActionButton();
   }
 
   const getManualPreviewQuality = (mode) => {
@@ -7321,8 +7334,6 @@ async function initApp() {
       autoPreviewController.setPreviewQuality(previewQuality);
     }
   };
-
-  let exportQualityPreset = getExportQualityPreset(exportQualityMode);
 
   // Wire preview settings UI
   if (autoPreviewToggle) {
@@ -8038,8 +8049,10 @@ async function initApp() {
       let previewPercentText = '';
       if (!extra.fullQuality && autoPreviewController) {
         const currentParams = stateManager.getState()?.parameters;
-        const fullStats =
-          autoPreviewController.getCurrentFullSTL(currentParams)?.stats;
+        const fullStats = autoPreviewController.getCurrentFullSTL(
+          currentParams,
+          exportQualityPreset
+        )?.stats;
         if (
           typeof fullStats?.triangles === 'number' &&
           fullStats.triangles > 0 &&
@@ -8378,7 +8391,9 @@ async function initApp() {
       stateOutputFormat === selectedFormat &&
       !paramsChanged &&
       state.generatedOutput?.inputsRevision ===
-        stateManager.getRenderInputsRevision();
+        stateManager.getRenderInputsRevision() &&
+      (state.generatedOutput.quality ?? null) ===
+        (exportQualityPreset?.name ?? null);
 
     if (isStlFormat && hasFullQualityStl) {
       setButtonTextWithIcon(primaryActionBtn, 'download', 'Download');
@@ -12631,7 +12646,8 @@ if (rounded) {
 
       // Download action - get full quality file from auto-preview controller
       const fullSTL = autoPreviewController?.getCurrentFullSTL(
-        state.parameters
+        state.parameters,
+        exportQualityPreset
       );
 
       if (fullSTL && outputFormat === 'stl') {
@@ -12704,6 +12720,7 @@ if (rounded) {
     const state = stateManager.getState();
     const inputsRevision = stateManager.getRenderInputsRevision();
     const session = projectSession;
+    const quality = exportQualityPreset;
     // A render that ended after the design changed: nothing of it is used.
     // On the same project the person hears why; another project hears
     // nothing, not even a late failure.
@@ -12823,7 +12840,7 @@ if (rounded) {
       // Use auto-preview controller for full render if available (STL only for now)
       if (autoPreviewController && outputFormat === 'stl') {
         result = await autoPreviewController.renderFull(state.parameters, {
-          ...(exportQualityPreset ? { quality: exportQualityPreset } : {}),
+          ...(quality ? { quality } : {}),
         });
 
         if (result.cached) {
@@ -12852,7 +12869,7 @@ if (rounded) {
           files: state.projectFiles,
           mainFile: state.mainFilePath,
           libraries: libsForRender,
-          ...(exportQualityPreset ? { quality: exportQualityPreset } : {}),
+          ...(quality ? { quality } : {}),
           onProgress: (_percent, _message) => {
             const fn =
               OUTPUT_FORMATS[outputFormat]?.name || outputFormat.toUpperCase();
@@ -12915,6 +12932,7 @@ if (rounded) {
           stats: result.stats,
           paramsHash: lastGeneratedParamsHash,
           inputsRevision,
+          quality: quality?.name ?? null,
         },
         stl: outputData,
         outputFormat: resolvedFormat,
