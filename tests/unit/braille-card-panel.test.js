@@ -709,6 +709,36 @@ describe('braille panel card mode — grid_rows sync and clamp', () => {
     expect(document.getElementById('brailleMaxRows').value).toBe('8');
   });
 
+  it('offers "Max rows per card" only while the card has room for more rows', async () => {
+    const split = document.getElementById('brailleSplitCards');
+    split.checked = false;
+    split.dispatchEvent(new Event('change'));
+    const rows = document.getElementById('brailleMaxRows');
+    rows.value = '3';
+    rows.dispatchEvent(new Event('change'));
+    const errors = document.getElementById('brailleErrors');
+    await typeText('aa\nbb\ncc\ndd\nee\nff', () => {
+      expect(errors.textContent).toContain('Only 3 of 6 braille lines fit');
+    });
+    expect(errors.textContent).toContain(
+      'Turn on "Split overflow into additional cards", raise "Max rows per card", or pick a larger card size preset.'
+    );
+
+    // A card 51 mm high holds four rows, whatever is asked for.
+    rows.value = '8';
+    rows.dispatchEvent(new Event('change'));
+    stateManager.setState({
+      parameters: { ...params(), card_face_height_mm: '51' },
+    });
+    await vi.waitFor(() => {
+      expect(errors.textContent).toContain('Only 4 of 6 braille lines fit');
+    }, SETTLE);
+    expect(errors.textContent).toContain(
+      'Turn on "Split overflow into additional cards" or pick a larger card size preset.'
+    );
+    expect(errors.textContent).not.toContain('raise');
+  });
+
   it('the requested rows take effect again when the card grows back', async () => {
     await typeText('hi', () => {
       expect(params().Line_1).toBe(word('hi'));

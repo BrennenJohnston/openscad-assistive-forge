@@ -34,6 +34,24 @@ describe('parseOffTriangleCount', () => {
     expect(parseOffTriangleCount(bytes)).toBe(12);
   });
 
+  const box = (header) =>
+    `${header}\n` +
+    '0 0 0\n10 0 0\n10 10 0\n0 10 0\n0 0 10\n10 0 10\n10 10 10\n0 10 10\n' +
+    '4 0 1 2 3 255 0 0\n4 4 5 6 7\n4 0 1 5 4\n4 1 2 6 5\n4 2 3 7 6\n4 3 0 4 7\n';
+
+  it('counts the triangles a box of six squares is made of', () => {
+    expect(parseOffTriangleCount(box('OFF 8 6 0'))).toBe(12);
+    expect(parseOffTriangleCount(box('OFF\n8 6 0'))).toBe(12);
+    const bytes = new TextEncoder().encode(box('OFF 8 6 0'));
+    expect(parseOffTriangleCount(bytes)).toBe(12);
+    expect(parseOffTriangleCount(bytes.buffer)).toBe(12);
+  });
+
+  it('counts mixed faces, and passes over notes and empty lines', () => {
+    const mixed = 'OFF 5 3 0\n# corners\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n\n0 0 1\n3 0 1 4\n5 0 1 2 3 4\n4 0 1 2 3';
+    expect(parseOffTriangleCount(mixed)).toBe(1 + 3 + 2);
+  });
+
   it('only decodes the head of a large buffer', () => {
     const big = OFF_INLINE + 'x'.repeat(5 * 1024 * 1024);
     const buffer = new TextEncoder().encode(big).buffer;

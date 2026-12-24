@@ -1636,7 +1636,7 @@ test.describe('Forge direction: File menu', () => {
 
     await page.locator('#fileMenuBtn').click()
     await menuItem(page, 'file', 'Export Quality').click()
-    await page.getByRole('menuitemradio', { name: 'High (smooth)' }).click()
+    await page.getByRole('menuitemradio', { name: 'Smoothest' }).click()
 
     expect(
       await page.evaluate(() => window.__forgeDebug.exportQuality())
@@ -1645,7 +1645,7 @@ test.describe('Forge direction: File menu', () => {
     await page.locator('#fileMenuBtn').click()
     await menuItem(page, 'file', 'Export Quality').click()
     await expect(
-      page.getByRole('menuitemradio', { name: 'High (smooth)' })
+      page.getByRole('menuitemradio', { name: 'Smoothest' })
     ).toHaveAttribute('aria-checked', 'true')
   })
 })

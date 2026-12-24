@@ -267,7 +267,9 @@ The project's presets travel with it. If the other device already has a preset o
 
 ### Export Quality
 
-Export quality is chosen from the **File** menu, under **Export Quality**: Model default, Low (fast), Medium (balanced), or High (smooth). It starts at Model default each session and is independent of the preview quality setting. Preview quality never affects exported files.
+Export quality is chosen from the **File** menu, under **Export Quality**: Model default, Smoother, Smoother still, or Smoothest. It starts at Model default each session and is independent of the preview quality setting. Preview quality never affects exported files.
+
+The three steps draw rounder curves than the model asks for, in a larger file, where the model leaves the roundness open. A model that sets its own `$fn` keeps it at every step, except that a very high `$fn` is brought down to the step's own limit.
 
 ### 2D Export (SVG/DXF)
 

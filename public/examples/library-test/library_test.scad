@@ -21,7 +21,7 @@ height = 28; // [10:50]
 radius = 4; // [1:15]
 
 /*[Options]*/
-// Box style
+// Box style. Rounded is drawn with the MCAD library, Simple is a plain cube.
 style = "Simple"; // [Simple, Rounded]
 
 /*[Hidden]*/

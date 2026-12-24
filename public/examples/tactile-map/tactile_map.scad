@@ -39,9 +39,9 @@
 map_file = "sample_station.svg"; // [file:svg,png,jpg,jpeg,dxf]
 // What the map file holds. The Tactile Map Designer panel sets it: levels for a levels file, drawing for a drawing whose shapes are not classed yet, shown raised whole on the first level until they are.
 map_file_kind = "levels"; // [levels, drawing]
-// Width of the whole map (mm). About two hand spans: 480 is the default.
+// Width of the whole map (mm). About two hand spans: 480 is the default. A map is at least 100 mm wide; only a key on a piece of its own may be smaller.
 map_width_mm = 480; // [20:1:600]
-// Height of the whole map (mm). About one hand span: 360 is the default.
+// Height of the whole map (mm). About one hand span: 360 is the default. A map is at least 75 mm high; only a key on a piece of its own may be smaller.
 map_height_mm = 360; // [20:1:450]
 
 /* [Print style] */
