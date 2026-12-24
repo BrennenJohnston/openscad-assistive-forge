@@ -215,6 +215,9 @@ safe_side_edge = min(side_edge_radius, min(effective_thickness, inner_height, ga
 safe_icr = min(inner_corner_radius, inner_height / 2 - 0.1, gap_width / 2 - 0.1);
 outer_width = charm_length + 2 * effective_thickness;
 outer_height = charm_height;
+// A corner radius of half the height or more would leave offset() a rectangle
+// of no size to round, and the whole charm would be gone.
+safe_profile_radius = min(profile_corner_radius, min(outer_width, outer_height) / 2 - 0.01);
 z_offset = outer_height / 2;
 profile_center_x = 0;
 profile_max_y = outer_height / 2;
@@ -222,7 +225,7 @@ charm_top_z = outer_height;
 // The flat part of the top face: corner and side-edge rounding curve away
 // below charm_top_z outside this rectangle, so this is what a design may
 // fill without floating over a curved edge.
-face_x = outer_width - 2 * profile_corner_radius;
+face_x = outer_width - 2 * safe_profile_radius;
 face_y = charm_width - 2 * safe_side_edge;
 // design_2d is drawn rotated 90 degrees, so its local X lands on the
 // face's Y (across the bracelet) and its local Y on the face's X.
@@ -331,9 +334,9 @@ module profile_2d() {
     max_gap_shift = (charm_length - gap_width) / 2 - 1;
     safe_gap_offset = max(-max_gap_shift, min(gap_offset, max_gap_shift));
     difference() {
-        offset(r = profile_corner_radius)
-            square([outer_width - 2 * profile_corner_radius,
-                    outer_height - 2 * profile_corner_radius], center = true);
+        offset(r = safe_profile_radius)
+            square([outer_width - 2 * safe_profile_radius,
+                    outer_height - 2 * safe_profile_radius], center = true);
         if (safe_icr > 0) {
             gap_ext = 10;
             offset(r = safe_icr) offset(r = -safe_icr)
