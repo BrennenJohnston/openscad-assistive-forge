@@ -6,8 +6,10 @@
 /* Colors are defined in semantic-tokens.css for theme consistency */
 .skip-link {
   position: absolute;
-  top: -40px;
+  top: 0;
   left: 0;
+  /* By its own height, which a touch screen and larger letters change. */
+  transform: translateY(-100%);
   background: var(--color-skip-link-bg);
   color: var(--color-skip-link-text);
   padding: var(--space-sm) var(--space-md);
@@ -18,7 +20,7 @@
 }
 
 .skip-link:focus {
-  top: 0;
+  transform: none;
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
