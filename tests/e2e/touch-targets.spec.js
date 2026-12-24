@@ -325,3 +325,49 @@ test.describe('the bottom bar on a phone held sideways', () => {
     );
   });
 });
+
+test.describe('the link that skips to the main content', () => {
+  for (const [name, use, letters] of [
+    ['a phone', { viewport: { width: 412, height: 915 }, hasTouch: true }, ''],
+    ['a desktop', { viewport: { width: 1280, height: 720 }, hasTouch: false }, ''],
+    [
+      'a phone with letters twice the size',
+      { viewport: { width: 412, height: 915 }, hasTouch: true },
+      '200%',
+    ],
+  ])
+    test.describe(name, () => {
+      test.use(use);
+      test('is out of sight until it has focus, then whole', async ({
+        page,
+      }) => {
+        await page.addInitScript(() => {
+          localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+          localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+        });
+        await page.goto('/');
+        // While it starts, the app moves the focus itself.
+        await page
+          .locator('body[data-wasm-ready="true"]')
+          .waitFor({ state: 'attached', timeout: 120_000 });
+        if (letters)
+          await page.addStyleTag({
+            content: `html { font-size: ${letters} !important; }`,
+          });
+        const link = page.locator('.skip-link');
+        const box = () =>
+          link.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, height: r.height };
+          });
+        expect((await box()).bottom).toBeLessThanOrEqual(0);
+        await link.focus();
+        await expect(link).toBeFocused();
+        const shown = await box();
+        expect(shown.top).toBeGreaterThanOrEqual(0);
+        expect(shown.height).toBeGreaterThan(20);
+        await link.blur();
+        expect((await box()).bottom).toBeLessThanOrEqual(0);
+      });
+    });
+});
