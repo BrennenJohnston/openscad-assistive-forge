@@ -31,6 +31,7 @@ export {
 import { RENDER_QUALITY } from './quality-tiers.js';
 import { filterFilesForMount } from './mount-filter.js';
 import { DEFAULT_ENGINE_PATH, startupEnginePath } from './engine-choice.js';
+import { watchTakeover } from './worker-takeover.js';
 import { ENGINE_CRASH_WORDS } from '../worker/error-translations.js';
 import {
   NOT_DONE,
@@ -242,6 +243,7 @@ export class RenderController {
     this.ready = false;
     this.initPromise = null;
     this.initTimeoutHandle = null;
+    this._takeover = null;
     this.readyResolve = null;
     this.readyReject = null;
     this.renderQueue = Promise.resolve();
@@ -352,6 +354,7 @@ export class RenderController {
         }
         initSettled = true;
         clearInitTimeout();
+        this._stopTakeoverWatch();
         this.readyResolve = null;
         this.readyReject = null;
         settler(value);
@@ -373,41 +376,44 @@ export class RenderController {
           onProgress(-1, 'Starting OpenSCAD engine...');
         }
 
-        // Create worker (inline URL keeps Vite worker bundling intact).
-        this.worker = new Worker(
-          new URL('../worker/openscad-worker.js', import.meta.url),
-          { type: 'module' }
-        );
+        const createWorker = () => {
+          // Create worker (inline URL keeps Vite worker bundling intact).
+          this.worker = new Worker(
+            new URL('../worker/openscad-worker.js', import.meta.url),
+            { type: 'module' }
+          );
 
-        // Set up message handler
-        this.worker.onmessage = (e) => {
-          this.handleMessage(e.data, onProgress);
-        };
+          // Set up message handler
+          this.worker.onmessage = (e) => {
+            this._takeover?.heard();
+            this.handleMessage(e.data, onProgress);
+          };
 
-        this.worker.onerror = (error) => {
-          const message = error?.message || 'Worker error';
-          console.error('[RenderController] Worker error:', error);
+          this.worker.onerror = (error) => {
+            const message = error?.message || 'Worker error';
+            console.error('[RenderController] Worker error:', error);
 
-          // If a render is in progress, reject it immediately so the UI
-          // doesn't hang waiting for a watchdog timeout.
-          if (this.currentRequest) {
-            const { explanation, suggestion } = ENGINE_CRASH_WORDS.WASM_ABORT;
-            const renderError = new Error(`${explanation} ${suggestion}`);
-            renderError.code = 'WASM_ABORT';
-            renderError.needsRestart = true;
-            this._moduleUsed = true;
-            this.currentRequest.reject(renderError);
-            this.currentRequest = null;
-          }
+            // If a render is in progress, reject it immediately so the UI
+            // doesn't hang waiting for a watchdog timeout.
+            if (this.currentRequest) {
+              const { explanation, suggestion } = ENGINE_CRASH_WORDS.WASM_ABORT;
+              const renderError = new Error(`${explanation} ${suggestion}`);
+              renderError.code = 'WASM_ABORT';
+              renderError.needsRestart = true;
+              this._moduleUsed = true;
+              this.currentRequest.reject(renderError);
+              this.currentRequest = null;
+            }
 
-          if (onProgress) {
-            onProgress(-1, 'Failed to initialize: ' + message);
-          }
-          const initError = new Error(message);
-          initError.event = error;
-          // The worker's file is gone (an update) or did not arrive.
-          if (workerDidNotLoad(error)) initError.code = PART_NOT_LOADED;
-          failInit(initError);
+            if (onProgress) {
+              onProgress(-1, 'Failed to initialize: ' + message);
+            }
+            const initError = new Error(message);
+            initError.event = error;
+            // The worker's file is gone (an update) or did not arrive.
+            if (workerDidNotLoad(error)) initError.code = PART_NOT_LOADED;
+            failInit(initError);
+          };
         };
 
         // Report WASM download starting (indeterminate)
@@ -433,6 +439,17 @@ export class RenderController {
             },
           });
         };
+        createWorker();
+        this._takeover = watchTakeover(() => {
+          console.warn(
+            '[RenderController] The engine worker was lost to an update; starting another'
+          );
+          this.worker?.terminate();
+          createWorker();
+          // Before the engine is known, its answer below goes to this worker.
+          if (this.enginePath) sendInit(this.enginePath);
+        });
+
         // The first start asks which engine was chosen; a restart keeps the
         // engine it was given.
         const enginePath = options.enginePath ?? this.enginePath;
@@ -1481,6 +1498,11 @@ export class RenderController {
     }
   }
 
+  _stopTakeoverWatch() {
+    this._takeover?.stop();
+    this._takeover = null;
+  }
+
   /**
    * Terminate the worker
    */
@@ -1494,6 +1516,7 @@ export class RenderController {
       clearTimeout(this.initTimeoutHandle);
       this.initTimeoutHandle = null;
     }
+    this._stopTakeoverWatch();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;

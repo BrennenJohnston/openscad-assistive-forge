@@ -449,10 +449,17 @@ async function networkFirst(request, clientId) {
  * The page asks for it once its engine has started, so nothing of a first
  * visit waits for it. A connection lost half way leaves the rest for the next
  * visit.
+ *
+ * Once a newer version of this worker is there, this one stops: its cache is
+ * about to go, and the browser lets the newer one take charge only when this
+ * one has nothing left to do.
  */
 const OFFLINE_FILES_AT_ONCE = 4;
+const newerVersionThere = () =>
+  Boolean(self.registration.installing || self.registration.waiting);
 
 async function keepForOffline() {
+  if (newerVersionThere()) return;
   const list = await fetch(OFFLINE_LIST, { cache: 'no-store' });
   if (!list.ok) throw new Error(`${OFFLINE_LIST}: HTTP ${list.status}`);
   // Read before it is kept: while a deploy spreads the host can answer a
@@ -463,7 +470,7 @@ async function keepForOffline() {
   let kept = 0;
 
   const keepNext = async () => {
-    while (files.length > 0) {
+    while (files.length > 0 && !newerVersionThere()) {
       const request = new Request(new URL(files.shift(), self.location.origin));
       if (await cache.match(request, KEPT_FILE)) continue;
       const response = await fetch(request);

@@ -95,6 +95,7 @@ function load(initialCaches, { client = null, clients = null } = {}) {
     addEventListener: (type, fn) => {
       handlers[type] = fn;
     },
+    registration: { installing: null, waiting: null },
     skipWaiting: async () => {},
     clients: {
       claim: async () => {},
@@ -121,7 +122,7 @@ function load(initialCaches, { client = null, clients = null } = {}) {
     console: { log() {}, warn() {}, error() {} },
   });
   new vm.Script(SOURCE).runInContext(context);
-  return { handlers, stores, fetch };
+  return { handlers, stores, fetch, registration: self.registration };
 }
 
 async function dispatchFetch(
@@ -536,13 +537,13 @@ describe('keeping the files for offline use', () => {
     });
     await done;
   };
-  const answers = (gone = []) => async (request) => {
+  const answers = (gone = [], list = LIST) => async (request) => {
     const url = typeof request === 'string' ? request : request.url;
     if (url === '/offline-files.json') {
       return {
         ok: true,
         status: 200,
-        json: async () => [...LIST],
+        json: async () => [...list],
         clone() {
           return this;
         },
@@ -643,5 +644,23 @@ describe('keeping the files for offline use', () => {
     ]) {
       expect(await dispatchFetch(handlers, ORIGIN + path)).toBe(varies);
     }
+  });
+
+  it('stops as soon as a newer version of the worker is there', async () => {
+    const { handlers, stores, fetch, registration } = load({});
+    const long = Array.from({ length: 40 }, (_, i) => `/examples/${i}.scad`);
+    const online = answers([], long);
+    fetch.mockImplementation(async (request) => {
+      if (request.url?.endsWith('/5.scad')) registration.installing = {};
+      return online(request);
+    });
+    await ask(handlers);
+    // The four under way are finished, and no other is begun.
+    expect(kept(stores).length).toBeLessThan(12);
+    const before = fetch.mock.calls.length;
+    registration.installing = null;
+    registration.waiting = {};
+    await ask(handlers);
+    expect(fetch.mock.calls.length).toBe(before);
   });
 });

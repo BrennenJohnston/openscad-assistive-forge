@@ -86,3 +86,19 @@ export function staleShellAction({ pageStamp, workerVersion, surface }) {
 export function staleFileAction({ surface }) {
   return surface === 'welcome' ? 'reload' : 'banner';
 }
+
+/**
+ * Ask the worker in charge to keep the files for offline use, unless a newer
+ * version of it is there. That one takes charge in a moment and is asked by
+ * the next page it serves; the older one would store files it is about to
+ * lose, and hold up the change while it does.
+ * @param {ServiceWorkerRegistration} registration
+ * @returns {Promise<boolean>} Whether it was asked. Rejects when the host
+ *   cannot be reached to look for a newer version.
+ */
+export async function askToKeepForOffline(registration) {
+  await registration.update();
+  if (registration.installing || registration.waiting) return false;
+  registration.active?.postMessage({ type: 'KEEP_FOR_OFFLINE' });
+  return true;
+}
