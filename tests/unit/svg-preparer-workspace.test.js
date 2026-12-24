@@ -3874,7 +3874,8 @@ describe('choosing shapes and changing them together', () => {
       await settle();
       await ws.whenCombined();
       expect(heard()).toHaveLength(2);
-      expect(heard()[1]).toMatch(/^Preview updated/);
+      // One is on, one is off, and the third is cut out: three separate counts.
+      expect(heard()[1]).toBe('Preview updated: 1 on, 1 cut out.');
       ws.destroy();
     });
 
@@ -5322,6 +5323,245 @@ describe('the bulk bar says which size it measures', () => {
     for (const input of ws._root.querySelectorAll('.svg-prep-bulk-input')) {
       expect(input.getAttribute('aria-describedby')).toBe(help.id);
     }
+    ws.destroy();
+  });
+});
+
+describe('Undo and Redo of what a person chose', () => {
+  const openWith = (count, callbacks = {}) => {
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(SIMPLE_SVG, makeAnalysis(count), callbacks);
+    return ws;
+  };
+  const rows = (ws) => [...ws._root.querySelectorAll('.svg-prep-object')];
+  const chosen = (ws) =>
+    rows(ws).map((r) => r.querySelector('input[type="radio"]:checked').value);
+  const choose = (ws, i, role) => {
+    const radio = rows(ws)[i].querySelector(
+      `input[type="radio"][value="${role}"]`
+    );
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const press = (ws, action) =>
+    ws._root.querySelector(`[data-action="${action}"]`).click();
+  const removeRow = (ws, i) =>
+    ws._root
+      .querySelector(`.svg-prep-object-delete[data-delete-index="${i}"]`)
+      .click();
+
+  it('has nothing to undo when a drawing opens', () => {
+    const ws = openWith(3);
+    expect(ws.canUndo()).toBe(false);
+    expect(ws.canRedo()).toBe(false);
+    expect(ws.undo()).toBeNull();
+    ws.destroy();
+  });
+
+  it('takes a role back and brings it again, and names the shape and the role', () => {
+    const ws = openWith(3);
+    choose(ws, 1, 'ignore');
+    expect(chosen(ws)).toEqual(['foreground', 'ignore', 'hole']);
+
+    const undone = ws.undo();
+    expect(undone.label).toMatch(/set to Off$/);
+    expect(undone.label).toContain(
+      rows(ws)[1].querySelector('.svg-prep-object-name').textContent
+    );
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole']);
+    expect(ws.getRoleOverrides()).toEqual(['foreground', 'hole', 'hole']);
+
+    ws.redo();
+    expect(chosen(ws)).toEqual(['foreground', 'ignore', 'hole']);
+    expect(ws.canRedo()).toBe(false);
+    ws.destroy();
+  });
+
+  it('takes a role set on several shapes back in one press', () => {
+    const ws = openWith(4);
+    ws.setSelectedIndices([1, 2, 3]);
+    choose(ws, 2, 'ignore');
+    expect(chosen(ws)).toEqual(['foreground', 'ignore', 'ignore', 'ignore']);
+    expect(ws.undo().label).toBe('3 shapes set to Off');
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole', 'hole']);
+    ws.destroy();
+  });
+
+  it('puts removed shapes back with their roles, and removes them again', () => {
+    const ws = openWith(4, {
+      initialOverrides: ['foreground', 'ignore', 'hole', 'foreground'],
+    });
+    removeRow(ws, 1);
+    removeRow(ws, 1);
+    expect(ws.getDeletedIndices()).toEqual([1, 2]);
+
+    ws.undo();
+    expect(ws.getDeletedIndices()).toEqual([1]);
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'foreground']);
+    ws.undo();
+    expect(ws.getDeletedIndices()).toEqual([]);
+    expect(chosen(ws)).toEqual(['foreground', 'ignore', 'hole', 'foreground']);
+
+    ws.redo();
+    ws.redo();
+    expect(ws.getDeletedIndices()).toEqual([1, 2]);
+    ws.destroy();
+  });
+
+  it('undoes a role chosen before a removal on the shape it was chosen for', () => {
+    const ws = openWith(4);
+    choose(ws, 3, 'ignore');
+    removeRow(ws, 0);
+    expect(chosen(ws)).toEqual(['hole', 'hole', 'ignore']);
+    ws.undo();
+    ws.undo();
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole', 'hole']);
+    ws.destroy();
+  });
+
+  it('takes a Reset back', () => {
+    const ws = openWith(3);
+    choose(ws, 0, 'ignore');
+    choose(ws, 1, 'foreground');
+    press(ws, 'reset');
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole']);
+    expect(ws.undo().label).toBe('Reset');
+    expect(chosen(ws)).toEqual(['ignore', 'foreground', 'hole']);
+    ws.destroy();
+  });
+
+  it('a Reset that changes nothing is no step', () => {
+    const ws = openWith(3);
+    press(ws, 'reset');
+    expect(ws.canUndo()).toBe(false);
+    ws.destroy();
+  });
+
+  it('the Undo delete button and Undo stay in step with each other', () => {
+    const ws = openWith(3);
+    const undoDelete = ws._root.querySelector('[data-action="undo-delete"]');
+    removeRow(ws, 1);
+    undoDelete.click();
+    expect(ws.getDeletedIndices()).toEqual([]);
+    // Undo takes the button's own press back: the shape is removed again.
+    ws.undo();
+    expect(ws.getDeletedIndices()).toEqual([1]);
+    expect(undoDelete.disabled).toBe(false);
+    ws.undo();
+    expect(ws.getDeletedIndices()).toEqual([]);
+    expect(undoDelete.disabled).toBe(true);
+    ws.destroy();
+  });
+
+  it('a new change after an Undo ends the way forward', () => {
+    const ws = openWith(3);
+    choose(ws, 1, 'ignore');
+    ws.undo();
+    choose(ws, 2, 'ignore');
+    expect(ws.canRedo()).toBe(false);
+    ws.undo();
+    expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole']);
+    ws.destroy();
+  });
+
+  it('the next drawing starts with nothing to undo', () => {
+    const ws = openWith(3);
+    choose(ws, 1, 'ignore');
+    ws.open(SIMPLE_SVG, makeAnalysis(2));
+    expect(ws.canUndo()).toBe(false);
+    ws.destroy();
+  });
+
+  it('tells the host each time there is more or less to undo', () => {
+    const onHistoryChange = vi.fn();
+    const ws = openWith(3, { onHistoryChange });
+    onHistoryChange.mockClear();
+    choose(ws, 1, 'ignore');
+    expect(onHistoryChange).toHaveBeenCalledTimes(1);
+    ws.undo();
+    expect(onHistoryChange).toHaveBeenCalledTimes(2);
+    ws.destroy();
+  });
+
+  it('keeps the keyboard in the list when Undo rebuilds it', () => {
+    const ws = openWith(4);
+    removeRow(ws, 3);
+    rows(ws)[1].focus();
+    ws.undo();
+    expect(document.activeElement).toBe(rows(ws)[1]);
+    ws.destroy();
+  });
+
+  describe('offsets', () => {
+    beforeEach(() => isEnabled.mockReturnValue(true));
+    afterEach(() => isEnabled.mockReturnValue(false));
+
+    const box = (ws, i) => rows(ws)[i].querySelector('.svg-prep-offset-input');
+    const type = (ws, i, ...values) => {
+      for (const value of values) {
+        box(ws, i).value = value;
+        box(ws, i).dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+
+    it('typing one offset is one step, however many keys it took', () => {
+      const ws = openWith(3);
+      type(ws, 0, '1', '1.', '1.2', '1.25');
+      expect(ws.getOffsetOverrides()).toEqual([1.25, 0, 0]);
+      expect(ws.undo().label).toMatch(/^offset of /);
+      expect(ws.getOffsetOverrides()).toEqual([0, 0, 0]);
+      expect(box(ws, 0).value).toBe('0');
+      expect(ws.canUndo()).toBe(false);
+      ws.redo();
+      expect(ws.getOffsetOverrides()).toEqual([1.25, 0, 0]);
+      expect(box(ws, 0).value).toBe('1.25');
+      ws.destroy();
+    });
+
+    it('leaving the box ends the step', () => {
+      const ws = openWith(3);
+      type(ws, 0, '1');
+      box(ws, 0).dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      type(ws, 0, '2');
+      ws.undo();
+      expect(ws.getOffsetOverrides()).toEqual([1, 0, 0]);
+      ws.destroy();
+    });
+
+    it('typing that ends where it began is passed over', () => {
+      const ws = openWith(3);
+      choose(ws, 1, 'ignore');
+      type(ws, 0, '1', '0');
+      expect(ws.undo().label).toMatch(/set to Off$/);
+      expect(chosen(ws)).toEqual(['foreground', 'hole', 'hole']);
+      ws.destroy();
+    });
+  });
+
+  it('takes a layer back, and with it the stack it began', () => {
+    const ws = createSvgPrepWorkspace(container);
+    const { svgString, analysis } = makeNestedAnalysis(3);
+    ws.open(svgString, analysis, { layersEnabled: true });
+    const menu = layerSelects(ws)[1];
+    menu.value = 'layer-2';
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(ws.getLayerAssignments().layers[1]).toBe(2);
+    expect(ws.undo().label).toMatch(/set to Layer 2/);
+    expect(ws.getLayerAssignments().layers).toBeNull();
+    ws.redo();
+    expect(ws.getLayerAssignments().layers[1]).toBe(2);
+    ws.destroy();
+  });
+
+  it('a removal leaves every shape its own layer', () => {
+    const ws = createSvgPrepWorkspace(container);
+    const { svgString, analysis } = makeNestedAnalysis(3);
+    ws.open(svgString, analysis, { layersEnabled: true });
+    const menu = layerSelects(ws)[2];
+    menu.value = 'layer-3';
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+    removeRow(ws, 0);
+    expect(ws.getLayerAssignments().layers[2]).toBe(3);
     ws.destroy();
   });
 });
