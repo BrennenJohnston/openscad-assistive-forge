@@ -72,7 +72,9 @@ test('a short file fills the code editor on an upright phone', async ({
 
 test('a finger on its handle makes the code editor taller and shorter', async ({
   page,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'a finger is driven through Chromium');
   await openProject(page, { width: 412, height: 915 }, { standard: true });
   await openCode(page);
   const height = () =>

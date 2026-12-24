@@ -63,14 +63,21 @@ async function walk(page, { max = 160 } = {}) {
   const seen = new Set();
   const lost = [];
   let ends = 0;
+  let last = null;
   for (let i = 0; i < max; i++) {
     await page.keyboard.press('Tab');
     let stop = await page.evaluate(readFocus);
-    // Past the last control the next press starts again at the first.
+    // Past the last control the next press starts again at the first. A
+    // Firefox with no window of its own stays on the last one instead.
+    if (stop && stop.stop === last) {
+      await page.locator('.skip-link').first().focus();
+      stop = await page.evaluate(readFocus);
+    }
     if (!stop && ++ends < 3) continue;
     if (!stop) break;
     if (seen.has(stop.stop)) break;
     seen.add(stop.stop);
+    last = stop.stop;
     if (!stop.inView || stop.covered || stop.cutAtTheSide) {
       // A skip link slides in: read it once it has arrived.
       await page.waitForTimeout(400);

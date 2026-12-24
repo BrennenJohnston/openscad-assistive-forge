@@ -5533,6 +5533,22 @@ body[data-mobile-toolbar='relocated']
   }
 }
 
+/* Beside the Camera column the row fits on one line once Full Screen and Help
+   are icons, as they are on a phone upright; their names stay the same. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) and (max-width: 940px) {
+  body[data-menu-bar='settings-row']:has(#cameraPanel:not(.collapsed))
+    .preview-drawer-header {
+    column-gap: var(--space-2xs);
+  }
+
+  body[data-menu-bar='settings-row']:has(#cameraPanel:not(.collapsed))
+    .preview-drawer-header
+    .workflow-actions
+    .btn-text {
+    display: none;
+  }
+}
+
 /* ============================================================================
    A window as low as a few rows of buttons
    ============================================================================
