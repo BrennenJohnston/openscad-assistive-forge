@@ -1021,9 +1021,6 @@ describe('UI Generator', () => {
         expect(box.value).toBe('100');
         expect(onChange.mock.lastCall[0].width).toBe(100);
         expect(note()).toBe('The highest value is 100 mm, so 500 became 100.');
-        expect(box.getAttribute('aria-describedby')).toContain(
-          container.querySelector('.param-limit-note').id
-        );
         expect(document.querySelectorAll('.param-control.out-of-range')).toHaveLength(0);
 
         type('3');
@@ -1034,6 +1031,39 @@ describe('UI Generator', () => {
         expect(onChange.mock.lastCall[0].width).toBe(70);
         expect(note()).toBeUndefined();
         expect(box.getAttribute('aria-describedby') || '').not.toContain('limit-note');
+      });
+
+      it.each(['slider', 'input'])('is said once: the line is read with the box only after it was left (%s)', (uiType) => {
+        vi.useFakeTimers();
+        try {
+          const { box, type } = setUp({ ...range, uiType });
+          const described = () => (box.getAttribute('aria-describedby') || '').includes('limit-note');
+
+          // Left with Tab: the box has let go of the focus already.
+          type('500');
+          expect(described()).toBe(false);
+          vi.advanceTimersByTime(1000);
+          expect(described()).toBe(true);
+
+          // Enter: somebody is still in the box, however long.
+          box.focus();
+          expect(document.activeElement).toBe(box);
+          type('3');
+          vi.advanceTimersByTime(5000);
+          expect(described()).toBe(false);
+          box.blur();
+          expect(described()).toBe(false);
+          vi.advanceTimersByTime(1000);
+          expect(described()).toBe(true);
+
+          // A line that is gone again is never tied.
+          type('500');
+          type('70');
+          vi.advanceTimersByTime(5000);
+          expect(described()).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it.each(['slider', 'input'])('that was cleared comes back, and nothing changes (%s)', (uiType) => {
