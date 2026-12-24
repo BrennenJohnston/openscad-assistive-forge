@@ -5551,8 +5551,8 @@ async function initApp() {
         },
       },
       {
-        // No render needed: this one restores the default pose rather than
-        // framing anything, so it is the way back from a lost camera.
+        // No render needed: without a model it restores the startup pose, so
+        // it is the way back from a lost camera.
         type: 'action',
         label: 'Reset View',
         shortcutAction: 'resetView',
@@ -6345,8 +6345,9 @@ async function initApp() {
         designName,
         colourNames,
         onProgress: (done, total, label) => {
-          if (!label) return;
-          const line = EXPORT_STRINGS.step(done, total, label);
+          const line = label
+            ? EXPORT_STRINGS.step(done, total, label)
+            : EXPORT_STRINGS.packing;
           updateStatus(line);
           announceImmediate(line);
         },

@@ -157,6 +157,7 @@ export async function exportStencilSet({
 export const EXPORT_STRINGS = Object.freeze({
   start: (n) => `Exporting ${n} parts. This renders each one in turn.`,
   step: (done, total, label) => `${label}. Part ${done + 1} of ${total}.`,
+  packing: 'Packing the zip.',
   done: (n, filename) => handedOver(`${n} files are in ${filename}`),
   failed: (reason) => `The export stopped. ${reason}`,
   button: 'Export all plates',

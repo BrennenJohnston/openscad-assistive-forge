@@ -2490,16 +2490,20 @@ export class PreviewManager {
   }
 
   /**
-   * Restore the startup camera pose, whatever is or is not loaded.
+   * Go back to the view a model opens with: OpenSCAD's default angle, the
+   * whole model in view. Without a model, to the startup pose.
    *
-   * This is View ▸ Reset View. It ignores the model on purpose: upstream's
-   * Reset View returns the camera to its default angle, distance and target,
-   * which is what separates it from View All (fit the model, keep the angle)
-   * and Center (keep the angle and distance, re-centre on the model). Called
-   * from the View menu, the `resetView` shortcut and the camera bar.
+   * This is View ▸ Reset View. The angle is what separates it from View All
+   * (fit the model, keep the angle) and Center (keep the angle and distance,
+   * re-centre on the model). Called from the View menu, the `resetView`
+   * shortcut and the camera bar.
    */
   resetCamera() {
     if (!this.camera) return;
+    if (this.mesh) {
+      this.fitCameraToModel();
+      return;
+    }
 
     const camera = this.getActiveCamera();
     const [x, y, z] = PreviewManager.DEFAULT_CAMERA_POSITION;
@@ -2520,7 +2524,7 @@ export class PreviewManager {
 
     if (this.controls) this.controls.update();
 
-    console.log('[Preview] Camera reset to default pose');
+    console.log('[Preview] Camera reset to the startup pose');
   }
 
   /**

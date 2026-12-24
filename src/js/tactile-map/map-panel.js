@@ -252,6 +252,7 @@ const ROUTES_WAIT_MS = 400;
 const DOOR_HOME_STEP = 2;
 const APPLY_STEP = 3;
 const PLATE_TIMEOUT_MS = 60_000;
+const PACKING = 'Packing the zip.';
 const ENGINE_NOT_READY =
   'The OpenSCAD engine has not initialized yet. Please wait or refresh the page.';
 /** A11Y: the note under Braille on tape while the translator measures the labels. */
@@ -4510,11 +4511,19 @@ class MapPanel {
           break;
         }
         rendered.push({ id: set.id, bytes });
-        this.say(`Plate ${rendered.length} of ${n} rendered.`);
+        const last = rendered.length === n || this.cancelRequested;
+        this.say(
+          `Plate ${rendered.length} of ${n} rendered.${last ? ` ${PACKING}` : ''}`
+        );
         if (this.cancelRequested) {
           stop = {};
           break;
         }
+      }
+      if (rendered.length > 0) {
+        if (stop?.error) this.say(PACKING);
+        // Packing holds the page still: the sentence is drawn first.
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
 
       // The key's pieces laid on beds: one file a bed, each piece at its place.

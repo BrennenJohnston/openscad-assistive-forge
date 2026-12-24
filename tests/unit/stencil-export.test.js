@@ -151,6 +151,7 @@ describe('exportStencilSet', () => {
       [1, 2, 'Plate 2'],
       [2, 2, null],
     ])
+    expect(EXPORT_STRINGS.packing).toBe('Packing the zip.')
   })
 
   it('refuses an empty set rather than handing back an empty zip', async () => {
