@@ -9965,12 +9965,12 @@ No console output yet. Generate a model to see output.</pre
               >.
             </li>
             <li>
-              Upload your <code>.scad</code> file, companion files, and preset
-              <code>.json</code> file.
+              Upload every file the manifest names, in the same folders. If your
+              project came as a ZIP, upload what is inside it, not the ZIP.
             </li>
             <li>
               Save the manifest JSON above as
-              <code>forge-manifest.json</code> in the same directory.
+              <code>forge-manifest.json</code> beside them.
             </li>
           </ol>
           <button
@@ -10004,18 +10004,24 @@ No console output yet. Generate a model to see output.</pre
             not the design's own defaults.
           </p>
           <label for="publishRepoUrl" class="publish-label">
-            Your GitHub raw base URL:
+            Web address of your files:
           </label>
           <input
             id="publishRepoUrl"
             type="url"
             class="publish-input"
             placeholder="https://raw.githubusercontent.com/user/repo/main/"
-            aria-describedby="publishRepoUrlHelp"
+            aria-describedby="publishAddressNote publishRepoUrlHelp"
           />
+          <p
+            id="publishAddressNote"
+            class="publish-help-text publish-address-note"
+            role="status"
+          ></p>
           <p id="publishRepoUrlHelp" class="publish-help-text">
-            Paste the raw URL path to the directory containing your files (e.g.,
-            <code>https://raw.githubusercontent.com/user/repo/main/</code>).
+            Paste the address of the folder that holds your files, such as
+            <code>https://raw.githubusercontent.com/user/repo/main/</code>. The
+            address of the repository's page on GitHub works too.
           </p>
           <div
             id="publishShareLinkContainer"

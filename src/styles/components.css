@@ -14877,6 +14877,16 @@ body.tutorial-body-locked {
   margin-bottom: var(--space-md);
 }
 
+.publish-address-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-warning-text);
+  overflow-wrap: anywhere;
+}
+
+.publish-address-note:empty {
+  margin: 0;
+}
+
 .publish-help-text code {
   background: var(--color-bg-tertiary);
   padding: 0.1em 0.3em;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildProjectManifest } from '../../src/js/publish-manifest.js'
+import { buildProjectManifest, readPublishAddress } from '../../src/js/publish-manifest.js'
 import { validateManifest } from '../../src/js/manifest-loader.js'
 
 // The oracle is the loader's own validator. If these two ever drift apart,
@@ -185,5 +185,49 @@ describe('buildProjectManifest', () => {
       })
       expect(hidden).toEqual(['editor', 'console'])
     })
+  })
+})
+
+describe('the address of the hosted files', () => {
+  const RAW = 'https://raw.githubusercontent.com'
+
+  it.each([
+    [`${RAW}/user/repo/main/`, `${RAW}/user/repo/main/`],
+    [`${RAW}/user/repo/main/parts`, `${RAW}/user/repo/main/parts/`],
+    [`${RAW}/user/repo/main/forge-manifest.json`, `${RAW}/user/repo/main/`],
+    ['https://user.github.io/box/', 'https://user.github.io/box/'],
+    ['https://user.gitlab.io', 'https://user.gitlab.io/'],
+  ])('is used as it is: %s', (typed, base) => {
+    expect(readPublishAddress(typed)).toEqual({ base, note: '' })
+  })
+
+  it.each([
+    ['https://github.com/someone/my-design', `${RAW}/someone/my-design/HEAD/`],
+    ['https://github.com/someone/my-design.git', `${RAW}/someone/my-design/HEAD/`],
+    ['https://github.com/someone/my-design/tree/main/box one', `${RAW}/someone/my-design/main/box%20one/`],
+    ['https://github.com/someone/my-design/blob/dev/box.scad', `${RAW}/someone/my-design/dev/`],
+  ])('of a page on GitHub becomes that of its files, and is said: %s', (typed, base) => {
+    const read = readPublishAddress(typed)
+    expect(read.base).toBe(base)
+    expect(read.note).toBe(
+      `That is the page of the repository. Its files are at ${base}, so the link uses that address.`
+    )
+  })
+
+  it.each([
+    ['https://example.com/x', /^Forge may not open files from example\.com\. Host the project on GitHub/],
+    ['https://raw.githubusercontent.com.evil.example/x/y/z/', /^Forge may not open files from/],
+    ['http://user.github.io/box/', /has to start with https/],
+    ['my-design', /not a whole web address/],
+    ['https://github.com/someone', /not a repository/],
+    [`${RAW}/user/repo`, /the repository and the branch/],
+  ])('no link could open gives no link, and says why: %s', (typed, note) => {
+    const read = readPublishAddress(typed)
+    expect(read.base).toBeNull()
+    expect(read.note).toMatch(note)
+  })
+
+  it('says nothing before anything is typed', () => {
+    expect(readPublishAddress('  ')).toEqual({ base: null, note: '' })
   })
 })
