@@ -9596,6 +9596,41 @@ if (rounded) {
   // opens on the result. With nothing else in the link, the standalone
   // editor opens on it instead.
   const drawingParam = initUrlParams.get('drawing');
+  const drawingLinkHref = window.location.href;
+
+  // For showLinkFailureNotice() below, which an example's link can need first.
+  const LINK_FAILURE_HEADING = 'The shared project could not be opened.';
+  let linkFailureRetryUrl = null;
+
+  /**
+   * Say that the drawing did not arrive, where the person is, until they
+   * dismiss it: the status line gives way to the preview's own words.
+   * @param {string} reason
+   * @param {boolean} door - No design in the link: the Main Page is showing
+   */
+  async function showLinkedDrawingNotice(reason, door) {
+    updateStatus(
+      `Couldn't load the drawing from the link. ${reason}`,
+      'error',
+      {
+        announce: false,
+      }
+    );
+    if (door) {
+      await showLinkFailureNotice({
+        heading: 'The drawing in this link could not be opened.',
+        reason,
+        retryUrl: drawingLinkHref,
+      });
+      return;
+    }
+    const { createParameterNotices, describeLinkedDrawing } =
+      await import('./js/parameter-notices.js');
+    createParameterNotices(document.getElementById('parameterNotices'), {
+      announce: (text) => announceImmediate(text),
+    }).add(describeLinkedDrawing(reason));
+  }
+
   async function applyLinkedDrawing({ door = false } = {}) {
     if (!drawingParam) return;
     initUrlParams.delete('drawing');
@@ -9638,9 +9673,10 @@ if (rounded) {
       }
       const target = await waitForDrawingTarget(link.ext);
       if (!target) {
-        const message = `This design has no picture setting that takes a .${link.ext} file, so ${link.name} was not loaded.`;
-        updateStatus(message, 'error');
-        announceImmediate(message);
+        await showLinkedDrawingNotice(
+          `This design has no picture setting that takes a .${link.ext} file, so ${link.name} was left out.`,
+          door
+        );
         return;
       }
       // The example's own "Save this file for quick access?" comes up right
@@ -9651,9 +9687,7 @@ if (rounded) {
       announceImmediate(`${link.name} from the link is being loaded.`);
     } catch (error) {
       console.error('[DeepLink] Failed to load the drawing:', error);
-      const message = `Couldn't load the drawing from the link. ${error.message}`;
-      updateStatus(message, 'error');
-      announceImmediate(message);
+      await showLinkedDrawingNotice(error.message, door);
     }
   }
 
@@ -9662,6 +9696,8 @@ if (rounded) {
     initUrlParams.get('example') || initUrlParams.get('load');
 
   if (exampleParam) {
+    // Kept before the handler strips the query, for the notice's Try again.
+    const exampleLinkHref = window.location.href;
     console.log(`[DeepLink] Loading example from URL: ${exampleParam}`);
 
     // Check if example exists
@@ -9695,7 +9731,14 @@ if (rounded) {
           await applyLinkedDrawing();
         } catch (error) {
           console.error('[DeepLink] Failed to load example:', error);
-          updateStatus(`Failed to load example: ${exampleParam}`);
+          updateStatus(`Failed to load example: ${exampleParam}`, 'error', {
+            announce: false,
+          });
+          await showLinkFailureNotice({
+            heading: 'The example in this link could not be opened.',
+            reason: error.message,
+            retryUrl: exampleLinkHref,
+          });
         }
       }, 500);
     } else {
@@ -9704,7 +9747,17 @@ if (rounded) {
         '[DeepLink] Available examples:',
         Object.keys(EXAMPLE_DEFINITIONS)
       );
-      updateStatus(`Unknown example: ${exampleParam}`);
+      updateStatus(`Unknown example: ${exampleParam}`, 'error', {
+        announce: false,
+      });
+      initUrlParams.delete('example');
+      initUrlParams.delete('load');
+      history.replaceState(null, '', cleanUrlKeepingFragment());
+      // The same link would end the same way: no Try again.
+      void showLinkFailureNotice({
+        heading: 'The example in this link does not exist.',
+        reason: `There is no example named "${exampleParam}". You can choose one from the examples on this page.`,
+      });
     }
   }
 
@@ -10034,10 +10087,17 @@ if (rounded) {
   // project" until dismissed, gives the loader's own reason, and offers the
   // same link again.
   // =========================================
-  const LINK_FAILURE_HEADING = 'The shared project could not be opened.';
-  let linkFailureRetryUrl = null;
-
-  async function showLinkFailureNotice({ reason, retryUrl }) {
+  /**
+   * @param {Object} failure
+   * @param {string} failure.reason
+   * @param {string} [failure.heading]
+   * @param {string|null} [failure.retryUrl] - Without one there is no Try again
+   */
+  async function showLinkFailureNotice({
+    reason,
+    retryUrl = null,
+    heading: title = LINK_FAILURE_HEADING,
+  }) {
     const notice = document.getElementById('linkFailureNotice');
     const message = document.getElementById('linkFailureNoticeMessage');
     if (!notice || !message) {
@@ -10051,6 +10111,9 @@ if (rounded) {
     // the dialog is answered.
     await waitForFirstVisitAcceptance();
     linkFailureRetryUrl = retryUrl;
+    document
+      .getElementById('linkFailureRetry')
+      ?.classList.toggle('hidden', !retryUrl);
     message.replaceChildren();
     notice.hidden = false;
     // Filled once the region is in the accessibility tree, so the alert is
@@ -10059,7 +10122,7 @@ if (rounded) {
     setTimeout(() => {
       const heading = document.createElement('h4');
       heading.className = 'link-failure-notice-title';
-      heading.textContent = LINK_FAILURE_HEADING;
+      heading.textContent = title;
       const why = document.createElement('p');
       why.className = 'link-failure-notice-reason';
       why.textContent = reason;

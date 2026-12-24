@@ -12829,6 +12829,10 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
 
 .error-toast-dismiss {
   flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin: calc(-1 * var(--space-sm)) calc(-1 * var(--space-md))
+    calc(-1 * var(--space-sm)) 0;
   background: transparent;
   border: none;
   font-size: var(--font-size-lg);
