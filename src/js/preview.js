@@ -1042,8 +1042,10 @@ export class PreviewManager {
    * A function is asked again for every model, so the heights follow the
    * parameters; a color is a hex or a CSS custom property's name, read when
    * the faces are painted, so the theme's token is the one shown. A color
-   * the person chose wins over it, and a model's own colors are left alone.
-   * Only the preview's vertex colors change: nothing reaches an export.
+   * the person chose wins over it. A model with colors of its own (the engine
+   * gives every face one once anything is cut) is painted too, and gets its
+   * colors back when the heights are none. Only the preview's vertex colors
+   * change: nothing reaches an export.
    *
    * @param {(() => Array<{z: number, color: string}>)|Array<{z: number, color: string}>|null} bands
    */
@@ -1059,7 +1061,6 @@ export class PreviewManager {
     const geometry = this.mesh && !this.mesh.isGroup && this.mesh.geometry;
     const position = geometry?.attributes?.position;
     if (!position || geometry.index) return;
-    if (geometry.attributes.color && !geometry.userData.heightBanded) return;
     const asked =
       typeof this.heightBands === 'function'
         ? this.heightBands()
@@ -1079,12 +1080,18 @@ export class PreviewManager {
       .filter((band) => Number.isFinite(band.z) && band.color);
     if (bands.length === 0) {
       if (geometry.userData.heightBanded) {
-        geometry.deleteAttribute('color');
+        const own = geometry.userData.ownColors;
+        if (own) geometry.setAttribute('color', own);
+        else geometry.deleteAttribute('color');
+        geometry.userData.ownColors = null;
         geometry.userData.heightBanded = false;
         const flags = geometry.userData.innerFlags;
         if (flags) this._setInnerFlags(geometry, flags);
       }
       return;
+    }
+    if (!geometry.userData.heightBanded) {
+      geometry.userData.ownColors = geometry.attributes.color || null;
     }
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const floor = geometry.boundingBox.min.z;
@@ -2088,11 +2095,8 @@ export class PreviewManager {
       this.lastVertexCount = vertexCount;
       this.lastTriangleCount = triangleCount;
 
-      if (!hasColors) {
-        this._paintHeightBands();
-        if (this.mesh.geometry?.userData.heightBanded)
-          this._syncColorOverride();
-      }
+      this._paintHeightBands();
+      if (this.mesh.geometry?.userData.heightBanded) this._syncColorOverride();
       if (!hasColors && this.colorOverrideEnabled && this.colorOverride) {
         this.applyColorToMesh();
       }
@@ -4430,6 +4434,11 @@ export class PreviewManager {
         opacity: opacity,
         depthWrite: false, // Prevent overlay from occluding other objects
         side: DoubleSide,
+        // The model's own offset, or a small view pushes a thin model's
+        // faces behind a picture that lies under it.
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       });
 
       this.referenceOverlay = new Mesh(geometry, material);

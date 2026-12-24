@@ -59,6 +59,18 @@ export const BED_PRESETS = [
   { key: 'custom', name: 'Custom size', w: null, d: null },
 ];
 
+/**
+ * A size as a person reads it, to a hundredth of a millimeter: a third of
+ * 544 mm is 181.33, a whole number stays whole.
+ * @param {number} w
+ * @param {number} h
+ * @returns {string}
+ */
+export function sizeMm(w, h) {
+  const hundredth = (n) => Math.round(n * 100) / 100;
+  return `${hundredth(w)} x ${hundredth(h)} mm`;
+}
+
 /** How a plate carries its name, the default first. */
 export const ID_STYLES = [
   { key: 'notches', name: 'Notches on the bottom edge' },

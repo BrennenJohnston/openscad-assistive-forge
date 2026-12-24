@@ -310,21 +310,31 @@ describe('PreviewManager', () => {
       document.documentElement.style.removeProperty('--test-floor')
     })
 
-    it('gives way to a color the person chose, and leaves a model with its own colors alone', () => {
+    it('gives way to a color the person chose', () => {
       const manager = new PreviewManager(container)
       const geometry = meshOf(manager)
       manager.colorOverrideEnabled = true
       manager.colorOverride = '#123456'
       manager.setHeightBands([{ z: 1.0, color: '#ff0000' }])
       expect(manager.mesh.material.vertexColors).toBe(false)
-      const own = new Float32Array(36).fill(0.5)
-      const colored = meshOf(manager)
-      colored.setAttribute('color', new Float32BufferAttribute(own, 3))
-      manager.colorOverrideEnabled = false
-      manager._paintHeightBands()
-      expect([...colored.attributes.color.array].every((v) => v === 0.5)).toBe(true)
-      expect(colored.userData.heightBanded).toBeFalsy()
       expect(geometry.userData.heightBanded).toBe(true)
+    })
+
+    it('paints a model that came with colors of its own, as every cut plate does, and gives them back', () => {
+      const manager = new PreviewManager(container)
+      const geometry = meshOf(manager)
+      const own = new Float32BufferAttribute(new Float32Array(36).fill(0.5), 3)
+      geometry.setAttribute('color', own)
+      const bands = [{ z: 1.0, color: '#ff0000' }]
+      manager.setHeightBands(bands)
+      expect(colorOf(geometry, 2)).toEqual([1, 0, 0])
+      expect(manager.mesh.material.vertexColors).toBe(true)
+      // Painted again (a new theme), it still knows its own colors.
+      manager._paintHeightBands()
+      manager.setHeightBands(null)
+      expect(geometry.attributes.color).toBe(own)
+      expect(geometry.userData.heightBanded).toBe(false)
+      expect(manager.mesh.material.vertexColors).toBe(true)
     })
   })
 

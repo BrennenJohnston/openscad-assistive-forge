@@ -355,7 +355,7 @@ describe("the map's PDF", () => {
         {
           ...plates[0],
           id: 'A1',
-          size: { w: 300, h: 300 },
+          size: { w: 1000 / 3, h: 300 },
           plateId: 'A1',
         },
       ],
@@ -363,7 +363,7 @@ describe("the map's PDF", () => {
     const { bytes } = mapPdf(big);
     const pdf = parsePdf(bytes);
     expect(pdf.boxes[0]).toEqual([841.89, 595.28]);
-    expect(pdf.text).toMatch(/\(Plate A1, 300 x 300 mm, scaled to 63 %\) Tj/);
+    expect(pdf.text).toMatch(/\(Plate A1, 333.33 x 300 mm, scaled to 63 %\) Tj/);
   });
 
   it('reports a name the fonts cannot spell', () => {

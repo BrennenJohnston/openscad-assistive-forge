@@ -49,6 +49,12 @@ const DEFAULTS = {
  * (whose loader coerces every value with `saved === 'true'`).
  */
 const EDGE_BUDGET_PREF = 'edgeBudget';
+/**
+ * A tactile map is told apart by its levels' colors, and its symbols are so
+ * small that their edge lines cover them. So Edges is a choice of its own on
+ * a map, off until it is turned on there.
+ */
+const MAP_EDGES_PREF = 'edgesOnMaps';
 const DEFAULT_EDGE_BUDGET = 75000;
 
 /**
@@ -219,6 +225,9 @@ export class DisplayOptionsController {
     /** @type {Record<DisplayOption, boolean>} */
     this.state = { ...DEFAULTS };
 
+    /** @type {boolean} Whether the model on show is a tactile map. */
+    this._onMap = false;
+
     /** @type {number} Max edge segments to draw; 0 means unlimited. */
     this._edgeBudget = DEFAULT_EDGE_BUDGET;
     /** @type {{ total: number, shown: number }} Last edge overlay build. */
@@ -292,6 +301,17 @@ export class DisplayOptionsController {
       this._apply('edges');
       this._updateEdgeBudgetStatus();
     }
+  }
+
+  /**
+   * The model on show is a tactile map, or is one no longer: Edges takes the
+   * choice made for that kind of model, said by no one.
+   * @param {boolean} onMap
+   */
+  setOnMap(onMap) {
+    if (this._onMap === Boolean(onMap)) return;
+    this._onMap = Boolean(onMap);
+    this.reloadForNamespace();
   }
 
   /**
@@ -539,9 +559,9 @@ export class DisplayOptionsController {
 
   _loadPreferences() {
     for (const key of Object.keys(DEFAULTS)) {
-      const saved = readScopedPref(getAppPrefKey(PREF_PREFIX + key));
+      const saved = readScopedPref(this._prefKey(key));
       if (saved !== null) this.state[key] = saved === 'true';
-      else this.state[key] = DEFAULTS[key];
+      else this.state[key] = this._mapEdges(key) ? false : DEFAULTS[key];
     }
     const savedBudget = readScopedPref(
       getAppPrefKey(PREF_PREFIX + EDGE_BUDGET_PREF)
@@ -554,7 +574,19 @@ export class DisplayOptionsController {
 
   /** @param {string} key @param {boolean} val */
   _savePref(key, val) {
-    writeScopedPref(getAppPrefKey(PREF_PREFIX + key), String(val));
+    writeScopedPref(this._prefKey(key), String(val));
+  }
+
+  /** Whether an option is Edges on a map, which has its own choice. */
+  _mapEdges(key) {
+    return key === 'edges' && this._onMap;
+  }
+
+  /** @param {string} key */
+  _prefKey(key) {
+    return getAppPrefKey(
+      PREF_PREFIX + (this._mapEdges(key) ? MAP_EDGES_PREF : key)
+    );
   }
 
   // ---------------------------------------------------------------------------
