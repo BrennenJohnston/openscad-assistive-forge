@@ -54,6 +54,7 @@ export const KEPT_TAGS = Object.freeze([
   'office',
   'level',
   'layer',
+  'tunnel',
   'steps',
   'handrail',
   'wheelchair',
@@ -169,6 +170,28 @@ export function trimElement(el) {
   if (geometry.length === 0) return null;
   return { type: el.type, id: el.id, tags: kept, geometry };
 }
+
+/** Under the ground: a building passage is at ground level. */
+export const isTunnel = (tags = {}) =>
+  Boolean(tags.tunnel) &&
+  tags.tunnel !== 'no' &&
+  tags.tunnel !== 'building_passage';
+
+const FOR_WALKERS = new Set([
+  'footway',
+  'path',
+  'pedestrian',
+  'steps',
+  'corridor',
+  'cycleway',
+]);
+
+/**
+ * A street or a railway in a tunnel. Nobody at street level finds it, so no
+ * walk or place is named by it. A passage people walk through still names.
+ */
+export const isBuried = (tags = {}) =>
+  isTunnel(tags) && !FOR_WALKERS.has(tags.highway);
 
 /**
  * Millimeters on the map per meter on the ground: the map's width spans

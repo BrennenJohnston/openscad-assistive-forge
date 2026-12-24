@@ -831,6 +831,47 @@ test.describe('the map data row', () => {
   });
 });
 
+test('a place map is made from a file with the internet off', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const asked = [];
+  await page.route(
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      asked.push(route.request().url());
+      return route.abort('internetdisconnected');
+    }
+  );
+  await openTactileMap(page, 'place');
+  const next = page.locator('#tactileMapSteps-next');
+  await expect(next).toBeDisabled();
+  const button = page.locator('#tactileMapLoadFile');
+  await expect(button).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await (
+    await chooser
+  ).setFiles('tests/fixtures/tactile-map/export.osm');
+  await expect(page.locator('#tactileMapFileNote')).toHaveText(
+    /^export\.osm: 5 map features loaded\. The map centers on the middle of the file\./
+  );
+  await expect(next).toBeEnabled();
+  await goToStep(page, 4);
+  await expect(button).toBeVisible();
+  await page.locator('#tactileMapMake').click();
+  await expect(page.locator('#tactileMapAddressStatus')).toContainText(
+    'Draft map ready: ',
+    { timeout: 15000 }
+  );
+  await expect(page.locator('#drawingEditorSurface')).toBeVisible();
+  await page.locator('#drawingEditorSurface .drawing-editor-apply').click();
+  await expect(page.locator('#drawingEditorSurface')).toBeHidden();
+  // The file stays on the device: nothing asked for its ground.
+  expect(asked.filter((url) => /openstreetmap|overpass/.test(url))).toEqual([]);
+});
+
 /**
  * The draft at 3600 Ferry Pl NE from the real tiles, the editor closed, at
  * step 5. Hands back the address step's status line.

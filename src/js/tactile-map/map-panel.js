@@ -3224,6 +3224,7 @@ class MapPanel {
       onShow: (i) => {
         this.stepShown = i;
         this.placeDoor(i);
+        this.placeFileButton(i);
         this.syncGenerateHold();
         this.syncReview();
         this.showRoutes();
@@ -3269,7 +3270,7 @@ class MapPanel {
     if (type.key === 'place') {
       // A place map has a size, so it prints at that size: no trim.
       for (const node of p.trim || []) node.remove();
-      fill(s1, [a.where]);
+      fill(s1, [a.where, [this.address?.refs?.fileNote]]);
       fill(s2, [a.scale, p.size, p.printer]);
       fill(s3, [a.landmarks]);
       fill(s4, [a.make]);
@@ -3317,6 +3318,7 @@ class MapPanel {
       ]);
       fill(this.doorSlots[DOOR_HOME_STEP], [p.door]);
     }
+    this.placeFileButton(0);
     box.replaceChildren(this.steps.el);
     this.syncFileControl();
     this.syncHeldDrawing();
@@ -3422,10 +3424,27 @@ class MapPanel {
     this.arrange({ focus: true });
   }
 
+  /**
+   * A place map's file button: under the search, where a file does for a
+   * place, and in the later steps under Make the map, for a server that does
+   * not answer.
+   */
+  placeFileButton(index) {
+    const refs = this.address?.refs;
+    if (this.mapType !== 'place' || !refs?.fileRow) return;
+    const before = index === 0 ? refs.fileNote : refs.attribution;
+    before.before(refs.fileRow, refs.fileHelp);
+  }
+
   /** Why Next waits on a step, or null. */
   stepNeed(index) {
     const key = this.mapType;
-    if (key === 'place' && index === 0 && !this.address?.getPlace()) {
+    if (
+      key === 'place' &&
+      index === 0 &&
+      !this.address?.getPlace() &&
+      this.osm?.source !== 'file'
+    ) {
       return WORKFLOW_STRINGS.needPlace;
     }
     if (
@@ -3830,11 +3849,11 @@ class MapPanel {
   }
 
   /**
-   * A dropped export read on the device: its elements and the middle of
+   * A dropped export read on the device: its elements and the box around
    * them. The reader module is a lazy chunk too.
    */
   async readOsmFile(file) {
-    const { elementsFromText, centerOf } = await import('./osm-file.js');
+    const { elementsFromText, boxOf } = await import('./osm-file.js');
     const text = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
@@ -3843,7 +3862,7 @@ class MapPanel {
       reader.readAsText(file);
     });
     const elements = elementsFromText(text, file.name);
-    return { elements, center: centerOf(elements) };
+    return { elements, box: boxOf(elements) };
   }
 
   /**
@@ -3894,6 +3913,7 @@ class MapPanel {
       // The typed words travel with the place: the destination is named
       // by them, so the map says the address the person asked for.
       place: osm.place ? { ...osm.place, query: osm.query || '' } : null,
+      noPlace: !osm.place,
     });
     // A scale that draws sidewalks needs one near the address; one that
     // draws streets alone needs a street.
@@ -3911,9 +3931,11 @@ class MapPanel {
       counts: { ...counts, on: applied.on },
       judged: applied,
       found,
-      nothing: drawsSidewalks
-        ? ADDRESS_STRINGS.nothingNear(NEAR_M)
-        : ADDRESS_STRINGS.nothingDrawn,
+      nothing: !drawsSidewalks
+        ? ADDRESS_STRINGS.nothingDrawn
+        : osm.place
+          ? ADDRESS_STRINGS.nothingNear(NEAR_M)
+          : ADDRESS_STRINGS.nothingInFile,
     };
   }
 
@@ -4244,7 +4266,10 @@ class MapPanel {
       rows.map((f, i) => [i, f.on ? f.class : 'ignore'])
     );
     const place =
-      this.plan.meta?.title || this.osm?.place?.name || 'the address';
+      this.plan.meta?.title ||
+      this.osm?.place?.name ||
+      this.osm?.fileName ||
+      'the address';
     const route = this.plan.meta?.route;
     editor.open(svg, analyzeSvg(svg), {
       purpose: 'map',

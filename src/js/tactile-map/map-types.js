@@ -81,7 +81,7 @@ export const WORKFLOW_STRINGS = Object.freeze({
   /** A11Y: beside Next while no type is chosen. */
   chooserReason: 'Choose a map type first.',
   /** A11Y: beside Next on the first step of a place map. */
-  needPlace: 'Pick a place first.',
+  needPlace: 'Pick a place first, or use a file instead.',
   /** A11Y: beside Next on the first step of a route map. */
   needBoth: 'Pick both places first.',
   /** A11Y: beside Next on the Make the map step. */
