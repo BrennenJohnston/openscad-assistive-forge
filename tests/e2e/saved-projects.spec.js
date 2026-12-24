@@ -66,6 +66,49 @@ test.describe('Saved Projects', () => {
     await expect(emptyMessage).toContainText('No saved projects yet');
   });
 
+  test('an import shows which presets it did not add', async ({ page }, testInfo) => {
+    await page.locator('#fileInput').setInputFiles({
+      name: 'box.scad',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('width = 50; // [10:100]\ncube([width, 20, 10]);\n'),
+    });
+    await page.locator('#saveProjectSave').click({ timeout: 60_000 });
+    await expect(page.locator('#param-width')).toHaveValue('50');
+    await page.locator('#addPresetBtn').click();
+    await page.locator('.preset-modal #presetName').fill('Wide');
+    await page.locator('.preset-modal button[type="submit"]').first().click();
+    await expect(page.locator('#presetSelect')).toContainText('Wide');
+    await page.locator('#clearFileBtn').click();
+    await answerMainPageQuestion(page);
+
+    const download = page.waitForEvent('download');
+    await page.locator('#exportAllProjectsBtn').click();
+    const backup = testInfo.outputPath('backup.zip');
+    await (await download).saveAs(backup);
+
+    const notice = page.locator('.error-toast');
+    await page.locator('#importBackupInput').setInputFiles(backup);
+    await expect(page.locator('.saved-project-card')).toHaveCount(2);
+    await expect(notice).toHaveCount(0);
+
+    // Another device, whose design has a "Wide" of its own.
+    await page.evaluate(() => {
+      for (const [key, kept] of Object.entries(localStorage)) {
+        if (kept.includes('"Wide"'))
+          localStorage[key] = kept.replace(/"width":"?50"?/g, '"width":77');
+      }
+    });
+    await page.reload();
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: 120_000,
+    });
+    await page.locator('#importBackupInput').setInputFiles(backup);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('Presets not added');
+    await expect(notice).toContainText('Wide');
+  });
+
   test('should save a project after uploading a file', async ({ page }) => {
     // Upload a file
     const fileInput = page.locator('#fileInput');
