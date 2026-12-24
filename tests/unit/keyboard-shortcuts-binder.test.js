@@ -3,7 +3,7 @@
  * @license GPL-3.0-or-later
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   applyAriaKeyshortcuts,
   toAriaKeyshortcut,
@@ -61,9 +61,6 @@ describe('applyAriaKeyshortcuts', () => {
         .getAttribute('aria-keyshortcuts')
     ).toBe('Control+E');
     expect(
-      document.getElementById('themeToggle').getAttribute('aria-keyshortcuts')
-    ).toBe('Control+Shift+T');
-    expect(
       document
         .getElementById('paramSearchInput')
         .getAttribute('aria-keyshortcuts')
@@ -107,6 +104,28 @@ describe('applyAriaKeyshortcuts', () => {
     expect(
       document.getElementById('focusModeBtn').getAttribute('aria-keyshortcuts')
     ).toBe('Control+M');
+  });
+
+  describe('a key the browser keeps to itself', () => {
+    const theme = () =>
+      document.getElementById('themeToggle').getAttribute('aria-keyshortcuts');
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is not announced in a tab, also when it was remapped to one', () => {
+      applyAriaKeyshortcuts({ toggleTheme: { key: 'F2' } });
+      expect(theme()).toBe('F2');
+      applyAriaKeyshortcuts(DEFAULT_SHORTCUTS);
+      expect(theme()).toBeNull();
+    });
+
+    it('is announced in the installed app, where it works', () => {
+      vi.stubGlobal('matchMedia', (query) => ({
+        matches: query === '(display-mode: standalone)',
+      }));
+      applyAriaKeyshortcuts(DEFAULT_SHORTCUTS);
+      expect(theme()).toBe('Control+Shift+T');
+    });
   });
 
   it('skips actions whose elements are absent without throwing', () => {

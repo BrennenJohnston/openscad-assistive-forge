@@ -12,6 +12,8 @@
  * @license GPL-3.0-or-later
  */
 
+import { keptByBrowser } from './keyboard-config.js';
+
 /**
  * Maps shortcut action names (keys of DEFAULT_SHORTCUTS in
  * keyboard-config.js) to CSS selectors for the element(s) that perform
@@ -93,16 +95,21 @@ export function applyAriaKeyshortcuts(shortcutConfig, root = document) {
     const shortcut = shortcutConfig[action];
     if (!shortcut || !shortcut.key) continue;
 
-    const value = toAriaKeyshortcut(shortcut);
+    // A key the browser keeps to itself would be announced and do nothing.
+    const value = keptByBrowser(shortcut) ? null : toAriaKeyshortcut(shortcut);
     for (const el of root.querySelectorAll(selector)) {
       const list = byElement.get(el) || [];
-      if (!list.includes(value)) list.push(value);
+      if (value && !list.includes(value)) list.push(value);
       byElement.set(el, list);
     }
   }
 
   for (const [el, values] of byElement) {
-    el.setAttribute('aria-keyshortcuts', values.join(' '));
+    if (values.length) el.setAttribute('aria-keyshortcuts', values.join(' '));
+    else {
+      el.removeAttribute('aria-keyshortcuts');
+      byElement.delete(el);
+    }
   }
 
   return byElement.size;
