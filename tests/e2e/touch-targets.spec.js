@@ -215,11 +215,11 @@ test('the code editor’s search panel', async ({ page }) => {
   await page.keyboard.press('Control+f');
   await expect(page.locator('.cm-search')).toBeVisible();
   await expectAtLeast(page, '.cm-search button', 'a search panel button');
-  await expectAtLeast(
-    page,
-    '.cm-search input[type="checkbox"]',
-    'a search panel checkbox'
-  );
+  // A check mark is pressed by its words as well: the pair is the target.
+  await expect(
+    page.locator('.cm-search label > input[type="checkbox"]')
+  ).toHaveCount(3);
+  await expectAtLeast(page, '.cm-search label', 'a search panel check mark');
   await expectAtLeast(
     page,
     '.cm-search input[type="text"], .cm-search .cm-textfield',

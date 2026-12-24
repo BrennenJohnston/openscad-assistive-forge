@@ -442,6 +442,20 @@ const monoEditorTheme = [
   }),
 ];
 
+/** CodeMirror's own words for its Find bar are lower case and shortened. */
+const SEARCH_PHRASES = {
+  next: 'Next',
+  previous: 'Previous',
+  all: 'Select all',
+  'match case': 'Match case',
+  regexp: 'Regular expression',
+  'by word': 'Whole words',
+  replace: 'Replace',
+  'replace all': 'Replace all',
+  close: 'Close Find',
+  go: 'Go',
+};
+
 // ─── Autocomplete for OpenSCAD ──────────────────────────────────────────────
 
 function openscadCompletions(context) {
@@ -917,6 +931,7 @@ export class CodeMirrorEditor {
         // CodeMirror otherwise adds it only when the panel first opens, and
         // Use Selection for Find sets its query before that ever happens.
         search(),
+        EditorState.phrases.of(SEARCH_PHRASES),
 
         openscadStreamLanguage,
         this._highlightCompartment.of(
