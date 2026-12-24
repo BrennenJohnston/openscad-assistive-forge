@@ -17,7 +17,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finished map.
 - A shared link keeps the choices made from a list. Before, each one went
   back to the design's own.
+- Save writes a connected folder's code, companion files and presets into the
+  folder. It said "saved" and kept only the settings. A file changed on both
+  sides is asked about first.
 - The Main Page no longer warns about unsaved changes right after a save.
+- `$fa` and `$fs` set in an included file or a library are used, in the
+  preview and in the file made, as desktop OpenSCAD does. Before, only the
+  main file's counted, and curves came out coarser.
+- After a new Export Quality is chosen, the button goes back to Generate and
+  the file is made at that quality. It handed over the earlier file again.
+- Files made from the Export menu follow Export Quality.
+- PDF in the Export menu is shown as unavailable, with the reason. The engine
+  cannot write PDF, so it failed for every model.
+- Reloading the page while the engine starts keeps the design and settings of
+  the link. Recovery mode opens only after two starts in a row that did not
+  finish, keeps the address, and lasts that visit alone; it turned automatic
+  preview off and the quality down for good.
+- A value typed in the code is used even when its control was moved before:
+  the last one touched wins, and the status line says so. The typed value was
+  ignored without a word.
+- F4 to F7 and Ctrl+S work with the cursor in the code editor or a text field.
+- One Undo takes back a whole drag of a slider, or a held arrow key. It took
+  one press for each step on the way.
+- Reload asks before it drops changed settings, and the braille, charm and map
+  panels stay after it.
+- A reference image comes back where it was put when its project is opened
+  again.
+- A backup of saved projects holds their presets. A preset already on the
+  device is never replaced by one from a backup.
 
 ## [5.13.0] - 2026-12-22
 
