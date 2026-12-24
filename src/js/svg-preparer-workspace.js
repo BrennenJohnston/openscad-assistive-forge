@@ -1007,6 +1007,8 @@ function populateObjectList(
     item.append(moreBtn, morePanel);
 
     if (offsetEnabled) {
+      const offsetField = document.createElement('label');
+      offsetField.className = 'svg-prep-offset-field';
       const offsetInput = document.createElement('input');
       offsetInput.type = 'number';
       offsetInput.className = 'svg-prep-offset-input';
@@ -1018,7 +1020,8 @@ function populateObjectList(
       offsetInput.value = '0';
       offsetInput.setAttribute('aria-label', `Offset for ${name} (mm)`);
       if (role === 'ignore') offsetInput.disabled = true;
-      morePanel.appendChild(offsetInput);
+      offsetField.append('Offset', offsetInput, 'mm');
+      morePanel.appendChild(offsetField);
     }
 
     if (el.warnings && el.warnings.length > 0) {
@@ -1044,7 +1047,7 @@ function populateObjectList(
     deleteBtn.className = 'svg-prep-object-delete';
     deleteBtn.dataset.deleteIndex = String(i);
     deleteBtn.textContent = 'Remove from list';
-    deleteBtn.setAttribute('aria-label', `Remove ${name} from the list`);
+    deleteBtn.setAttribute('aria-label', `Remove from list: ${name}`);
     morePanel.appendChild(deleteBtn);
 
     listEl.appendChild(item);

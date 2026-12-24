@@ -2624,6 +2624,7 @@ describe('offset inputs (flag enabled)', () => {
 
     const input = ws._root.querySelector('.svg-prep-offset-input');
     expect(input.getAttribute('aria-label')).toMatch(/Offset for .+ \(mm\)/);
+    expect(input.closest('label').textContent).toBe('Offsetmm');
 
     ws.destroy();
   });
@@ -4039,7 +4040,7 @@ describe('choosing shapes and changing them together', () => {
     const rowBtn = rows(ws)[0].querySelector('.svg-prep-object-delete');
     expect(rowBtn.textContent).toBe('Remove from list');
     expect(rowBtn.getAttribute('aria-label')).toMatch(
-      /^Remove .+ from the list$/
+      /^Remove from list: .+$/
     );
     ws.destroy();
   });

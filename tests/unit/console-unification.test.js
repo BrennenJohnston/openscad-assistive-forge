@@ -172,7 +172,10 @@ describe('ConsolePanel — unified badge', () => {
 
   beforeEach(() => {
     resetConsolePanel();
-    badge = { textContent: '', classList: { add: vi.fn(), remove: vi.fn() } };
+    badge = {
+      textContent: '',
+      classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() },
+    };
     panel = new ConsolePanel({ container: null, badge });
   });
 
@@ -219,6 +222,29 @@ describe('ConsolePanel — unified badge', () => {
     // issueCount = 1 deprecated, importantCount = 1 + 0 echo = 1
     expect(badge.textContent).toBe(1);
     expect(badge.classList.add).toHaveBeenCalledWith('has-warnings');
+  });
+
+  it('takes the error color only while an error is counted', () => {
+    const count = document.createElement('span');
+    panel.badge = count;
+    const say = (type) =>
+      panel.addEntry({
+        type,
+        message: 'm',
+        raw: 'm',
+        file: '',
+        line: null,
+        timestamp: Date.now(),
+      });
+    say('echo');
+    expect(count.className).toBe('');
+    say('warning');
+    expect(count.className).toBe('has-warnings');
+    say('error');
+    expect(count.classList.contains('has-errors')).toBe(true);
+    panel.clear();
+    say('echo');
+    expect(count.classList.contains('has-errors')).toBe(false);
   });
 
   it('hides badge when empty', () => {

@@ -2664,9 +2664,14 @@ dialog:modal {
   gap: var(--space-xs);
 }
 
-.model-color-picker.disabled {
-  opacity: 0.4;
-  pointer-events: none;
+.model-color-picker input:disabled,
+.model-appearance-sliders input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.model-appearance-sliders input:disabled + .slider-value {
+  color: var(--color-text-secondary);
 }
 
 .model-appearance-controls {
@@ -2680,11 +2685,6 @@ dialog:modal {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   user-select: none;
-}
-
-.model-appearance-sliders.disabled {
-  opacity: 0.4;
-  pointer-events: none;
 }
 
 @media (max-width: 767px) {
@@ -6684,19 +6684,37 @@ body.first-visit-blocking #app {
 }
 
 .console-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-xs);
+  margin-left: var(--space-xs);
   background: var(--color-accent);
   color: var(--color-on-accent);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  padding: 0.15em 0.5em;
   border-radius: var(--border-radius-pill);
-  min-width: 1.5em;
-  text-align: center;
 }
 
 .console-badge.has-warnings {
   background: var(--color-warning);
-  color: var(--color-on-warning, #000);
+  color: var(--color-on-warning);
+}
+
+.console-badge.has-errors {
+  background: var(--color-error);
+  color: var(--color-on-error);
+}
+
+/* The tokens are system colors here. Without this the browser draws a plate
+   in the text's own color behind the number. */
+@media (forced-colors: active) {
+  .console-badge,
+  .error-log-badge {
+    forced-color-adjust: none;
+  }
 }
 
 .console-badge.hidden {
@@ -6931,8 +6949,8 @@ body.first-visit-blocking #app {
 }
 
 .error-log-badge {
-  background: var(--color-error);
-  color: var(--color-error-text);
+  background: var(--color-warning);
+  color: var(--color-on-warning);
   font-size: var(--font-size-xs);
   font-weight: 600;
   padding: 0.15em 0.5em;
@@ -6943,6 +6961,7 @@ body.first-visit-blocking #app {
 
 .error-log-badge.has-errors {
   background: var(--color-error);
+  color: var(--color-on-error);
 }
 
 .error-log-badge.hidden {
@@ -9660,26 +9679,6 @@ button.file-nav-folder-row {
   display: flex;
   gap: var(--space-sm);
   justify-content: flex-end;
-}
-
-/* Console badge for new output notification */
-.console-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--color-error-text, white);
-  background: var(--color-error, #dc3545);
-  border-radius: var(--border-radius-full);
-  margin-left: var(--space-xs);
-}
-
-.console-badge.hidden {
-  display: none;
 }
 
 /* Mobile responsive */
@@ -15843,6 +15842,13 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
 }
 
 /* ── Offset input (per-element) ─────────────────────────────────────────── */
+.svg-prep-offset-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+}
+
 .svg-prep-object .svg-prep-offset-input {
   width: 60px;
   flex-shrink: 0;

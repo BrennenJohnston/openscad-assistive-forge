@@ -256,6 +256,9 @@
 
 /* Dark Mode - Manual Override */
 :root[data-theme='dark'] {
+  /* Lists, checkboxes and scroll bars the browser draws itself. */
+  color-scheme: dark;
+
   /* Background Colors */
   --color-bg-primary: var(--slate-1);
   --color-bg-secondary: var(--slate-2);
@@ -352,6 +355,8 @@
 /* Dark Mode - System Preference (when no manual override) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    color-scheme: dark;
+
     /* Background Colors */
     --color-bg-primary: var(--slate-1);
     --color-bg-secondary: var(--slate-2);
@@ -445,6 +450,8 @@
    Light Mode Explicit (forces light even if system prefers dark)
    ============================================================================ */
 :root[data-theme='light'] {
+  color-scheme: light;
+
   /* Explicitly set light mode values (same as root defaults) */
   /* This ensures light mode works even when system preference is dark */
 

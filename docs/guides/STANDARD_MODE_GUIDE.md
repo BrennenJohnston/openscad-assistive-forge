@@ -421,8 +421,8 @@ take shapes out of the list:
 
 | Action | How |
 |--------|-----|
-| Remove one shape | **More** on its row, then **Delete** |
-| Remove the chosen shapes | Choose them, then **Delete selected** |
+| Remove one shape | **More** on its row, then **Remove from list** |
+| Remove the chosen shapes | Choose them, then **Remove from list** |
 | Remove every shape below a size | Type a size in **Smaller than … mm²** and press **Delete those** |
 | Keep only the biggest | Type a number in **Keep largest …** and press **Delete the rest** |
 | Put the last removal back | **Undo delete** (one step, this session only) |
@@ -453,7 +453,7 @@ width are numbers you can change.
 | Change a role | Click **On**, **Cut out** or **Off**, or use arrow keys |
 | Choose a shape | Click its row or the shape itself; Ctrl or Cmd adds, Shift takes a range |
 | Choose every shape | Ctrl+A (Cmd+A on a Mac) with the list focused |
-| Remove the chosen shapes | Delete or Backspace, or **Delete selected** |
+| Turn the chosen shapes off | Delete or Backspace |
 | See the effect | The result combines on its own after each change |
 | See the model instead of the drawing | The **Drawing / Model** switch in the toolbar |
 | Draw the model with the drawing as it stands | **Render preview**, in the Model view |
