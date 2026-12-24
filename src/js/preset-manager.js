@@ -985,13 +985,15 @@ export class PresetManager {
    * @param {string} modelName - Model name for OpenSCAD native format
    * @param {Object} paramSchema - Parameter schema for type coercion
    * @param {string} conflictStrategy - 'keep', 'overwrite', or 'rename'
+   * @param {string[]} [fileNames] - The files' names, for the error messages
    * @returns {Object} Merge result
    */
   importAndMergePresets(
     jsonStrings,
     modelName,
     paramSchema = {},
-    conflictStrategy = 'rename'
+    conflictStrategy = 'rename',
+    fileNames = []
   ) {
     const allResults = [];
     let totalImported = 0;
@@ -1003,34 +1005,17 @@ export class PresetManager {
     existingPresets.forEach((p) => presetNames.add(p.name));
 
     for (let i = 0; i < jsonStrings.length; i++) {
+      const fileName = fileNames[i] ? `"${fileNames[i]}"` : `File ${i + 1}`;
+      const { presets: presetsToImport, problem } = readPresetFile(
+        jsonStrings[i],
+        paramSchema
+      );
+      if (problem) {
+        errors.push(`${fileName} ${problem}`);
+        continue;
+      }
+
       try {
-        const data = JSON.parse(jsonStrings[i]);
-        let presetsToImport = [];
-
-        if (isOpenSCADNativeFormat(data)) {
-          for (const [name, params] of Object.entries(data.parameterSets)) {
-            presetsToImport.push({
-              name,
-              parameters: coercePresetValues(params, paramSchema),
-            });
-          }
-        } else if (isForgeFormat(data)) {
-          if (data.type === 'openscad-preset') {
-            presetsToImport.push({
-              name: data.preset.name,
-              parameters: data.preset.parameters,
-            });
-          } else {
-            presetsToImport = data.presets.map((p) => ({
-              name: p.name,
-              parameters: p.parameters,
-            }));
-          }
-        } else {
-          errors.push(`File ${i + 1}: Invalid format`);
-          continue;
-        }
-
         for (const preset of presetsToImport) {
           let finalName = preset.name;
 
@@ -1072,7 +1057,7 @@ export class PresetManager {
           totalImported++;
         }
       } catch (error) {
-        errors.push(`File ${i + 1}: ${error.message}`);
+        errors.push(`${fileName}: ${error.message}`);
       }
     }
 
@@ -1734,6 +1719,116 @@ export class PresetManager {
       totalSchemaParams: schemaKeys.size,
     };
   }
+}
+
+/**
+ * The presets a file holds.
+ * @param {string} text - The file's text
+ * @param {Object} [paramSchema] - The open model's settings, for the types
+ * @returns {{presets: Array<{name: string, parameters: Object}>, problem?: string}}
+ *   problem: what is wrong with the file, said after its name
+ */
+export function readPresetFile(text, paramSchema = {}) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    console.warn('[PresetManager] A chosen file is not JSON:', error);
+    return {
+      presets: [],
+      problem:
+        'is damaged or not a preset file. Export the presets again, then import the new file.',
+    };
+  }
+
+  if (isOpenSCADNativeFormat(data)) {
+    return {
+      presets: Object.entries(data.parameterSets)
+        // Every export begins with the model's own defaults. They are in the
+        // list already, and a stored copy could not be told apart.
+        .filter(([name]) => name !== 'design default values')
+        .map(([name, params]) => ({
+          name,
+          parameters: coercePresetValues(params ?? {}, paramSchema),
+        })),
+    };
+  }
+  if (isForgeFormat(data)) {
+    const presets =
+      data.type === 'openscad-preset' ? [data.preset] : data.presets;
+    return {
+      presets: (Array.isArray(presets) ? presets : [])
+        .filter((preset) => preset?.name && preset.parameters)
+        .map(({ name, parameters }) => ({ name, parameters })),
+    };
+  }
+  return {
+    presets: [],
+    problem:
+      'is not a preset file. Preset files come from Export here, or from the Customizer of OpenSCAD on a computer.',
+  };
+}
+
+/**
+ * What to tell a person after an import: how many presets came in, and how
+ * many of their settings the open model has.
+ * @param {Object} result - From importAndMergePresets()
+ * @param {Array<{compatibleCount: number, totalPresetParams: number}>} fits -
+ *   analyzePresetCompatibility() of each of result.presets, in their order
+ * @returns {{kind: 'success'|'info'|'error', title: string, message: string}}
+ */
+export function describePresetImport(result, fits) {
+  const { imported, skipped, presets = [], errors = [] } = result;
+  const count = (n) => `${n} preset${n === 1 ? '' : 's'}`;
+
+  if (imported === 0 && skipped === 0) {
+    return {
+      kind: 'error',
+      title: 'No Presets Imported',
+      message: errors.length
+        ? errors.join(' ')
+        : 'There are no presets in what you chose.',
+    };
+  }
+
+  const skippedNote =
+    skipped > 0
+      ? `Skipped ${count(skipped)}: the list has ${skipped === 1 ? 'one' : 'some'} with the same name.`
+      : '';
+  if (imported === 0) {
+    return {
+      kind: errors.length ? 'error' : 'info',
+      title: 'No New Presets',
+      message: [skippedNote, ...errors].join(' '),
+    };
+  }
+
+  const partial = presets
+    .map((preset, i) => ({ name: preset.name, ...fits[i] }))
+    .filter((fit) => fit.compatibleCount < fit.totalPresetParams);
+  const named = partial
+    .slice(0, 3)
+    .map(
+      (fit) =>
+        `"${fit.name}": ${fit.compatibleCount} of ${fit.totalPresetParams} settings fit this model.`
+    );
+  if (partial.length > 3) {
+    named.push(`${partial.length - 3} more fit only in part.`);
+  }
+  return {
+    kind: partial.length || errors.length ? 'error' : 'success',
+    title: partial.length
+      ? 'Presets Imported, Not All Settings Fit'
+      : 'Presets Imported',
+    message: [
+      `Imported ${count(imported)}.`,
+      ...(partial.length ? named : ['All settings fit this model.']),
+      skippedNote,
+      ...errors,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
 }
 
 /**

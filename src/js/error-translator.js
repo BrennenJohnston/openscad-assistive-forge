@@ -4,7 +4,7 @@
  * @license GPL-3.0-or-later
  */
 
-import { announceError } from './announcer.js';
+import { announceError, announceImmediate } from './announcer.js';
 import { createFocusTrap } from './focus-trap.js';
 import { canTakeFocusBack } from './modal-manager.js';
 import {
@@ -994,17 +994,34 @@ function _getToastContainer() {
  * @param {string} options.message - Toast message
  * @param {number} [options.duration=8000] - Auto-dismiss delay in ms (0 = no auto-dismiss)
  */
-export function showErrorToast({ title, message, duration = 8000 }) {
+export function showErrorToast(options) {
+  showToast({ ...options, kind: 'error' });
+}
+
+const TOAST_ICONS = { error: '\u26A0\uFE0F', success: '\u2713', info: 'i' };
+
+/**
+ * The same notice for news that is not an error: its own mark and color, and
+ * a polite announcement in place of the alert.
+ * @param {Object} options - As showErrorToast() takes them, and:
+ * @param {'success'|'info'|'error'} options.kind
+ */
+export function showToast({ kind, title, message, duration = 8000 }) {
   const container = _getToastContainer();
 
   const toast = document.createElement('div');
   toast.className = 'error-toast';
-  toast.setAttribute('role', 'alert');
+  if (kind === 'error') {
+    toast.setAttribute('role', 'alert');
+  } else {
+    toast.classList.add(`toast-${kind}`);
+    announceImmediate([title, message].filter(Boolean).join('. '));
+  }
 
   const icon = document.createElement('span');
   icon.className = 'error-toast-icon';
   icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = '\u26A0\uFE0F';
+  icon.textContent = TOAST_ICONS[kind];
   toast.appendChild(icon);
 
   const textWrap = document.createElement('div');

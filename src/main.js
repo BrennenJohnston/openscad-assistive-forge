@@ -112,6 +112,8 @@ import {
   migrateFromLegacyStorage,
   dismissMigrationOffer,
   coercePresetValues,
+  describePresetImport,
+  readPresetFile,
 } from './js/preset-manager.js';
 import { libraryManager, LIBRARY_DEFINITIONS } from './js/library-manager.js';
 import {
@@ -153,6 +155,7 @@ import {
   findMissingLibrary,
   showErrorModal,
   showErrorToast,
+  showToast,
 } from './js/error-translator.js';
 import {
   NOT_DONE,
@@ -9089,16 +9092,9 @@ async function initApp() {
           return;
         }
         try {
-          const fileText = await selection.files[0].text();
           // Merge without overwriting: duplicates by name are skipped, so
-          // a stray drop can never clobber existing designs.
-          const result = presetManager.importAndMergePresets(
-            [fileText],
-            currentState.uploadedFile?.name || null,
-            currentState.schema?.parameters || {},
-            'keep'
-          );
-          _handleImportResult(result, currentState.uploadedFile?.name || null);
+          // a stray drop can never clobber existing presets.
+          await importPresetFiles([selection.files[0]], 'keep');
         } catch (error) {
           showErrorToast({ title: 'Import Failed', message: error.message });
         }
@@ -14369,15 +14365,12 @@ if (rounded) {
 
     isLoadingPreset = false;
 
-    const applied = Object.keys(visiblePresetParams).length;
-    const total = Object.keys(preset.parameters).length;
-    if (applied < total) {
-      updateStatus(
-        `Loaded preset: ${preset.name} (${applied} of ${total} parameters applied)`
-      );
-    } else {
-      updateStatus(`Loaded preset: ${preset.name}`);
-    }
+    const { compatibleCount, totalPresetParams } = presetFit(preset);
+    updateStatus(
+      compatibleCount < totalPresetParams
+        ? `Loaded preset: ${preset.name} (${compatibleCount} of ${totalPresetParams} settings fit this model)`
+        : `Loaded preset: ${preset.name}`
+    );
   }
 
   function setCurrentPresetSelection(preset) {
@@ -14760,43 +14753,57 @@ if (rounded) {
     });
   }
 
-  // Handle the result from importAndMergePresets and refresh the UI
-  function _handleImportResult(result, _modelName) {
-    if (result.imported > 0 || result.skipped > 0) {
-      let message = `Imported ${result.imported} design${result.imported !== 1 ? 's' : ''}`;
-      if (result.skipped > 0) {
-        message += ` (${result.skipped} skipped: duplicate names)`;
-      }
-      if (result.errors?.length > 0) {
-        message += `\n\nErrors:\n${result.errors.join('\n')}`;
-      }
-      showErrorToast({ title: 'Import Complete', message });
-      updatePresetDropdown();
-      if (result.presets?.length > 0) {
-        const last = result.presets[result.presets.length - 1];
-        if (last?.id) setCurrentPresetSelection(last);
-      }
-      // Close and reopen the manage modal to reflect new list
-      const existingModal = document.querySelector('.preset-modal');
-      if (existingModal) {
-        closeModal(existingModal);
-        document.body.removeChild(existingModal);
-      }
-      showManagePresetsModal();
-    } else {
-      const errorMsg = result.errors?.length
-        ? `Import failed: ${result.errors.join('; ')}`
-        : 'No valid designs found in the selected file(s).';
-      showErrorToast({ title: 'Import Failed', message: errorMsg });
-    }
+  /** How many settings of a preset the open model has; hidden ones aside. */
+  function presetFit(preset) {
+    const { schema } = stateManager.getState();
+    return presetManager.analyzePresetCompatibility(
+      preset.parameters,
+      schema?.parameters || {},
+      Object.keys(schema?.hiddenParameters || {})
+    );
   }
 
   /**
-   * Show the Import / Export designs dialog.
+   * Import preset files, say what came of it and refresh the list.
+   * @param {File[]} files
+   * @param {string} conflictStrategy - As importAndMergePresets() takes it
+   */
+  async function importPresetFiles(files, conflictStrategy) {
+    const texts = await Promise.all(files.map((file) => file.text()));
+    const state = stateManager.getState();
+    const result = presetManager.importAndMergePresets(
+      texts,
+      presetModelKey(state) || null,
+      state.schema?.parameters || {},
+      conflictStrategy,
+      files.map((file) => file.name)
+    );
+    const notice = describePresetImport(result, result.presets.map(presetFit));
+    showToast({
+      ...notice,
+      // Counts to read, and maybe a file to look for: more time for those.
+      duration: notice.kind === 'error' ? 20000 : 8000,
+    });
+    if (result.imported === 0) return;
+
+    updatePresetDropdown();
+    // Close and reopen the manage modal to reflect new list
+    const existingModal = document.querySelector('.preset-modal');
+    if (existingModal) {
+      closeModal(existingModal);
+      document.body.removeChild(existingModal);
+    }
+    showManagePresetsModal({ afterImport: true });
+  }
+
+  /**
+   * Show the Import / Export Presets dialog.
    * @param {Object} [options]
    * @param {number} [options.afterDeleteIndex] - Where a preset was just
    *   deleted from the list: the list opens unfolded, focus on the row now in
    *   its place, so someone clearing out presets keeps their place.
+   * @param {boolean} [options.afterImport] - Opened again by an import: focus
+   *   is back on the Import button, clear of the notice in the corner.
    */
   function showManagePresetsModal(options = {}) {
     const state = stateManager.getState();
@@ -15104,89 +15111,47 @@ if (rounded) {
           if (!files || files.length === 0) return;
 
           try {
-            const currentState = stateManager.getState();
-            const currentModelName = currentState.uploadedFile?.name || null;
-            const paramSchema = currentState.schema?.parameters || {};
-
-            if (!currentModelName) {
-              const proceed = await showConfirmDialog(
-                'No model is currently loaded. Presets will be saved as "Unknown Model" and may not appear in the dropdown until you load a matching model.\n\nContinue with import?',
-                'Import Presets',
-                'Import',
-                'Cancel'
-              );
-              if (!proceed) return;
-            }
+            const chosen = Array.from(files);
 
             // Replace mode: confirm and clear existing presets first
-            if (importMode === 'replace' && currentModelName) {
-              const existing =
-                presetManager.getPresetsForModel(currentModelName) || [];
-              const realCount = existing.filter(
-                (p) => p.id !== 'design-defaults'
-              ).length;
-
-              // Reject if import files are empty to avoid silent data loss
-              const fileTexts = await Promise.all(
-                Array.from(files).map((f) => f.text())
-              );
-              const hasValidContent = fileTexts.some((t) => {
-                try {
-                  return !!JSON.parse(t);
-                } catch {
-                  return false;
-                }
-              });
-              if (!hasValidContent) {
+            if (importMode === 'replace') {
+              const texts = await Promise.all(chosen.map((f) => f.text()));
+              if (!texts.some((t) => readPresetFile(t).presets.length > 0)) {
                 showErrorToast({
-                  title: 'Invalid Import Data',
+                  title: 'No Presets Imported',
                   message:
-                    'The selected file(s) contain no valid preset data. Import canceled to protect your existing presets.',
+                    'There are no presets in what you chose. Your presets are kept.',
                 });
                 return;
               }
 
+              const modelKey = presetModelKey(stateManager.getState());
+              const realCount = presetManager
+                .getPresetsForModel(modelKey)
+                .filter((p) => p.id !== 'design-defaults').length;
               if (realCount > 0) {
                 const confirmed = await showConfirmDialog(
-                  `Replace all presets? This will permanently delete ${realCount} existing preset${realCount !== 1 ? 's' : ''} for "${currentModelName}". This cannot be undone.\n\nContinue?`,
+                  `Replace all presets? This will permanently delete ${realCount} existing preset${realCount !== 1 ? 's' : ''} for "${modelKey}". This cannot be undone.\n\nContinue?`,
                   'Replace All Presets',
                   'Replace all',
                   'Cancel',
                   { destructive: true }
                 );
                 if (!confirmed) return;
-                presetManager.clearPresetsForModel(currentModelName, {
+                presetManager.clearPresetsForModel(modelKey, {
                   preserveDefaults: true,
                 });
               }
-
-              // After clearing, import with overwrite strategy
-              const result = presetManager.importAndMergePresets(
-                fileTexts,
-                currentModelName,
-                paramSchema,
-                'overwrite'
-              );
-              _handleImportResult(result, currentModelName);
+              await importPresetFiles(chosen, 'overwrite');
               return;
             }
 
-            // Map UI modes to importAndMergePresets conflictStrategy
             // merge → 'keep' (skip duplicates by name)
             // copies → 'rename' (append (2), (3) suffix)
-            const conflictStrategy =
-              importMode === 'copies' ? 'rename' : 'keep';
-
-            const fileTexts = await Promise.all(
-              Array.from(files).map((f) => f.text())
+            await importPresetFiles(
+              chosen,
+              importMode === 'copies' ? 'rename' : 'keep'
             );
-            const result = presetManager.importAndMergePresets(
-              fileTexts,
-              currentModelName,
-              paramSchema,
-              conflictStrategy
-            );
-            _handleImportResult(result, currentModelName);
           } catch (error) {
             showErrorToast({ title: 'Import Failed', message: error.message });
           }
@@ -15202,7 +15167,9 @@ if (rounded) {
       }
     });
 
-    let focusTarget = modal.querySelector('.preset-modal-close');
+    let focusTarget = modal.querySelector(
+      options?.afterImport ? '[data-action="import"]' : '.preset-modal-close'
+    );
     const afterDelete = options?.afterDeleteIndex;
     if (Number.isInteger(afterDelete) && afterDelete >= 0) {
       const list = modal.querySelector('.preset-list-details');
@@ -15757,26 +15724,6 @@ if (rounded) {
     const preset = presetManager.loadPreset(presetModelKey(state), presetId);
 
     if (preset) {
-      // Log compatibility info (desktop OpenSCAD parity: silently skip extras)
-      const hiddenParamNames = new Set(
-        Object.keys(state.schema?.hiddenParameters || {})
-      );
-      const compatibility = presetManager.analyzePresetCompatibility(
-        preset.parameters,
-        state.schema?.parameters || state.schema,
-        [...hiddenParamNames]
-      );
-      if (
-        compatibility.extraParams.length > 0 ||
-        compatibility.missingParams.length > 0
-      ) {
-        console.info(
-          `[Preset] "${preset.name}": ${compatibility.compatibleCount} params applied, ` +
-            `${compatibility.extraParams.length} skipped (not in current file), ` +
-            `${compatibility.missingParams.length} kept at defaults (not in preset)`
-        );
-      }
-
       applyPresetParametersAndCompanions(preset);
       // Keep showing the preset name in dropdown (don't reset)
       // The dropdown will reset when parameters change (handled in onChange callback)
