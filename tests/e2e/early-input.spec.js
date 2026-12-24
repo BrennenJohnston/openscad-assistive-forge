@@ -97,6 +97,25 @@ test.describe('Before the app listens', () => {
     expect(await page.evaluate(() => window.__presses)).toBe(2);
   });
 
+  test('a question the app asks while it starts can be answered', async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        'openscad-forge-storage-prefs',
+        JSON.stringify({ allowLargeDownloads: false })
+      )
+    );
+    const letIn = await openHeld(page);
+    await page.locator('#fileInput').setInputFiles(CUBE);
+    letIn();
+    const ask = page.getByRole('alertdialog', { name: 'Download the engine?' });
+    await ask.getByRole('button', { name: 'Download' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.locator('#mainInterface')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => openName(page)).toBe('early-cube.scad');
+  });
+
   test('on a first visit the file opens after the dialog is answered', async ({
     page,
   }) => {

@@ -57,6 +57,9 @@
   function onClick(event) {
     var button = event.target.closest && event.target.closest('button');
     if (!button || button.disabled) return;
+    // Only the app opens a dialog, and it waits for the answer before it goes
+    // on: the question about the download on a phone's data connection.
+    if (button.closest('[role="dialog"], [role="alertdialog"]')) return;
     event.preventDefault();
     event.stopPropagation();
     hold(
