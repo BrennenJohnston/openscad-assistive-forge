@@ -262,7 +262,9 @@ test.describe('Tactile Map tile', () => {
         return n;
       }, png.toString('base64'));
     };
-    await expect.poll(grays, { timeout: 15_000 }).toBeGreaterThan(5000);
+    if (await hasWebGL(page)) {
+      await expect.poll(grays, { timeout: 15_000 }).toBeGreaterThan(5000);
+    }
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await goToStep(page, 5);
