@@ -412,7 +412,7 @@ export class RenderController {
 
         // Report WASM download starting (indeterminate)
         if (onProgress) {
-          onProgress(-1, 'Loading WASM module (~15-30MB)...');
+          onProgress(-1, 'Loading the engine...');
         }
 
         // Send init message

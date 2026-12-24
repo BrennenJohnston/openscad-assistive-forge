@@ -105,7 +105,7 @@ function screenIsCovered() {
  * Resolve once nothing is covering the page. All the coverers are appended
  * to and `remove()`d from document.body directly, never toggled by class, so
  * body's own childList is the whole signal — and this can be armed through a
- * 15-30MB engine download without watching every mutation the boot makes.
+ * engine download without watching every mutation the boot makes.
  *
  * @returns {Promise<void>}
  */

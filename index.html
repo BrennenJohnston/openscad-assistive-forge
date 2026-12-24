@@ -1523,7 +1523,7 @@
                     <summary>What you’ll learn</summary>
                     <ul class="role-path-tips" aria-label="What you'll learn">
                       <li>Where projects open and how saving works</li>
-                      <li>The ready-made Charm and Braille designers</li>
+                      <li>The Charm, Braille Card and Tactile Map designers</li>
                       <li>What Clear Cache does before you press it</li>
                       <li>The controls in the header</li>
                     </ul>
@@ -7556,7 +7556,6 @@
             </p>
             <h4>Managing Presets</h4>
             <ul class="features-list">
-              <li><strong>Rename</strong>: Update preset names for clarity</li>
               <li>
                 <strong>Delete</strong>: Remove presets you no longer need
               </li>
@@ -7569,23 +7568,27 @@
               Presets are stored per-file, so each model has its own set of
               saved configurations.
             </p>
-            <h4>Sort Designs</h4>
+            <h4>Sort Presets</h4>
             <ul class="features-list">
               <li>
-                <strong>Sort</strong> designs by name (A&#x2013;Z or Z&#x2013;A)
-                or by date created/modified in the Manage Designs panel.
+                <strong>Sort</strong>, beside the presets, orders them by name
+                (A&#x2013;Z or Z&#x2013;A) or by date created or modified.
               </li>
               <li>Sort preference is saved per browser session.</li>
             </ul>
             <h4>Import Modes</h4>
             <ul class="features-list">
               <li>
-                <strong>Merge</strong>: add imported designs to your existing
-                ones (default).
+                <strong>Merge</strong>: add the imported presets, and skip any
+                with the name of one you have (default).
               </li>
               <li>
-                <strong>Replace all</strong>: delete all existing designs for
-                the current model, then import. Always asks for confirmation.
+                <strong>Replace</strong>: delete all presets of the current
+                model, then import. Always asks for confirmation.
+              </li>
+              <li>
+                <strong>Import as copies</strong>: add every imported preset,
+                with a number after a name you already have.
               </li>
             </ul>
             <h4>Export Naming</h4>
@@ -7747,8 +7750,8 @@
                 dimensions.
               </li>
               <li>
-                Choose from common presets (Ender 3, Prusa MK4, CR-10, large
-                format) or enter custom mm values.
+                Choose a bed size from the list, each named with printers that
+                have it, or <strong>Custom</strong> to type your own in mm.
               </li>
               <li>
                 The grid updates immediately and the setting is remembered
@@ -7758,25 +7761,18 @@
             <h4>Screenshot Reference Image</h4>
             <ul class="features-list">
               <li>
-                Include a <code>screenshot.png</code> in your ZIP project and it
-                is automatically loaded as a reference overlay behind your
-                keyguard in the 3D preview.
+                A picture in your ZIP project, such as
+                <code>screenshot.png</code>, is in the list under
+                <strong>Reference Image</strong>. Choose it there and tick
+                <strong>Show overlay</strong> to see it behind your model.
               </li>
               <li>
-                Choose a tablet from the
-                <strong>Size to device</strong> dropdown to snap the overlay to
-                known screen dimensions.
-              </li>
-              <li>
-                If your SCAD file has <code>screen_width_mm</code> and
-                <code>screen_height_mm</code> parameters, the overlay resizes
-                automatically when you load the model.
+                Choose a tablet from <strong>Auto-size to tablet</strong> to
+                give the picture the size of that screen, or type its width and
+                height.
               </li>
             </ul>
-            <p>
-              The app is designed around a simple, repeatable workflow. A
-              progress indicator at the top shows where you are.
-            </p>
+            <p>The app is designed around a simple, repeatable workflow.</p>
             <h4>The 4-Step Flow</h4>
             <ol class="features-list">
               <li>
@@ -7839,8 +7835,8 @@
                 warning immediately.
               </li>
               <li>
-                A badge count on the Console button updates, and a live region
-                announces the warning to screen readers.
+                The number beside <strong>Console</strong> goes up, and a live
+                region announces the warning to screen readers.
               </li>
               <li>
                 Filter by Warnings in the Console panel to see only relevant
@@ -7881,8 +7877,8 @@
                 High Contrast mode)
               </li>
               <li>
-                <strong>Touch targets</strong>: Buttons meet a 44×44px minimum
-                size
+                <strong>Touch targets</strong>: On phones and tablets, controls
+                are at least 44 × 44 px
               </li>
             </ul>
             <h4>Screen Readers</h4>
@@ -7927,8 +7923,8 @@
                 📘 Full Accessibility Guide (opens in new tab)
               </a>
               <p class="features-note">
-                Full details, including tested screen reader/browser
-                combinations.
+                Full details, including what has been tested with a screen
+                reader and what has not.
               </p>
             </div>
           </div>
@@ -9601,12 +9597,13 @@ No console output yet. Generate a model to see output.</pre
                 <span id="firstVisitDescription"
                   >This app runs entirely in your browser.</span
                 >
-                All of your work stays on your device. No information is sent to
-                or collected by anyone else.
+                Your designs stay on your device. Only the map maker sends the
+                place you choose to map services, and only when you use its
+                buttons.
               </li>
               <li>
-                Your first render downloads the OpenSCAD engine, about 15 to 30
-                MB. It downloads once and is saved for your next visit.
+                Your first visit downloads about 5 MB, the OpenSCAD engine
+                included. It downloads once and is saved for your next visit.
               </li>
               <li>
                 Your work can be saved in your browser's storage. You can also
@@ -9633,16 +9630,16 @@ No console output yet. Generate a model to see output.</pre
               <details class="first-visit-note-row">
                 <summary>Browser based process</summary>
                 <p>
-                  This app runs entirely in your browser. All of your work stays
-                  on your device. No information is sent to or collected by
-                  anyone else.
+                  This app runs entirely in your browser. Your designs stay on
+                  your device. Only the map maker sends the place you choose to
+                  map services, and only when you use its buttons.
                 </p>
               </details>
               <details class="first-visit-note-row">
-                <summary>Initial download, about 15 to 30 MB</summary>
+                <summary>Initial download, about 5 MB</summary>
                 <p>
-                  Your first render downloads the OpenSCAD engine, about 15 to
-                  30 MB. It downloads once and is saved for your next visit.
+                  Your first visit downloads about 5 MB, the OpenSCAD engine
+                  included. It downloads once and is saved for your next visit.
                 </p>
               </details>
               <details class="first-visit-note-row">
@@ -9804,7 +9801,7 @@ No console output yet. Generate a model to see output.</pre
           <p class="features-note first-visit-learn-more">
             Learn more:
             <a
-              href="https://github.com/BrennenJohnston/openscad-assistive-forge/blob/main/README.md#how-it-works"
+              href="https://github.com/BrennenJohnston/openscad-assistive-forge/blob/main/README.md#what-it-does"
               target="_blank"
               rel="noopener noreferrer"
               >How it works (opens in new tab)</a

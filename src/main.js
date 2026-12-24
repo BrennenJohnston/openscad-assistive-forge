@@ -2288,6 +2288,7 @@ async function initApp() {
   // Smart Cache Clear Dialog
   async function showSmartCacheClearDialog() {
     try {
+      updateStorageDisplay();
       const storageInfo = await getDetailedStorageInfo();
 
       const modal = document.createElement('div');
@@ -6489,7 +6490,7 @@ async function initApp() {
       !(await engineFilesCached(DEFAULT_ENGINE_PATH))
     ) {
       downloadQuestion ??= showConfirmDialog(
-        'This app needs about 15 MB of files, once. You seem to be on a slow or metered connection. Download them now?',
+        'This app needs about 5 MB of files, once. You seem to be on a slow or metered connection. Download them now?',
         'Download the engine?',
         'Download',
         'Not now'
@@ -6614,6 +6615,8 @@ async function initApp() {
         // Expose WASM readiness as a DOM attribute so E2E tests
         // can wait for it without race-prone overlay checks.
         document.body.setAttribute('data-wasm-ready', 'true');
+        // The browser holds the engine's files from now on.
+        scheduleStorageUpdate();
         // Start memory usage polling
         startMemoryPolling();
         return true;
@@ -6682,7 +6685,7 @@ async function initApp() {
           </div>
           <span class="wasm-loading-progress-text"></span>
         </div>
-        <p class="wasm-loading-hint">This may take a moment on first load (~15-30MB download)</p>
+        <p class="wasm-loading-hint">This may take a moment on first load (about 5 MB to download)</p>
       </div>
     `;
 
