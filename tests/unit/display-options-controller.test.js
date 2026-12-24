@@ -48,6 +48,7 @@ vi.mock('../../src/js/storage-keys.js', async (importOriginal) => ({
 vi.mock('../../src/js/announcer.js', () => ({
   announceImmediate: vi.fn(),
 }));
+import { announceImmediate } from '../../src/js/announcer.js';
 
 function createMockGeometry() {
   return { dispose: vi.fn() };
@@ -682,6 +683,34 @@ describe('DisplayOptionsController — edges default state', () => {
     const ctrl = makeCtrl();
     ctrl.init();
     expect(ctrl.get('edges')).toBe(true);
+  });
+
+  it('leaves the edges off on a tactile map until they are turned on there, and keeps the choice for other models apart', () => {
+    document.body.innerHTML =
+      '<input type="checkbox" id="display-edges" /><input type="checkbox" id="display-axes" />';
+    const box = document.getElementById('display-edges');
+    const ctrl = makeCtrl();
+    ctrl.init();
+    const heard = [];
+    const listen = (e) => heard.push(e.detail);
+    document.addEventListener('display-option-change', listen);
+    announceImmediate.mockClear();
+    ctrl.setOnMap(true);
+    expect(ctrl.get('edges')).toBe(false);
+    expect(box.checked).toBe(false);
+    expect(heard).toEqual([{ option: 'edges', enabled: false }]);
+    ctrl.setOnMap(false);
+    expect(ctrl.get('edges')).toBe(true);
+    expect(announceImmediate).not.toHaveBeenCalled();
+    ctrl.setOnMap(true);
+    ctrl.set('edges', true);
+    ctrl.setOnMap(false);
+    ctrl.set('edges', false);
+    ctrl.setOnMap(true);
+    expect(ctrl.get('edges')).toBe(true);
+    ctrl.setOnMap(false);
+    expect(ctrl.get('edges')).toBe(false);
+    document.removeEventListener('display-option-change', listen);
   });
 
   it('leaves the other helpers off by default', () => {

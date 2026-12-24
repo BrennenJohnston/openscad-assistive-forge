@@ -5448,6 +5448,7 @@ class MapPanel {
       ];
     };
     pm.setHeightBands(this.heightBandsOf);
+    this.getDisplayOptions?.()?.setOnMap?.(true);
   }
 
   /**
@@ -5551,6 +5552,7 @@ class MapPanel {
     this.paper = null;
     this.syncPaper();
     this.previewManager()?.setHeightBands?.(null);
+    this.getDisplayOptions?.()?.setOnMap?.(false);
     // The next panel starts on its first set, as its radios say.
     setLibrary(null);
     setActiveSet(BUILT_IN_SETS[0].key);

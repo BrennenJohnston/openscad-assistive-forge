@@ -12,7 +12,7 @@ import { svgToDataUrl } from '../svg-text-encoding.js';
 import { ringsToPathData } from '../ring-geometry.js';
 import { keyLabel } from './key-layout.js';
 import { KEY_BED_GAP_MM } from './key-beds.js';
-import { plateLevelsSvg, titleLabel } from './plate-tiling.js';
+import { plateLevelsSvg, sizeMm, titleLabel } from './plate-tiling.js';
 import { levelsSvgFromRings } from './levels-svg.js';
 import { plateRows, rowsText } from './sheet.js';
 import { leadRows, wedgeRows } from './identifiers.js';
@@ -348,9 +348,9 @@ export function plateGridSvg({ rings, layout, size, bedName, marks = [] }) {
   }
   const titles = (layout.titlePlates || []).length;
   const caption =
-    `${bedName}: ${layout.rows} x ${layout.cols} plates of ${layout.plateW} x ${layout.plateH} mm` +
+    `${bedName}: ${layout.rows} x ${layout.cols} plates of ${sizeMm(layout.plateW, layout.plateH)}` +
     (titles
-      ? `, and ${titles === 1 ? 'a title plate' : `${titles} title plates`} of ${layout.titlePlates[0].w} x ${layout.titlePlates[0].h} mm above`
+      ? `, and ${titles === 1 ? 'a title plate' : `${titles} title plates`} of ${sizeMm(layout.titlePlates[0].w, layout.titlePlates[0].h)} above`
       : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w + 40}" height="${h + 70}" viewBox="-20 -20 ${w + 40} ${h + 70}">` +
@@ -485,7 +485,7 @@ export function readmeText({
   const titles = layout.titlePlates || [];
   const titleNote = titles.length
     ? `The title prints on ${titles.length === 1 ? 'a plate of its own' : `${titles.length} plates of its own`}, ` +
-      `${titles.map((p) => titleLabel(p.id)).join(', ')}, ${titles[0].w} x ${titles[0].h} mm, above row A. `
+      `${titles.map((p) => titleLabel(p.id)).join(', ')}, ${sizeMm(titles[0].w, titles[0].h)}, above row A. `
     : '';
   const blanks = blankTitles.filter((id) => titles.some((p) => p.id === id));
   const them = blanks.length === 1 ? 'it' : 'them';
@@ -503,7 +503,7 @@ export function readmeText({
       : '') +
     (lead ? `${lead}\n` : '') +
     `${mapName}: ${n} ${n === 1 ? 'plate' : 'plates'} for a ${bedName} bed, ` +
-    `each ${layout.plateW} x ${layout.plateH} mm` +
+    `each ${sizeMm(layout.plateW, layout.plateH)}` +
     (trimMm
       ? `, trimmed to the shapes with a ${trimMm} mm margin${numbersInMargin ? ', wider at the sides that hold numbers' : ''}. `
       : '. ') +
@@ -511,7 +511,7 @@ export function readmeText({
     titleNote +
     blankNote +
     'Lay them out as the grid reads, row A at the top, column 1 at the left, ' +
-    `and glue them edge to edge onto a backing board of ${size.w} x ${size.h} mm. ` +
+    `and glue them edge to edge onto a backing board of ${sizeMm(size.w, size.h)}. ` +
     `Levels, measured from the underside: base ${mm(heights.base)} mm, ` +
     `then ${heights.tops.map(mm).join(', ')} mm. ` +
     (labels
