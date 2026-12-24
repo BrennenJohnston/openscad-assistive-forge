@@ -2818,6 +2818,41 @@ describe('the map data row', () => {
     });
   });
 
+  it('uses a custom scale at once: the frame, the size line and the sentence follow it, and a ratio past the range is held, shown and said', async () => {
+    await pickPlace();
+    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    const custom = document.getElementById('tactileMapScaleCustom');
+    const sentence = () =>
+      document.getElementById('tactileMapScale-custom-sentence').textContent;
+    const type = (value) => {
+      custom.value = value;
+      custom.dispatchEvent(new Event('input', { bubbles: true }));
+      custom.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    document.getElementById('tactileMapSteps-next').click();
+    chooseScale('custom');
+    type('750');
+    expect(panel.coverNow().widthM).toBe(360);
+    expect(panel.refs.size.result.textContent).toContain('about 1:750:');
+    expect(sentence()).toMatch(/^360 m across on this plate\./);
+    expect(announce).toHaveBeenLastCalledWith(sentence(), expect.anything());
+
+    type('50');
+    expect(custom.value).toBe('200');
+    expect(sentence()).toMatch(
+      /^A custom scale can be from 1 to 200 to 1 to 10,000\. 1 to 200 is used\. 96 m across/
+    );
+    expect(announce).toHaveBeenLastCalledWith(sentence(), expect.anything());
+    type('99999');
+    expect(custom.value).toBe('10000');
+    expect(sentence()).toContain('1 to 10,000 is used.');
+    expect(panel.coverNow().widthM).toBe(4800);
+    type('');
+    expect(custom.value).toBe('1500');
+    type('800');
+    expect(sentence()).toMatch(/^384 m across/);
+  });
+
   it('offers the scales by the ground they fit, A block ticked, each saying what it fits on the plate; a custom ratio from 200 to 10000; the detail tiers; the attribution link', () => {
     expect(document.querySelector('#tactileMapScale legend').textContent).toBe(
       'Map scale'
