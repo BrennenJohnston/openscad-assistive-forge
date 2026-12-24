@@ -1174,6 +1174,66 @@ test.describe('the review map held sideways, 667 x 375', () => {
     await expect(own).toBeHidden();
   });
 
+  test('the row shows an arrow at each edge it has more past', async ({
+    page,
+  }) => {
+    await routeServices(page);
+    await openRouteMap(page);
+    const row = page.locator('.map-review-toolbar');
+    await expect(row).toHaveAttribute('data-more', 'end');
+    /** How many light pixels stand in the middle of the row's given edge. */
+    const arrowAt = async (side) => {
+      const b = await row.boundingBox();
+      const png = await page.screenshot({
+        clip: {
+          x: side === 'end' ? b.x + b.width - 24 : b.x,
+          y: b.y + b.height / 2 - 8,
+          width: 24,
+          height: 16,
+        },
+      });
+      return page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const px = g.getImageData(0, 0, img.width, img.height).data;
+        // The arrow alone: the outer 8 px on either side of it are ground.
+        let light = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 200) light++;
+        return light / (px.length / 4);
+      }, png.toString('base64'));
+    };
+    expect(await arrowAt('end')).toBeGreaterThan(0.1);
+    await row.evaluate((el) => (el.scrollLeft = 40));
+    await expect(row).toHaveAttribute('data-more', 'start end');
+    expect(await arrowAt('start')).toBeGreaterThan(0.1);
+    await row.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+    await expect(row).toHaveAttribute('data-more', 'start');
+    // Reached by Tab from the other end, each button stands clear of them.
+    await row.evaluate((el) => {
+      el.scrollLeft = 0;
+      el.querySelector('.btn').focus();
+    });
+    const count = await row.locator('.btn:visible').count();
+    for (let i = 1; i < count; i++) {
+      await page.keyboard.press('Tab');
+      const clear = await row.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const b = document.activeElement.getBoundingClientRect();
+        const more = el.dataset.more ?? '';
+        return {
+          name: document.activeElement.textContent,
+          left: b.left - r.left >= (more.includes('start') ? 20 : 0),
+          right: r.right - b.right >= (more.includes('end') ? 20 : 0),
+        };
+      });
+      expect(clear).toMatchObject({ left: true, right: true });
+    }
+  });
+
   test('fits the routes again when the Customizer closes, until the map is moved', async ({
     page,
   }) => {

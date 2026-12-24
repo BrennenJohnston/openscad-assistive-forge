@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   PerspectiveCamera,
+  OrthographicCamera,
   BoxGeometry,
   Mesh,
   Vector3,
@@ -915,6 +916,76 @@ describe('PreviewManager', () => {
       expect(directionAfter.angleTo(directionBefore)).toBeLessThan(1e-6)
       // A 10mm cube at 45deg fits from ~21mm away, nowhere near 400.
       expect(manager.camera.position.distanceTo(MODEL_CENTER)).toBeLessThan(60)
+    })
+
+    // A phone held upright shows a preview about half as wide as it is tall.
+    describe.each([
+      ['a phone held upright', 0.53],
+      ['a wide window', 1.6],
+    ])('in %s', (_name, aspect) => {
+      const SIZES = [
+        [120, 80, 40],
+        [180, 60, 12],
+        [10, 10, 60],
+      ]
+      const ways = {
+        'a model that opens': (m) => m.fitCameraToModel(),
+        'View All': (m) => m.viewAllCamera(),
+        'the Front view': (m) => m.setCameraView('front'),
+        'the Top view': (m) => m.setCameraView('top'),
+        'the Diagonal view': (m) => m.setCameraView('diagonal'),
+      }
+      function framed(size, way, projection) {
+        const manager = makeManager()
+        manager.camera.up.set(...PreviewManager.WORLD_UP)
+        manager.camera.aspect = aspect
+        manager.camera.updateProjectionMatrix()
+        manager.mesh = new Mesh(new BoxGeometry(...size), new MeshPhongMaterial())
+        manager.mesh.position.copy(MODEL_CENTER)
+        manager.mesh.updateMatrixWorld(true)
+        if (projection === 'orthographic') {
+          manager.projectionMode = 'orthographic'
+          manager.orthoCamera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10000)
+          manager.orthoCamera.up.set(...PreviewManager.WORLD_UP)
+          manager.orthoCamera.position.copy(manager.camera.position)
+        }
+        way(manager)
+        const camera = manager.getActiveCamera()
+        camera.updateMatrixWorld(true)
+        let wide = 0
+        let tall = 0
+        for (let i = 0; i < 8; i++) {
+          const corner = new Vector3(
+            ((i & 1 ? 1 : -1) * size[0]) / 2,
+            ((i & 2 ? 1 : -1) * size[1]) / 2,
+            ((i & 4 ? 1 : -1) * size[2]) / 2
+          )
+            .add(MODEL_CENTER)
+            .project(camera)
+          wide = Math.max(wide, Math.abs(corner.x))
+          tall = Math.max(tall, Math.abs(corner.y))
+        }
+        return { wide, tall }
+      }
+
+      it.each(
+        Object.entries(ways).flatMap(([name, way]) =>
+          ['perspective', 'orthographic'].map((projection) => [name, projection, way])
+        )
+      )('%s is wholly in view (%s)', (_way, projection, way) => {
+        for (const size of SIZES) {
+          const { wide, tall } = framed(size, way, projection)
+          expect(wide, `${size} across`).toBeLessThanOrEqual(0.901)
+          expect(tall, `${size} up and down`).toBeLessThanOrEqual(1)
+        }
+      })
+    })
+
+    it('a wide window keeps the distance the model\'s size alone sets', () => {
+      const manager = makeManager()
+      manager.fitCameraToModel()
+      const byHeight = ((10 * 1.8) / 2 / Math.tan((45 * Math.PI) / 360))
+      expect(manager.camera.position.distanceTo(MODEL_CENTER)).toBeCloseTo(byHeight, 6)
     })
 
     it('viewAllCamera and resetCamera leave the camera in different places', () => {

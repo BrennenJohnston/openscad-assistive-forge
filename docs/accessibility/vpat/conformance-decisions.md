@@ -74,7 +74,7 @@
 | 1.4.3 | Contrast (Minimum) | Supports | E2E tests + Code audit | Radix Colors palette meets 4.5:1 for text, 3:1 for UI elements. axe-core contrast checks pass across all four themes. HC mode achieves 7:1 (AAA). |
 | 1.4.4 | Resize Text | Supports | Code audit | All text uses relative units (rem/em). Layout adapts at 200% zoom. No text clipping observed. |
 | 1.4.5 | Images of Text | Supports | Code audit | No images of text used. All text is real text. Logo image has alt text. |
-| 1.4.10 | Reflow | Partially Supports | Code audit | Responsive layout reflows at 320px CSS width. 3D preview canvas and Monaco editor may require horizontal scrolling at very narrow widths. Parameter panel and welcome screen fully reflow. |
+| 1.4.10 | Reflow | Partially Supports | Browser test (`tests/e2e/zoomed-page.spec.js`) | The main screens walked by Tab and mouse at 320 x 256 px: one page that scrolls up and down, nothing cut or covered. The code editor and the drawing editor's picture scroll in boxes of their own. |
 | 1.4.11 | Non-text Contrast | Supports | Code audit | Focus indicators use 3px ring with `--color-focus` (sufficient contrast). Buttons have visible borders. Icons use `currentColor`. All checked with axe-core. |
 | 1.4.12 | Text Spacing | Not Evaluated | | Requires manual testing with overridden letter-spacing (0.12em), word-spacing (0.16em), line-height (1.5), and paragraph spacing (2em). |
 | 1.4.13 | Content on Hover or Focus | Supports | Code audit | Help tooltips are dismissible with Escape, persistent until dismissed, hoverable. `aria-describedby` links buttons to tooltip content. |

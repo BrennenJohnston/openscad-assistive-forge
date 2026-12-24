@@ -188,6 +188,10 @@ export function initDrawerController() {
     } else if (target.top < top) {
       drawer.scrollTop -= top - target.top;
     }
+    // In a very low window the whole page scrolls (layout.css), not the sheet.
+    if (getComputedStyle(drawer).position === 'static') {
+      first.scrollIntoView({ block: 'center' });
+    }
   }
 
   /**
