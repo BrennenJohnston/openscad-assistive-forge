@@ -109,4 +109,4 @@ PWA mode gives full-screen experience and offline support after initial load.
 
 ## Accessibility
 
-VoiceOver (iOS) and TalkBack (Android) work. High contrast mode, scalable text, and touch targets are all supported.
+The app is built for VoiceOver (iOS) and TalkBack (Android); a listening run with them has not been done yet. High contrast mode, scalable text, and touch targets are all supported.
