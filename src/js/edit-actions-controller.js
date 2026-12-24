@@ -35,7 +35,8 @@ export class EditActionsController {
    * @param {Object} [options]
    * @param {Function} [options.getPreviewManager] - () => PreviewManager
    * @param {Function} [options.getErrorLogPanel]  - () => ErrorLogPanel
-   * @param {Function} [options.onJumpToLine]       - (file, line) => void
+   * @param {Function} [options.onJumpToLine]       - (file, line) => false
+   *   when the line is in a file the editor does not hold
    * @param {Function} [options.onFontSizeChange]   - (size: number) => void
    */
   constructor(options = {}) {
@@ -201,9 +202,12 @@ export class EditActionsController {
     if (this._errorIndex < 0) this._errorIndex = navigable.length - 1;
 
     const entry = navigable[this._errorIndex];
-    this.onJumpToLine(entry.file, entry.line);
+    const here = this.onJumpToLine(entry.file, entry.line) !== false;
     const pos = `${this._errorIndex + 1} of ${navigable.length}`;
-    announceImmediate(`Error ${pos}, line ${entry.line}: ${entry.message}`);
+    const place = here ? '' : ` of ${entry.file.split(/[\\/]/).pop()}`;
+    announceImmediate(
+      `Error ${pos}, line ${entry.line}${place}: ${entry.message}`
+    );
   }
 
   // ---------------------------------------------------------------------------

@@ -95,9 +95,11 @@ export function projectStem(modelName) {
     .toLowerCase();
 }
 
-/** Today, as the date in a file name. */
+/** Today, as the date in a file name: the person's own day, not UTC's. */
 export function todayStamp() {
-  return new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
 /**

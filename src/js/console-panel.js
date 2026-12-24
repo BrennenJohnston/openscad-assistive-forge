@@ -10,6 +10,7 @@
  */
 
 import { announceError, announceImmediate } from './announcer.js';
+import { todayStamp } from './download.js';
 import { showErrorToast } from './error-translator.js';
 import { escapeHtml } from './html-utils.js';
 
@@ -869,7 +870,7 @@ export class ConsolePanel {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `openscad-console-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `openscad-console-${todayStamp()}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
