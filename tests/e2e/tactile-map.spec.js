@@ -13,7 +13,7 @@ import AxeBuilder from '@axe-core/playwright';
 import JSZip from 'jszip';
 import { PNG } from 'pngjs';
 import { parseSTL } from '../../scripts/parity/stl-stats.mjs';
-import { skipWithoutWebGL } from './helpers/webgl.js';
+import { hasWebGL, skipWithoutWebGL } from './helpers/webgl.js';
 
 const ALLOWED_AXE_VIOLATIONS = [];
 const WASM_READY_TIMEOUT = 180_000;
