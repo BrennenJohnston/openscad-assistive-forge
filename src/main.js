@@ -4011,24 +4011,58 @@ async function initApp() {
     renderForExport: _renderForExport,
   });
 
+  /**
+   * Open the design again with the values its code gives. Changed settings
+   * are asked about first, and stay one Undo away, except where the design
+   * has a panel: a new panel cannot take back what was typed in the old one.
+   * @returns {Promise<boolean>} False when there is nothing open, or the
+   *   person kept their changes
+   */
+  async function reloadDesign() {
+    const state = stateManager.getState();
+    if (!state.uploadedFile) return false;
+    const before = state.parameters;
+    const { parameters: ownValues, panel } = stateManager.projectSettings();
+    const changed = Object.keys(ownValues).length > 0;
+    if (changed || (panel && stateManager.hasUnsavedWork())) {
+      const confirmed = await showConfirmDialog(
+        panel
+          ? 'This opens the design again as it was at the start. What you typed, chose or drew since then is lost. You cannot undo this action.'
+          : 'This opens the design again and sets every parameter to its default value. You can undo this action.',
+        'Reload the design?',
+        'Reload',
+        'Keep Changes'
+      );
+      if (!confirmed) return false;
+    }
+    // 'reload': the same file again, so the camera stays and the
+    // quick-access question is not asked a second time.
+    await fileHandler.handleFile(
+      null,
+      state.uploadedFile.content,
+      state.projectFiles || null,
+      state.mainFilePath || null,
+      'reload',
+      state.uploadedFile.name
+    );
+    if (changed && !panel) {
+      stateManager.recordParameterState(before);
+    }
+    return true;
+  }
+
+  async function reloadAndPreview() {
+    if (await fileActionsController.onReload()) {
+      autoPreviewController?.onParameterChange(
+        stateManager.getState().parameters
+      );
+    }
+  }
+
   // Initialize file actions controller (New, Reload, Save, Save As, Export Image, Recent)
   const fileActionsController = getFileActionsController({
     onNew: () => void startNewProject(),
-    onReload: () => {
-      const state = stateManager.getState();
-      if (state.uploadedFile) {
-        // 'reload': the same file again, so the camera stays and the
-        // quick-access question is not asked a second time.
-        fileHandler.handleFile(
-          null,
-          state.uploadedFile.content,
-          state.projectFiles || null,
-          state.mainFilePath || null,
-          'reload',
-          state.uploadedFile.name
-        );
-      }
-    },
+    onReload: reloadDesign,
     onSave: () => _saveCurrentProject('Project saved'),
     onSaveAs: async () => {
       const state = stateManager.getState();
@@ -4995,16 +5029,7 @@ async function initApp() {
         label: 'Reload and Preview',
         enabled: hasFile,
         tooltip: hasFile ? undefined : 'Open a file first',
-        handler: () => {
-          fileActionsController.onReload();
-          setTimeout(() => {
-            if (autoPreviewController) {
-              autoPreviewController.onParameterChange(
-                stateManager.getState().parameters
-              );
-            }
-          }, 200);
-        },
+        handler: reloadAndPreview,
       },
       {
         type: 'action',
@@ -16813,17 +16838,7 @@ if (rounded) {
 
   keyboardConfig.on('preview', previewNow);
 
-  keyboardConfig.on('reloadAndPreview', () => {
-    const state = stateManager.getState();
-    if (state.uploadedFile) {
-      fileActionsController.onReload();
-      if (autoPreviewController) {
-        autoPreviewController.onParameterChange(
-          stateManager.getState().parameters
-        );
-      }
-    }
-  });
+  keyboardConfig.on('reloadAndPreview', reloadAndPreview);
 
   // The same stop as the Cancel button, which only a Generate shows. A
   // preview has no Cancel and nothing to fall back to: stopped, it would say
