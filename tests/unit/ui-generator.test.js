@@ -4,6 +4,7 @@ import { extractParameters } from '../../src/js/parser.js';
 import {
   renderParameterUI,
   setLimitsUnlocked,
+  setParameterValue,
   areLimitsUnlocked,
   getAllDefaults,
   getDefaultValue,
@@ -12,6 +13,7 @@ import {
   setGalleryOptions,
   clearGalleryOptions,
   setEditorDoorExclusions,
+  setModelFileReader,
   appendUserSvgToGallery,
   getSvgPrepMetadata,
   setSvgPrepMetadata,
@@ -979,10 +981,118 @@ describe('UI Generator', () => {
       // Unlock and set value outside normal range
       setLimitsUnlocked(true);
       slider.value = 150;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(onChange.mock.lastCall[0].test_value).toBe(150);
 
-      // Now restore limits - value should be clamped
+      // Now restore limits - value should be clamped, in both boxes and in use
       setLimitsUnlocked(false);
       expect(parseFloat(slider.value)).toBeLessThanOrEqual(100);
+      expect(container.querySelector('.slider-spinbox').value).toBe('100');
+      expect(onChange.mock.lastCall[0].test_value).toBe(100);
+    });
+
+    describe('a typed number', () => {
+      const range = { type: 'number', default: 50, minimum: 10, maximum: 100, unit: 'mm' };
+      const setUp = (param) => {
+        const onChange = vi.fn();
+        renderParameterUI(
+          buildParams({ params: [{ name: 'width', ...param }] }),
+          container,
+          onChange,
+          {}
+        );
+        const box = container.querySelector('input[type="number"]');
+        return {
+          box,
+          onChange,
+          type(value) {
+            box.value = value;
+            box.dispatchEvent(new Event('input', { bubbles: true }));
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+          },
+          note: () => container.querySelector('.param-limit-note')?.textContent,
+        };
+      };
+
+      it.each(['slider', 'input'])('is held to the limit, and the line under the box says so (%s)', (uiType) => {
+        const { box, onChange, type, note } = setUp({ ...range, uiType });
+
+        type('500');
+        expect(box.value).toBe('100');
+        expect(onChange.mock.lastCall[0].width).toBe(100);
+        expect(note()).toBe('The highest value is 100 mm, so 500 became 100.');
+        expect(box.getAttribute('aria-describedby')).toContain(
+          container.querySelector('.param-limit-note').id
+        );
+        expect(document.querySelectorAll('.param-control.out-of-range')).toHaveLength(0);
+
+        type('3');
+        expect(onChange.mock.lastCall[0].width).toBe(10);
+        expect(note()).toBe('The lowest value is 10 mm, so 3 became 10.');
+
+        type('70');
+        expect(onChange.mock.lastCall[0].width).toBe(70);
+        expect(note()).toBeUndefined();
+        expect(box.getAttribute('aria-describedby') || '').not.toContain('limit-note');
+      });
+
+      it.each(['slider', 'input'])('that was cleared comes back, and nothing changes (%s)', (uiType) => {
+        const { box, onChange, type, note } = setUp({ ...range, uiType });
+        type('70');
+        onChange.mockClear();
+        type('');
+        expect(box.value).toBe('70');
+        expect(onChange).not.toHaveBeenCalled();
+        expect(note()).toBe('A number is needed here, so it is 70 again.');
+      });
+
+      it('for a whole-number setting shows the number that is used', () => {
+        const { box, onChange, type, note } = setUp({ ...range, type: 'integer', uiType: 'input' });
+        type('20.7');
+        expect(box.value).toBe('20');
+        expect(onChange.mock.lastCall[0].width).toBe(20);
+        expect(note()).toBe('Only whole numbers work here, so 20.7 became 20.');
+      });
+
+      it('goes past the limit when the limits are unlocked, or when the design itself starts there', () => {
+        const locked = setUp({ ...range, default: 5, uiType: 'slider' });
+        locked.type('70');
+        locked.type('5');
+        expect(locked.onChange.mock.lastCall[0].width).toBe(5);
+
+        setLimitsUnlocked(true);
+        const free = setUp({ ...range, uiType: 'slider' });
+        free.type('150');
+        expect(free.onChange.mock.lastCall[0].width).toBe(150);
+        expect(free.note()).toBeUndefined();
+        setLimitsUnlocked(false);
+      });
+
+      it('set by the app itself is left alone', () => {
+        const { box, onChange, note } = setUp({ ...range, uiType: 'input' });
+        setParameterValue('width', 130);
+        expect(box.value).toBe('130');
+        expect(onChange.mock.lastCall[0].width).toBe(130);
+        expect(note()).toBeUndefined();
+      });
+
+      it('in a list of numbers is held to the limit of its own box', () => {
+        const { box, onChange, type, note } = setUp({
+          type: 'vector',
+          uiType: 'vector',
+          default: [20, 30],
+          minimum: 0,
+          maximum: 50,
+          components: [{ value: 20, label: 'X' }, { value: 30, label: 'Y' }],
+        });
+        type('80');
+        expect(box.value).toBe('50');
+        expect(onChange.mock.lastCall[0].width).toEqual([50, 30]);
+        expect(note()).toBe('The highest value is 50, so 80 became 50.');
+        type('');
+        expect(box.value).toBe('50');
+        expect(onChange.mock.lastCall[0].width).toEqual([50, 30]);
+      });
     });
 
     it('unlocks number input limits when setLimitsUnlocked(true) is called', () => {
@@ -3361,5 +3471,66 @@ describe('the drawing editor door', () => {
     expect(container.querySelector('.svg-prep-door').hidden).toBe(true);
     options.onClose();
     expect(document.activeElement).toBe(headerDoor);
+  });
+
+  describe('on a model that brings its own drawing', () => {
+    const STAR = '<svg><path d="M0 0h2v2z"/></svg>';
+    const lastOpened = () => {
+      const { results } = vi.mocked(createSvgPrepWorkspace).mock;
+      return results
+        .flatMap((r) => r.value?.open?.mock.calls ?? [])
+        .at(-1)?.[0];
+    };
+    const schema = (...files) =>
+      buildParams({
+        params: files.map(([name, value]) => ({
+          name,
+          type: 'file',
+          default: value,
+          uiType: 'file',
+          acceptedExtensions: ['svg', 'png'],
+        })),
+      });
+
+    beforeEach(() => {
+      vi.mocked(analyzeSvg).mockReturnValue({
+        status: 'ready',
+        recommendation: 'pass_through',
+        elements: [{ type: 'path' }],
+        warnings: [],
+      });
+    });
+    afterEach(() => setModelFileReader(null));
+
+    it('opens on that drawing, and the design keeps its file', async () => {
+      const read = vi.fn((path) => (path === 'art/star.svg' ? STAR : null));
+      setModelFileReader(read);
+      const onChange = vi.fn();
+      renderParameterUI(
+        schema(['design_file', 'art/star.svg']),
+        container,
+        onChange,
+        {}
+      );
+      headerDoor.click();
+      await vi.waitFor(() => expect(lastOpened()).toBe(STAR), {
+        timeout: 8000,
+      });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('the header opens the control that holds a drawing, not the empty one before it', async () => {
+      setModelFileReader((path) => (path === 'star.svg' ? STAR : null));
+      renderParameterUI(
+        schema(['picture_file', ''], ['design_file', 'star.svg']),
+        container,
+        vi.fn(),
+        {}
+      );
+      headerDoor.click();
+      await vi.waitFor(() => expect(lastOpened()).toBe(STAR), {
+        timeout: 8000,
+      });
+    });
   });
 });

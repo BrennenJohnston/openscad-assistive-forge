@@ -21,7 +21,12 @@ test.describe('The update banner on a production build', () => {
         localStorage.setItem('openscad-forge-first-visit-seen', 'true');
         localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
       });
-      await page.goto('/');
+      // With a project open: on the Main Page a page that learns of a new
+      // version reloads by itself, and no banner stays to press.
+      await page.goto('/?example=simple-box');
+      await expect(page.locator('.param-control').first()).toBeAttached({
+        timeout: 60_000,
+      });
       await page.waitForFunction(
         () => !!navigator.serviceWorker?.controller,
         null,
@@ -34,7 +39,9 @@ test.describe('The update banner on a production build', () => {
         SW,
         original.replace(match[0], `const CACHE_VERSION = '${match[1]}-next'`)
       );
-      await page.reload();
+      await page.evaluate(async () =>
+        (await navigator.serviceWorker.ready).update()
+      );
       await expect(page.locator('#updateBanner')).toBeVisible({
         timeout: 30_000,
       });

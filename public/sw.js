@@ -194,6 +194,9 @@ const MAX_WASM_CACHE_ENTRIES = 6; // openscad.js + openscad.wasm + INTEGRITY.jso
 // The sound sets alone are a hundred files; the trim must leave them room.
 const MAX_GENERAL_CACHE_ENTRIES = 400;
 
+/** The files to keep for offline use, written by the build. */
+const OFFLINE_LIST = '/offline-files.json';
+
 /**
  * The shell's own files: the page, this worker, and the built assets the
  * page names. The trim never removes them: a page whose stylesheet or script
@@ -311,8 +314,18 @@ async function trimCache(cacheName, maxEntries) {
   const keys = await cache.keys();
   if (keys.length <= maxEntries) return;
 
-  // Delete oldest entries (first inserted), never the shell's own files
-  const expendable = keys.filter((key) => !isShellFile(key.url));
+  // Delete oldest entries (first inserted), never the shell's own files nor
+  // the ones kept for offline use: a library can bring hundreds of files.
+  const list = await cache.match(OFFLINE_LIST);
+  const offline = new Set(
+    (list ? await list.json() : []).map((file) => new URL(file, self.location.origin).href)
+  );
+  const expendable = keys.filter(
+    (key) =>
+      !isShellFile(key.url) &&
+      !offline.has(key.url) &&
+      new URL(key.url).pathname !== OFFLINE_LIST
+  );
   const toDelete = Math.min(expendable.length, keys.length - maxEntries);
   for (let i = 0; i < toDelete; i++) {
     await cache.delete(expendable[i]);
@@ -426,9 +439,53 @@ async function networkFirst(request, clientId) {
 }
 
 /**
+ * Keep every file of the build's offline list that is not kept yet: the
+ * engine, the examples, the parts of the app they open, the braille tables.
+ * The page asks for it once its engine has started, so nothing of a first
+ * visit waits for it. A connection lost half way leaves the rest for the next
+ * visit.
+ */
+const OFFLINE_FILES_AT_ONCE = 4;
+
+async function keepForOffline() {
+  const list = await fetch(OFFLINE_LIST, { cache: 'no-store' });
+  if (!list.ok) throw new Error(`${OFFLINE_LIST}: HTTP ${list.status}`);
+  // Read before it is kept: while a deploy spreads the host can answer a
+  // missing list with the app's page.
+  const files = await list.clone().json();
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(OFFLINE_LIST, list);
+  let kept = 0;
+
+  const keepNext = async () => {
+    while (files.length > 0) {
+      const request = new Request(new URL(files.shift(), self.location.origin));
+      if (await cache.match(request)) continue;
+      const response = await fetch(request);
+      if (response.status !== 200 || isFallbackHtml(request, response)) {
+        console.warn('[Service Worker] Not there to keep:', request.url);
+        continue;
+      }
+      await cache.put(request, response);
+      kept += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: OFFLINE_FILES_AT_ONCE }, keepNext));
+  console.log(`[Service Worker] ${kept} files kept for offline use`);
+}
+
+/**
  * Message handler for cache management
  */
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'KEEP_FOR_OFFLINE') {
+    event.waitUntil(
+      keepForOffline().catch((error) => {
+        console.warn('[Service Worker] Not everything is kept for offline use yet:', error);
+      })
+    );
+  }
+
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }

@@ -12,7 +12,12 @@
  * @license GPL-3.0-or-later
  */
 
-import { createFocusTrap, disableKeepingFocus, setBusy } from './focus-trap.js';
+import {
+  createDocumentFocusTrap,
+  disableKeepingFocus,
+  setBusy,
+  takesFocus,
+} from './focus-trap.js';
 import { getUIModeController } from './ui-mode-controller.js';
 import { announceImmediate, announceError } from './announcer.js';
 import { backGuardAnsweredPop } from './back-guard.js';
@@ -98,7 +103,9 @@ function findScrollableParent(element) {
       overflowY === 'auto' ||
       overflowY === 'scroll' ||
       overflowX === 'auto' ||
-      overflowX === 'scroll'
+      overflowX === 'scroll' ||
+      // Held still by the tour itself, for the step before.
+      parent.classList.contains('tutorial-scroll-locked')
     ) {
       // Check if it actually has scrollable content
       if (
@@ -518,13 +525,15 @@ function bringIntoCustomizer(el) {
 
   const box = panel.getBoundingClientRect();
   const top = box.top + panel.clientTop;
+  const header = panel.querySelector('.panel-header');
+  const topInset =
+    header && getComputedStyle(header).position === 'sticky'
+      ? header.offsetHeight
+      : 0;
   const r = el.getBoundingClientRect();
-  if (r.top >= top && r.bottom <= top + panel.clientHeight) return;
+  if (r.top >= top + topInset && r.bottom <= top + panel.clientHeight) return;
 
-  // The panel's scroll padding is the strip its sticky header covers.
-  scrollTargetIntoContainerView(el, {
-    topInset: parseFloat(getComputedStyle(panel).scrollPaddingTop) || 0,
-  });
+  scrollTargetIntoContainerView(el, { topInset });
 }
 
 /**
@@ -948,8 +957,72 @@ function stepNeedsParamPanelOpen(step) {
   );
 }
 
-/** What the requirement line says while a step's action is still outstanding. */
-const REQUIREMENT_PENDING_TEXT = '↑ Complete the action above to continue';
+/** What the requirement line says while a step's action is outstanding. */
+const requirementOf = (step) => (step.completion ? step.ask : '');
+
+/**
+ * Next stands ready, or waits for the step's action. Waiting, it can still be
+ * reached and says what it waits for: a button that is disabled outright is
+ * skipped by Tab and silent.
+ * @param {HTMLButtonElement|null|undefined} nextBtn
+ * @param {boolean} waiting
+ */
+function setNextWaiting(nextBtn, waiting) {
+  if (!nextBtn) return;
+  nextBtn.setAttribute('aria-disabled', String(waiting));
+  if (waiting) nextBtn.setAttribute('aria-describedby', 'tutorialRequirement');
+  else nextBtn.removeAttribute('aria-describedby');
+}
+
+/**
+ * The step's action is done: Next is ready.
+ * @param {string} [said] - What a screen reader hears
+ */
+function finishStepAction(said) {
+  const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
+  if (!requirementEl) return;
+  stepCompleted = true;
+  setNextWaiting(tutorialOverlay.querySelector('#tutorialNextBtn'), false);
+  requirementEl.textContent = '✓ Done! Click Next to continue';
+  requirementEl.classList.add('tutorial-requirement-done');
+  if (said) announceToScreenReader(said);
+}
+
+/** Marks what the current step points at, beside the card itself. */
+const REACH_ATTRIBUTE = 'data-tour-reach';
+
+/**
+ * What a person needs from the page for this step: the controls the step
+ * names, else the control it points at.
+ * @returns {Element[]}
+ */
+function reachOfStep() {
+  const step = activeTutorial?.steps[currentStepIndex];
+  if (!step || !currentTarget || isMinimized) return [];
+  const named = step.reach
+    ? [...document.querySelectorAll(step.reach)].filter(isRendered)
+    : [];
+  if (named.length > 0) return named;
+  return step.completion || takesFocus(currentTarget) ? [currentTarget] : [];
+}
+
+/**
+ * Tab walks from the step's title to what the step points at, then through
+ * the card's own buttons. While there is something to reach outside the card,
+ * the card does not claim to be all there is on screen: a screen reader would
+ * hide the rest. (On a phone the open Customizer sees to that by itself.)
+ */
+function syncReach() {
+  const reach = reachOfStep();
+  document.querySelectorAll(`[${REACH_ATTRIBUTE}]`).forEach((el) => {
+    if (!reach.includes(el)) el.removeAttribute(REACH_ATTRIBUTE);
+  });
+  reach.forEach((el) => el.setAttribute(REACH_ATTRIBUTE, ''));
+  if (isMobileDrawerOpen()) return;
+  const panel = tutorialOverlay?.querySelector('.tutorial-panel');
+  if (reach.length > 0) panel?.removeAttribute('aria-modal');
+  else panel?.setAttribute('aria-modal', 'true');
+}
 
 /**
  * The requirement names the control by the label it wears on the surface
@@ -983,11 +1056,10 @@ function showDrawerRequirement() {
 
   const wanted = DRAWER_REQUIREMENT_TEXT[onMobile ? 'mobile' : 'desktop'];
   const requirementEl = tutorialOverlay.querySelector('#tutorialRequirement');
-  // #tutorialRequirement is role="status" aria-live="polite": writing it IS
-  // the announcement, so announcing again would say it twice.
   if (requirementEl && requirementEl.textContent !== wanted) {
     requirementEl.textContent = wanted;
     requirementEl.classList.remove('tutorial-requirement-done');
+    announceToScreenReader(wanted);
   }
 }
 
@@ -999,7 +1071,7 @@ function showDrawerRequirement() {
 function resetStepRequirement(step) {
   const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
   if (!requirementEl || stepCompleted) return;
-  const normal = step.completion ? REQUIREMENT_PENDING_TEXT : '';
+  const normal = requirementOf(step);
   if (requirementEl.textContent !== normal) {
     requirementEl.textContent = normal;
   }
@@ -1125,6 +1197,7 @@ const TUTORIALS = {
           '.param-group[data-group-id="Dimensions"] summary, .param-group summary',
         position: 'right',
         lockScroll: true,
+        ask: 'Open Dimensions to continue.',
         completion: {
           type: 'detailsOpen',
           selector:
@@ -1137,10 +1210,10 @@ const TUTORIALS = {
           <p><strong>Try it:</strong> change <strong>Width</strong> and watch the preview update.</p>
           <p class="tutorial-hint">You can drag the slider or type a number.</p>
         `,
-        highlightSelector:
-          '#param-width, .param-control[data-param-name="width"] input, .param-control[data-param-name="width"]',
+        highlightSelector: '.param-control[data-param-name="width"]',
         position: 'right',
         lockScroll: true,
+        ask: 'Change Width to continue.',
         completion: {
           type: 'domEvent',
           // Some models/themes may render the width input with a slightly different structure.
@@ -1166,6 +1239,7 @@ const TUTORIALS = {
         title: 'Save a preset',
         content: `
           <p><strong>Presets</strong> let you save and switch between different configurations.</p>
+          <p><strong>Try it:</strong> press <strong>+</strong> (Add Preset), type a name, and press <strong>Save Preset</strong>.</p>
           <details class="tutorial-more">
             <summary>What each button does</summary>
             <ul>
@@ -1179,13 +1253,16 @@ const TUTORIALS = {
           <p class="tutorial-hint">Presets are saved in your browser for this model.</p>
         `,
         contentCompact: `
-          <p>Use <strong>Presets</strong> to save, load, and share configurations.</p>
+          <p><strong>Presets</strong> keep your settings. Press <strong>+</strong> (Add Preset), type a name, and press <strong>Save Preset</strong>.</p>
           <p class="tutorial-hint">Saved in your browser for this model.</p>
         `,
-        // Target the clickable summary so the panel can avoid covering it.
-        highlightSelector: '#presetControls summary, @preset-controls',
+        // The + button the step asks for; with the section closed, its title.
+        highlightSelector:
+          '#addPresetBtn, #presetControls summary, @preset-controls',
+        reach: '#presetControls',
         position: 'right',
         // Saving a preset is the step, not opening the section it lives in.
+        ask: 'Save a preset to continue.',
         completion: {
           type: 'domEvent',
           selector: 'body',
@@ -1197,16 +1274,16 @@ const TUTORIALS = {
         content: `
           <p>Open <strong>Preview Settings &amp; Info</strong> to find:</p>
           <ul>
-            <li>Status and progress</li>
-            <li>Model dimensions</li>
+            <li>Automatic preview, and turning the model by itself</li>
+            <li><strong>Grid size</strong>: the grid under the model. <strong>Try it:</strong> choose your printer's bed from the list.</li>
             <li>Preview quality</li>
-            <li><strong>Grid size</strong>: set the grid to match your printer bed. <strong>Try it:</strong> change the width to match your printer.</li>
+            <li>The model's color and how see-through it is</li>
           </ul>
           <p class="tutorial-hint">You can resize this drawer using the handle. With keyboard: focus the handle, then use arrow keys.</p>
         `,
         contentCompact: `
-          <p>Tap to see status, dimensions, and quality settings.</p>
-          <p class="tutorial-hint">Set the grid size to match your printer bed!</p>
+          <p>Open it for automatic preview, grid size, preview quality and the model's color.</p>
+          <p class="tutorial-hint">Under Grid size, choose your printer's bed from the list.</p>
         `,
         highlightSelector: '@preview-drawer-toggle',
         position: 'left',
@@ -1245,6 +1322,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@primary-action',
         position: 'top',
+        ask: 'Press Generate to continue.',
         completion: {
           type: 'domEvent',
           selector: '#primaryActionBtn',
@@ -1280,6 +1358,7 @@ const TUTORIALS = {
         highlightSelector: '@mobile-drawer-toggle',
         position: 'right',
         showWhen: { mobile: true, desktop: false },
+        ask: 'Close the Customizer to continue.',
         completion: {
           type: 'domEvent',
           selector: '#mobileDrawerToggle',
@@ -1294,6 +1373,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@features-guide',
         position: 'left',
+        ask: 'Press Help to continue.',
         completion: {
           type: 'modalOpen',
           selector: '#featuresGuideModal',
@@ -1308,6 +1388,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@features-guide-modal',
         position: 'bottom',
+        ask: 'Close the guide to continue.',
         completion: { type: 'modalClose', selector: '#featuresGuideModal' },
       },
       // The Simplified/Standard teaching sits near the end, so nothing the
@@ -1427,6 +1508,7 @@ const TUTORIALS = {
           '.param-group[data-group-id="Dimensions"] summary, .param-group summary',
         position: 'left',
         lockScroll: true,
+        ask: 'Open Dimensions to continue.',
         completion: {
           type: 'detailsOpen',
           selector:
@@ -1439,10 +1521,10 @@ const TUTORIALS = {
           <p><strong>Try it:</strong> change <strong>Width</strong> and watch the 3D view update.</p>
           <p class="tutorial-hint">You can drag the slider or type a number.</p>
         `,
-        highlightSelector:
-          '#param-width, .param-control[data-param-name="width"] input, .param-control[data-param-name="width"]',
+        highlightSelector: '.param-control[data-param-name="width"]',
         position: 'left',
         lockScroll: true,
+        ask: 'Change Width to continue.',
         completion: {
           type: 'domEvent',
           selector:
@@ -1477,6 +1559,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '#classicTbRenderBtn',
         position: 'bottom',
+        ask: 'Press Render to continue.',
         completion: {
           type: 'domEvent',
           selector: '#classicTbRenderBtn',
@@ -1850,6 +1933,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@library-controls',
         position: 'right',
+        ask: 'Open Libraries to continue.',
         completion: {
           type: 'detailsOpen',
           selector: '#libraryControls details',
@@ -1876,6 +1960,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@output-format',
         position: 'top',
+        ask: 'Choose another output format to continue.',
         completion: {
           type: 'domEvent',
           selector: '#outputFormat',
@@ -1896,6 +1981,7 @@ const TUTORIALS = {
           <p>Import presets in <strong>Merge</strong> or <strong>Replace</strong> mode.</p>
         `,
         highlightSelector: '#presetControls summary, @preset-controls',
+        reach: '#presetControls',
         position: 'right',
       },
       {
@@ -1942,6 +2028,7 @@ const TUTORIALS = {
         highlightSelector: '#parametersContainer',
         position: 'right',
         lockScroll: true,
+        ask: 'Change a parameter to continue.',
         completion: {
           type: 'domEvent',
           selector: '#parametersContainer',
@@ -2006,6 +2093,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@contrast-toggle',
         position: 'bottom',
+        ask: 'Press HC to continue.',
         completion: {
           type: 'domEvent',
           selector: '#contrastToggle',
@@ -2019,6 +2107,7 @@ const TUTORIALS = {
         `,
         highlightSelector: '@theme-toggle',
         position: 'bottom',
+        ask: 'Press the theme button to continue.',
         completion: {
           type: 'domEvent',
           selector: '#themeToggle',
@@ -2125,6 +2214,7 @@ const TUTORIALS = {
           '.param-group[data-group-id="Dimensions"] summary, .param-group summary',
         position: 'right',
         lockScroll: true,
+        ask: 'Open Dimensions to continue.',
         completion: {
           type: 'detailsOpen',
           selector:
@@ -2139,8 +2229,10 @@ const TUTORIALS = {
         `,
         highlightSelector:
           '#statusArea, .param-control[data-param-name="width"], #param-width',
+        reach: '.param-control[data-param-name="width"]',
         position: 'auto',
         lockScroll: true,
+        ask: 'Change Width to continue.',
         completion: {
           type: 'domEvent',
           selector:
@@ -2646,11 +2738,15 @@ async function navigateToStep(newIndex) {
   try {
     await showStep(newIndex);
     consecutiveFailures = 0;
-    // The new step's heading takes focus, so its title, its place in the
-    // tour and then its text are read in order. Left on Next, a screen
-    // reader heard only a title, never the step's text.
+    // The new step's heading takes focus, and the step is read with it. Left
+    // on Next, a screen reader heard nothing of the new step.
     const heading = tutorialOverlay?.querySelector('#tutorial-step-title');
     if (heading && (heading.checkVisibility?.() ?? true)) heading.focus();
+    // The title carries the text from here on; left on the card as well, it
+    // would be read again each time focus comes back from the page.
+    tutorialOverlay
+      ?.querySelector('.tutorial-panel')
+      ?.removeAttribute('aria-describedby');
   } finally {
     isNavigating = false;
     // Re-enable buttons based on the current step state
@@ -2661,14 +2757,11 @@ async function navigateToStep(newIndex) {
       setBusy(back, false);
       setBusy(next, false);
       const backOff = currentStepIndex === 0;
-      const nextOff = !!currentStep?.completion && !stepCompleted;
-      next?.setAttribute('aria-disabled', String(nextOff));
-      // Back on the first step and Next on a step still waiting turn off:
-      // focus goes to the other one, not to the page body.
+      setNextWaiting(next, !!currentStep?.completion && !stepCompleted);
+      // Back on the first step turns off: focus goes to Next, not to the
+      // page body.
       if (back && !backOff) back.disabled = false;
-      if (next && !nextOff) next.disabled = false;
-      if (back && backOff) disableKeepingFocus(back, nextOff ? null : next);
-      if (next && nextOff) disableKeepingFocus(next, backOff ? null : back);
+      if (back && backOff) disableKeepingFocus(back, next);
     }
   }
 }
@@ -2998,7 +3091,27 @@ function setupTouchHandlers(panel) {
  * @returns {Function} Cleanup function to remove the trap
  */
 function setupFocusTrap(panelElement) {
-  const trap = createFocusTrap(panelElement);
+  const trap = createDocumentFocusTrap(panelElement, {
+    alsoTrap: () => [...document.querySelectorAll(`[${REACH_ATTRIBUTE}]`)],
+    // Folded away, or with a dialog or the phone's Customizer in charge, the
+    // card holds nothing; and somebody working elsewhere on the page, which
+    // the pointer allows, is left there.
+    when: () => {
+      const dialogs = findOpenAppDialogs();
+      // A key can come before the frame that brings the card back.
+      if (dialogs.length === 0) comeBackAfterDialog();
+      const active = document.activeElement;
+      return (
+        !isMinimized &&
+        !isMobileDrawerOpen() &&
+        dialogs.every((d) => d.contains(currentTarget)) &&
+        (!active ||
+          active === document.body ||
+          panelElement.contains(active) ||
+          Boolean(active.closest(`[${REACH_ATTRIBUTE}]`)))
+      );
+    },
+  });
   trap.activate();
   return () => trap.deactivate();
 }
@@ -3176,7 +3289,7 @@ export async function startTutorial(tutorialId, { triggerEl } = {}) {
   watchDialogsDuringTutorial();
   await showStep(startIndex);
   announceToScreenReader(
-    `${tutorial.title} started. Step ${startIndex + 1} of ${tutorial.steps.length}. Press Escape to exit at any time.`,
+    `Tour started: ${tutorial.title}. Step ${shownStepNumber(startIndex)} of ${shownStepCount()}. Press Escape to exit at any time.`,
     'assertive'
   );
 }
@@ -3238,7 +3351,7 @@ function createTutorialOverlay() {
       
       <div class="tutorial-body">
         <div id="tutorial-panel-content" class="tutorial-content"></div>
-        <div class="tutorial-requirement" id="tutorialRequirement" role="status" aria-live="polite"></div>
+        <div class="tutorial-requirement" id="tutorialRequirement"></div>
       </div>
 
       <div class="tutorial-scroll-cue" aria-hidden="true">
@@ -3263,6 +3376,7 @@ function createTutorialOverlay() {
             </svg>
           </summary>
           <div class="tutorial-keyboard-help-content" role="note">
+            <div><kbd>Tab</kbd>: highlighted control, then these buttons</div>
             <div><kbd>←</kbd>/<kbd>→</kbd> or <kbd>b</kbd>/<kbd>n</kbd>: steps</div>
             <div><kbd>Esc</kbd>: exit</div>
             <div><kbd>Home</kbd>/<kbd>End</kbd>: first/last</div>
@@ -3299,10 +3413,7 @@ function createTutorialOverlay() {
     // put the tour away. At once, so focus does not sit on the page body
     // while the button that started the tour goes; again on the next frame
     // if the panel was not ready to take it.
-    const firstFocusable =
-      panel.querySelector('#tutorialNextBtn:not(:disabled)') ||
-      panel.querySelector('button:not(:disabled)') ||
-      panel;
+    const firstFocusable = panel.querySelector('#tutorialNextBtn') || panel;
     firstFocusable.focus();
     requestAnimationFrame(() => {
       if (!panel.contains(document.activeElement)) firstFocusable.focus();
@@ -3393,12 +3504,13 @@ function noteDialogBeforeKeydown(e) {
 function handleKeydown(e) {
   if (!tutorialOverlay) return;
 
-  // Don't intercept keyboard shortcuts if user is typing in an input
+  // Don't intercept keys that a field or a list uses itself
   const activeElement = document.activeElement;
   const isTyping =
     activeElement &&
     (activeElement.tagName === 'INPUT' ||
       activeElement.tagName === 'TEXTAREA' ||
+      activeElement.tagName === 'SELECT' ||
       activeElement.isContentEditable);
 
   if (e.key === 'Escape') {
@@ -3417,12 +3529,11 @@ function handleKeydown(e) {
     (e.key === 'ArrowRight' || e.key === 'n') &&
     !e.ctrlKey &&
     !e.metaKey &&
-    !isTyping &&
-    stepCompleted
+    !isTyping
   ) {
     e.preventDefault();
-    if (currentStepIndex < activeTutorial.steps.length - 1) {
-      navigateToStep(currentStepIndex + 1);
+    if (!stepCompleted || currentStepIndex < activeTutorial.steps.length - 1) {
+      handleNextClick();
     }
   } else if (
     (e.key === 'ArrowLeft' || e.key === 'b') &&
@@ -3457,7 +3568,7 @@ function showKeyboardHelp() {
     summary?.focus?.();
   }
   announceToScreenReader(
-    'Keyboard shortcuts help: Arrow keys or n and b to navigate steps, Home and End to jump to first or last step, Escape to exit, Question mark to show this help'
+    'Keyboard shortcuts help: Tab to go to the highlighted control and then the tour buttons, Arrow keys or n and b to navigate steps, Home and End to jump to first or last step, Escape to exit, Question mark to show this help'
   );
 }
 
@@ -3488,7 +3599,10 @@ function handleOverlayClick(e) {
  */
 function handleNextClick() {
   if (!stepCompleted) {
-    announceToScreenReader('Complete the highlighted action first.');
+    announceToScreenReader(
+      tutorialOverlay.querySelector('#tutorialRequirement')?.textContent ||
+        requirementOf(activeTutorial.steps[currentStepIndex])
+    );
     // Pulse the requirement text
     const reqEl = tutorialOverlay.querySelector('#tutorialRequirement');
     if (reqEl) {
@@ -3515,6 +3629,28 @@ function handleNextClick() {
 
 // Debounce timeout for repositioning
 let repositionTimeout = null;
+
+/** Open the veil over a target. */
+function cutThrough(cutout, rect) {
+  cutout.setAttribute('x', rect.left - SPOTLIGHT_PADDING);
+  cutout.setAttribute('y', rect.top - SPOTLIGHT_PADDING);
+  cutout.setAttribute('width', rect.width + SPOTLIGHT_PADDING * 2);
+  cutout.setAttribute('height', rect.height + SPOTLIGHT_PADDING * 2);
+}
+
+/**
+ * Tab, or a wheel, can scroll the Customizer under the step: the light goes
+ * along with its target. It moves nothing itself, so the scroll stays the
+ * person's own.
+ * @param {Event} e
+ */
+function followScrolledTarget(e) {
+  if (!currentTarget || isMinimized || !e.target.contains?.(currentTarget)) {
+    return;
+  }
+  const cutout = tutorialOverlay?.querySelector('.tutorial-spotlight-cutout');
+  if (cutout) cutThrough(cutout, currentTarget.getBoundingClientRect());
+}
 
 /**
  * Schedule a debounced reposition to prevent jank during rapid changes
@@ -3565,6 +3701,10 @@ function setupResizeObserver() {
 
   // Scroll handler (debounced)
   window.addEventListener('scroll', scheduleReposition, { passive: true });
+  document.addEventListener('scroll', followScrolledTarget, {
+    passive: true,
+    capture: true,
+  });
 
   // visualViewport API for zoom, keyboard, and browser chrome changes
   if (window.visualViewport) {
@@ -3586,7 +3726,13 @@ function setupResizeObserver() {
  */
 function toggleMinimize() {
   // User-initiated toggle
+  const hadFocus = tutorialOverlay?.contains(document.activeElement);
   setMinimized(!isMinimized, { auto: false });
+  if (hadFocus) {
+    tutorialOverlay
+      .querySelector(isMinimized ? '.tutorial-restore' : '#tutorial-step-title')
+      ?.focus();
+  }
 }
 
 /**
@@ -3628,6 +3774,8 @@ function setMinimized(minimized, { auto = false } = {}) {
     // down in the same frame rather than letting it paint over the dialog.
     syncDialogStandDown();
   }
+
+  syncReach();
 
   announceToScreenReader(
     isMinimized ? 'Tutorial minimized' : 'Tutorial restored'
@@ -3847,6 +3995,15 @@ function syncDialogStandDown() {
   else releaseDialogStandDown();
 }
 
+/** The card that folded away for a dialog returns, now that it is closed. */
+function comeBackAfterDialog() {
+  if (!isMinimized || !wasAutoMinimized) return;
+  // Give the ring and the veil back before the panel returns, so the restore
+  // recomputes from a whole spotlight rather than a stripped one.
+  releaseDialogStandDown();
+  setMinimized(false, { auto: true });
+}
+
 /**
  * Pressing a spotlighted control that opens a dialog must not leave the
  * dialog stranded under the veil: the Clear Cache dialog's z-index is 1000
@@ -3864,11 +4021,8 @@ function watchDialogsDuringTutorial() {
     const dialogUp = dialogs.length > 0;
     if (dialogUp && !isMinimized) {
       setMinimized(true, { auto: true });
-    } else if (!dialogUp && isMinimized && wasAutoMinimized) {
-      // Give the ring and the veil back before the panel returns, so the
-      // restore recomputes from a whole spotlight rather than a stripped one.
-      releaseDialogStandDown();
-      setMinimized(false, { auto: true });
+    } else if (!dialogUp) {
+      comeBackAfterDialog();
     }
     if (dialogUp) applyDialogStandDown(dialogs);
     else releaseDialogStandDown();
@@ -4001,12 +4155,12 @@ async function showStep(stepIndex) {
   // Update content (use compact content if viewport is small/zoomed)
   const contentEl = tutorialOverlay.querySelector('#tutorial-panel-content');
   if (contentEl) {
-    // The step's place in the tour is said with its title, from the counter
-    // on screen; it was a live counter and an announcement of its own, said
-    // twice per step.
+    // Focus comes to the title, and with it the step is read: its text, what
+    // it waits for, and its place in the tour. Each is said once, from the
+    // words on screen.
     contentEl.innerHTML = `
-      <h3 class="tutorial-step-title" id="tutorial-step-title" tabindex="-1" aria-describedby="tutorialProgress">${step.title}</h3>
-      <div class="tutorial-step-content">${getStepContent(step)}</div>
+      <h3 class="tutorial-step-title" id="tutorial-step-title" tabindex="-1" aria-describedby="tutorialStepText tutorialRequirement tutorialProgress">${step.title}</h3>
+      <div class="tutorial-step-content" id="tutorialStepText">${getStepContent(step)}</div>
     `;
   }
 
@@ -4123,6 +4277,11 @@ function updateScrollCue() {
  * Update spotlight cutout and panel position
  */
 function updateSpotlightAndPosition() {
+  placeStepCard();
+  syncReach();
+}
+
+function placeStepCard() {
   if (!tutorialOverlay || isMinimized) return;
 
   // Every branch below can change the card's height, and several return early.
@@ -4311,10 +4470,7 @@ function updateSpotlightAndPosition() {
   }
 
   // Update spotlight cutout
-  cutout.setAttribute('x', rect.left - SPOTLIGHT_PADDING);
-  cutout.setAttribute('y', rect.top - SPOTLIGHT_PADDING);
-  cutout.setAttribute('width', rect.width + SPOTLIGHT_PADDING * 2);
-  cutout.setAttribute('height', rect.height + SPOTLIGHT_PADDING * 2);
+  cutThrough(cutout, rect);
 
   // -------------------------------------------------------------------------
   // Mobile behavior: dock panel to top/bottom to avoid covering targets.
@@ -4546,9 +4702,18 @@ function updateSpotlightAndPosition() {
   panel.style.maxHeight = '';
   const panelRect = panel.getBoundingClientRect();
 
+  // The card stands level with its target, and beside all the step uses: next
+  // to the + button alone it would cover the presets.
+  const around = target
+    .closest(step.reach || ':not(*)')
+    ?.getBoundingClientRect();
+  const placeBy = around
+    ? new DOMRect(around.left, rect.top, around.width, rect.height)
+    : rect;
+
   // Calculate best position for panel using measured dimensions
-  const position = calculateBestPosition(rect, step.position, panelRect);
-  positionPanel(panel, arrow, rect, position);
+  const position = calculateBestPosition(placeBy, step.position, panelRect);
+  positionPanel(panel, arrow, placeBy, position);
   panel.classList.add('tutorial-panel-positioned');
   panel.classList.remove('tutorial-panel-centered');
 
@@ -4873,18 +5038,11 @@ function setupCompletion(step) {
   stepCompleted = !step.completion;
 
   if (step.completion) {
-    requirementEl.textContent = REQUIREMENT_PENDING_TEXT;
     requirementEl.classList.remove('tutorial-requirement-done');
-  } else {
-    requirementEl.textContent = '';
   }
+  requirementEl.textContent = requirementOf(step);
 
-  if (stepCompleted) nextBtn.disabled = false;
-  else {
-    const backBtn = tutorialOverlay?.querySelector('#tutorialBackBtn');
-    disableKeepingFocus(nextBtn, backBtn?.disabled ? null : backBtn);
-  }
-  nextBtn.setAttribute('aria-disabled', String(!stepCompleted));
+  setNextWaiting(nextBtn, !stepCompleted);
 
   if (!step.completion) return;
 
@@ -4907,9 +5065,7 @@ function setupCompletion(step) {
  * Attach a completion listener
  */
 function attachCompletionListener({ selector, event, predicate }) {
-  const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
-  const nextBtn = tutorialOverlay?.querySelector('#tutorialNextBtn');
-  if (!requirementEl || !nextBtn) return;
+  if (!tutorialOverlay) return;
 
   // Support selector lists like "#a, #b" and tolerate missing nodes. Every
   // element the list names is watched: a hint can offer more than one way
@@ -4935,12 +5091,7 @@ function attachCompletionListener({ selector, event, predicate }) {
     if (predicate && !predicate(e.currentTarget)) return;
     done = true;
 
-    stepCompleted = true;
-    nextBtn.disabled = false;
-    nextBtn.setAttribute('aria-disabled', 'false');
-    requirementEl.textContent = '✓ Done! Click Next to continue';
-    requirementEl.classList.add('tutorial-requirement-done');
-    announceToScreenReader('Action completed. Next enabled.');
+    finishStepAction('Action completed. Next enabled.');
     // If we auto-minimized to let the user interact, bring the panel back.
     setTimeout(() => restoreIfAutoMinimized(), 250);
 
@@ -4963,9 +5114,7 @@ function attachCompletionListener({ selector, event, predicate }) {
  * points at a wrapper element containing the <details>.
  */
 function attachDetailsOpenListener(selector) {
-  const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
-  const nextBtn = tutorialOverlay?.querySelector('#tutorialNextBtn');
-  if (!requirementEl || !nextBtn) return;
+  if (!tutorialOverlay) return;
 
   const resolveDetails = () => {
     // Selector may be a list; pick the first element we can resolve to a <details>.
@@ -4993,12 +5142,7 @@ function attachDetailsOpenListener(selector) {
 
   const handler = () => {
     if (!details.open) return;
-    stepCompleted = true;
-    nextBtn.disabled = false;
-    nextBtn.setAttribute('aria-disabled', 'false');
-    requirementEl.textContent = '✓ Done! Click Next to continue';
-    requirementEl.classList.add('tutorial-requirement-done');
-    announceToScreenReader('Action completed. Next enabled.');
+    finishStepAction('Action completed. Next enabled.');
     setTimeout(() => restoreIfAutoMinimized(), 250);
 
     details.removeEventListener('toggle', handler, true);
@@ -5020,9 +5164,7 @@ function attachDetailsOpenListener(selector) {
  * Attach a modal open listener using MutationObserver
  */
 function attachModalOpenListener(modalSelector, triggerSelector) {
-  const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
-  const nextBtn = tutorialOverlay?.querySelector('#tutorialNextBtn');
-  if (!requirementEl || !nextBtn) return;
+  if (!tutorialOverlay) return;
 
   const modal = document.querySelector(modalSelector);
   if (!modal) {
@@ -5065,17 +5207,16 @@ function attachModalOpenListener(modalSelector, triggerSelector) {
   completionListeners.push({ observer });
 
   function markStepComplete() {
-    stepCompleted = true;
-    nextBtn.disabled = false;
-    nextBtn.setAttribute('aria-disabled', 'false');
-    requirementEl.textContent = '✓ Done! Click Next to continue';
-    requirementEl.classList.add('tutorial-requirement-done');
-    announceToScreenReader('Help opened. Next enabled.');
+    finishStepAction();
 
-    // Auto-advance to show the modal
-    setTimeout(() => {
+    // Auto-advance to show the modal. Focus is in it and stays there, so the
+    // step says itself.
+    setTimeout(async () => {
       if (stepCompleted && currentStepIndex < activeTutorial.steps.length - 1) {
-        showStep(currentStepIndex + 1);
+        await showStep(currentStepIndex + 1);
+        const step = activeTutorial?.steps[currentStepIndex];
+        if (step)
+          announceToScreenReader(`${step.title}. ${requirementOf(step)}`);
       }
     }, 800);
   }
@@ -5085,9 +5226,7 @@ function attachModalOpenListener(modalSelector, triggerSelector) {
  * Attach a modal close listener using MutationObserver
  */
 function attachModalCloseListener(modalSelector) {
-  const requirementEl = tutorialOverlay?.querySelector('#tutorialRequirement');
-  const nextBtn = tutorialOverlay?.querySelector('#tutorialNextBtn');
-  if (!requirementEl || !nextBtn) return;
+  if (!tutorialOverlay) return;
 
   const modal = document.querySelector(modalSelector);
   if (!modal) {
@@ -5100,13 +5239,11 @@ function attachModalCloseListener(modalSelector) {
     mutations.forEach((mutation) => {
       if (mutation.attributeName === 'class') {
         if (modal.classList.contains('hidden')) {
-          stepCompleted = true;
-          nextBtn.disabled = false;
-          nextBtn.setAttribute('aria-disabled', 'false');
-          requirementEl.textContent = '✓ Done! Click Next to continue';
-          requirementEl.classList.add('tutorial-requirement-done');
-          announceToScreenReader('Help closed. Next enabled.');
+          finishStepAction('Help closed. Next enabled.');
           observer.disconnect();
+          // What the step pointed at is gone with the guide: on to Next.
+          comeBackAfterDialog();
+          tutorialOverlay?.querySelector('#tutorialNextBtn')?.focus();
         }
       }
     });
@@ -5303,6 +5440,9 @@ export function closeTutorial(completed = false, options = {}) {
 
   // Remove all event listeners
   window.removeEventListener('scroll', scheduleReposition);
+  document.removeEventListener('scroll', followScrolledTarget, {
+    capture: true,
+  });
   window.removeEventListener('orientationchange', handleOrientationChange);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   window.removeEventListener('popstate', handlePopState);
@@ -5323,11 +5463,13 @@ export function closeTutorial(completed = false, options = {}) {
 
   tutorialOverlay.remove();
   tutorialOverlay = null;
+  currentTarget = null;
+  syncReach();
   announceTutorialRunState(false);
 
   // Store step info for announcement before clearing
-  const stepsTotal = activeTutorial?.steps?.length || 0;
-  const currentStep = currentStepIndex + 1;
+  const stepsTotal = shownStepCount();
+  const currentStep = shownStepNumber(currentStepIndex);
 
   // Clear or keep progress based on completion. The persistent registry
   // record is written first: clearTutorialProgress erases the only other
@@ -5359,6 +5501,7 @@ export function closeTutorial(completed = false, options = {}) {
 
   const canTakeFocus = (el) =>
     el &&
+    el !== document.body &&
     typeof el.focus === 'function' &&
     document.contains(el) &&
     isRendered(el);

@@ -21,6 +21,7 @@ import {
   setStarterParameters,
   setDraftRenderer,
   setDxfRenderProvider,
+  setModelFileReader,
   setDesignFitBoxMm,
 } from './js/ui-generator.js';
 import {
@@ -90,6 +91,7 @@ import {
 import {
   applyCompanionAliases,
   getOverlaySvgTarget,
+  resolveProjectFile,
 } from './js/zip-handler.js';
 import {
   fetchProjectBlob,
@@ -6210,6 +6212,13 @@ async function initApp() {
       : null
   );
 
+  setModelFileReader((path) => {
+    const { projectFiles } = stateManager.getState();
+    return projectFiles
+      ? resolveProjectFile(projectFiles, path)?.content
+      : null;
+  });
+
   setDraftRenderer((paramName, value, extra) => {
     if (!autoPreviewController) return;
     const state = stateManager.getState();
@@ -6632,6 +6641,13 @@ async function initApp() {
         // Expose WASM readiness as a DOM attribute so E2E tests
         // can wait for it without race-prone overlay checks.
         document.body.setAttribute('data-wasm-ready', 'true');
+        // Now that nothing waits for the network any more: the examples and
+        // the parts of the app not opened yet, for use without a connection.
+        if (import.meta.env.PROD) {
+          navigator.serviceWorker?.ready.then((registration) =>
+            registration.active?.postMessage({ type: 'KEEP_FOR_OFFLINE' })
+          );
+        }
         // The browser holds the engine's files from now on.
         scheduleStorageUpdate();
         // Start memory usage polling

@@ -116,6 +116,9 @@ export const ADDRESS_STRINGS = Object.freeze({
   scaleLabel: (name, ratio) => `${name}, 1:${ratio}`,
   /** A11Y: Custom's ratio field. */
   customLabel: 'Custom scale, 1 to',
+  /** A11Y: shown and said when a ratio typed is held to its range. */
+  customHeld: ({ min, max }, used) =>
+    `A custom scale can be from 1 to ${min.toLocaleString('en-US')} to 1 to ${max.toLocaleString('en-US')}. 1 to ${used.toLocaleString('en-US')} is used.`,
   /** A11Y: which way the plate lies; its two answers come from the sheet. */
   orientationLegend: 'Plate orientation',
   orientationHelp:
@@ -741,6 +744,8 @@ export function createAddressSection({
     radio.checked = on;
     const words = el('label', '', text);
     words.htmlFor = radio.id;
+    // Another answer is another set of walks: they are looked for again.
+    radio.addEventListener('change', () => onChange());
     line.appendChild(radio);
     line.appendChild(words);
     stepsChoice.appendChild(line);
@@ -1178,7 +1183,7 @@ export function createAddressSection({
 
   /** Custom's ratio, kept inside its range. */
   function customRatio() {
-    const n = Number(custom.value);
+    const n = parseFloat(custom.value);
     if (!Number.isFinite(n)) return CUSTOM_START;
     return Math.min(CUSTOM_RANGE.max, Math.max(CUSTOM_RANGE.min, n));
   }
@@ -1206,6 +1211,9 @@ export function createAddressSection({
     };
   }
 
+  /** Why the custom ratio is not the one typed, until another is typed. */
+  let customNote = '';
+
   /** Each choice's sentence for the plate as it is now; Custom's ratio. */
   function refreshScale() {
     const plate = plateSize();
@@ -1219,6 +1227,10 @@ export function createAddressSection({
         choice.ratio || customRatio(),
         symbolMm
       );
+    }
+    if (customNote) {
+      const sentence = scaleSentences.get('custom');
+      sentence.textContent = `${customNote} ${sentence.textContent}`;
     }
     customRow.hidden = currentScale().key !== 'custom';
     // A new scale, side or plate is new ground: the count of the data kept
@@ -1671,8 +1683,23 @@ export function createAddressSection({
       onChange();
     });
   }
-  custom.addEventListener('input', () => refreshScale());
-  custom.addEventListener('change', () => refreshScale());
+  custom.addEventListener('input', () => {
+    customNote = '';
+    refreshScale();
+  });
+  // Typed to the end: the field shows the ratio used, and the frame, the
+  // size line and the data follow it, as they do for the other scales.
+  custom.addEventListener('change', () => {
+    const used = customRatio();
+    const typed = custom.value;
+    custom.value = String(used);
+    customNote = Number(typed) === used ? '' : S.customHeld(CUSTOM_RANGE, used);
+    refreshScale();
+    onChange();
+    say(scaleSentences.get('custom').textContent, false, {
+      shown: status.textContent,
+    });
+  });
   refreshScale();
 
   steep.addEventListener('change', () => {

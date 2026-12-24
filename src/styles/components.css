@@ -4068,6 +4068,14 @@ body.high-contrast .param-tooltip {
   font-weight: 600;
 }
 
+/* What became of a typed number that could not stand */
+.param-limit-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-warning-text);
+}
+
 /* Limits unlocked indicator for spinbox */
 .param-control.limits-unlocked .slider-spinbox {
   border-color: var(--color-warning);
@@ -7735,7 +7743,7 @@ body.first-visit-blocking #app {
   background: var(--color-warning-bg, rgba(255, 193, 7, 0.1));
   border: 1px solid var(--color-warning, #ffc107);
   border-radius: var(--border-radius-sm);
-  color: var(--color-warning-text, var(--color-text-primary));
+  color: var(--color-warning-text);
   font-size: var(--font-size-sm);
 }
 
@@ -9864,9 +9872,11 @@ button.file-nav-folder-row {
   background-color: var(--color-hover-bg);
 }
 
-.features-tab:focus {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+/* The tab bar scrolls sideways and cuts off what is drawn outside it: the
+   ring goes inside, over the general rule for buttons. */
+.features-tab:focus,
+.features-tab:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width)) !important;
   z-index: 1;
 }
 
@@ -11158,7 +11168,9 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   flex: 1;
   min-height: var(--tutorial-body-min-height);
   overflow-y: auto;
-  padding: 0 var(--space-md) var(--space-md);
+  /* Room around the title for its focus ring, which this box would cut. */
+  --ring-room: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  padding: var(--ring-room) var(--space-md) var(--space-md);
 }
 
 .tutorial-content {
@@ -11311,7 +11323,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   }
 
   .tutorial-body {
-    padding: 0 var(--space-sm) var(--space-sm);
+    padding: var(--ring-room) var(--space-sm) var(--space-sm);
   }
 
   .tutorial-step-title {
@@ -11366,7 +11378,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   }
 
   .tutorial-body {
-    padding: 0 var(--space-xs) var(--space-xs);
+    padding: var(--ring-room) var(--ring-room) var(--space-xs);
     max-height: 50vh;
     overflow-y: auto;
   }
@@ -11467,7 +11479,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   border: 1px solid var(--color-accent);
 }
 
-.tutorial-btn-next:hover:not(:disabled) {
+.tutorial-btn-next:hover:not([aria-disabled='true']) {
   background: var(--color-accent-hover);
   border-color: var(--color-accent-hover);
 }
@@ -11482,7 +11494,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   cursor: not-allowed;
 }
 
-.tutorial-btn-next:disabled {
+.tutorial-btn-next[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -11629,11 +11641,24 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
 
 /* Highlight ring on target element */
 .tutorial-target-highlight {
-  outline: 3px solid var(--color-focus) !important;
+  --tour-ring: 3px;
+  outline: var(--tour-ring) solid var(--color-focus) !important;
   outline-offset: 4px !important;
   position: relative;
   z-index: var(--z-index-tutorial-highlight);
   animation: tutorialTargetPulse 2s ease-in-out infinite;
+}
+
+/* The ring alone says "here"; twice as thick, the keyboard is on it too. */
+.tutorial-target-highlight:focus-visible {
+  --tour-ring: 6px;
+  outline-width: var(--tour-ring) !important;
+}
+
+/* These boxes cut off whatever is drawn outside them: their ring goes inside. */
+.forge-disclosure > summary.tutorial-target-highlight,
+.param-control.tutorial-target-highlight {
+  outline-offset: calc(-1 * var(--tour-ring)) !important;
 }
 
 /* Prevent scrolling in panels when tutorial is active and highlighting an element */
@@ -11789,7 +11814,11 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
 }
 
 [data-high-contrast='true'] .tutorial-target-highlight {
-  outline-width: 4px !important;
+  --tour-ring: 4px;
+}
+
+[data-high-contrast='true'] .tutorial-target-highlight:focus-visible {
+  --tour-ring: 8px;
 }
 
 /* A soft fade is the wrong instrument at high contrast: draw the fold as a
@@ -11831,12 +11860,12 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
   }
 
   .tutorial-btn-back:hover:not(:disabled),
-  .tutorial-btn-next:hover:not(:disabled) {
+  .tutorial-btn-next:hover:not([aria-disabled='true']) {
     border-color: Highlight !important;
   }
 
   .tutorial-btn-back:disabled,
-  .tutorial-btn-next:disabled {
+  .tutorial-btn-next[aria-disabled='true'] {
     opacity: 1 !important;
     background: GrayText !important;
     color: Canvas !important;
@@ -11884,7 +11913,11 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
   }
 
   .tutorial-target-highlight {
-    outline-width: 4px !important;
+    --tour-ring: 4px;
+  }
+
+  .tutorial-target-highlight:focus-visible {
+    --tour-ring: 8px;
   }
 
   .tutorial-scroll-cue {
@@ -13125,8 +13158,13 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   }
 
   .tutorial-target-highlight {
-    outline: 4px solid Highlight !important;
+    --tour-ring: 4px;
+    outline: var(--tour-ring) solid Highlight !important;
     animation: none !important;
+  }
+
+  .tutorial-target-highlight:focus-visible {
+    --tour-ring: 8px;
   }
 
   /* Tutorial navigation buttons - critical for visibility in forced-colors */
@@ -13143,7 +13181,7 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   }
 
   .tutorial-btn-back:disabled,
-  .tutorial-btn-next:disabled {
+  .tutorial-btn-next[aria-disabled='true'] {
     background: GrayText !important;
     color: Canvas !important;
     border-color: GrayText !important;
@@ -18567,11 +18605,27 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   cursor: grabbing;
 }
 
-/* A finger on the picture is the picture's, as on the map's canvas. */
+/* A finger on the picture is the picture's, as on the map's canvas.
+   The picture asks for no height of its own and takes what the pane has:
+   drawn at the full width, a square ran off the foot of a wide window, and
+   Fit, which fits a drawing to the picture's box, could not bring it back. */
 .drawing-editor-stage .svg-prep-source-pane svg,
 .drawing-editor-stage .svg-prep-result-pane svg {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
   max-height: none;
   touch-action: none;
+}
+
+/* With ink settings under it the stage scrolls, so there is no room to take:
+   the picture keeps its shape, up to a height that leaves all of it in view
+   with the first of the settings below. */
+.drawing-editor-stage:has(.ink-controls) .svg-prep-source-pane svg,
+.drawing-editor-stage:has(.ink-controls) .svg-prep-result-pane svg {
+  flex: 0 1 auto;
+  height: 100%;
+  max-height: 65dvh;
 }
 
 .drawing-editor-stage

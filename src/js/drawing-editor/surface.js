@@ -628,8 +628,12 @@ export function createDrawingEditor({
 
   let shortScreen = false;
 
-  /** The drawer's one switch: the panel's own hidden is the state. */
+  /**
+   * The drawer's one switch: the panel's own hidden is the state. A drawing
+   * that was whole in view stays whole beside it, or above it on a phone.
+   */
   function setPanel(open) {
+    if (panel.hidden === (open === true)) pictureView().keepWhole();
     panel.hidden = open !== true;
     panelToggleBtn.setAttribute('aria-expanded', String(open === true));
     root.classList.toggle('drawing-editor--panel-open', open === true);

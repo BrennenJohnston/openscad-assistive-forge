@@ -33,6 +33,9 @@ test.afterAll(async () => {
 });
 
 async function openWithWorkerInCharge(page) {
+  // Without its list the worker stores nothing ahead of time, so the page is
+  // the first to ask for a file, as on a first visit in the middle of a deploy.
+  host.missing('offline-files.json', 600_000);
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
     localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');

@@ -273,8 +273,9 @@ export function setGalleryOptions(paramName, options) {
 
 // ── The drawing editor's door in the Customizer's header ─────────────────
 // Every file control that takes a drawing registers the way into its editor,
-// and the header's button opens the first one, the model's main design, so
-// the door stands in the sticky header whatever is folded or scrolled away.
+// and the header's button opens the first one that holds a drawing (the first
+// of all when none does), so the door stands in the sticky header whatever is
+// folded or scrolled away.
 // A tile whose own panel carries the door (the map maker's Map file) is
 // left out by name.
 const editorDoors = new Map();
@@ -304,16 +305,16 @@ export function setMapDrawingSizer(fn) {
   mapDrawingSizer = fn;
 }
 
-/** The first registered door the header may open, if any. */
+/** The door the header may open, if any. */
 function headerDoorOpener() {
-  for (const [name, open] of editorDoors) {
-    if (!editorDoorExclusions.has(name)) return open;
-  }
-  return null;
+  const doors = [...editorDoors]
+    .filter(([name]) => !editorDoorExclusions.has(name))
+    .map(([, door]) => door);
+  return (doors.find((door) => door.holdsDrawing()) || doors[0])?.open || null;
 }
 
-function registerEditorDoor(paramName, open) {
-  editorDoors.set(paramName, open);
+function registerEditorDoor(paramName, door) {
+  editorDoors.set(paramName, door);
   syncHeaderDoor();
 }
 
@@ -413,6 +414,17 @@ export function setDraftRenderer(fn) {
 let dxfRenderProvider = null;
 export function setDxfRenderProvider(fn) {
   dxfRenderProvider = typeof fn === 'function' ? fn : null;
+}
+
+let modelFileReader = null;
+
+/**
+ * How a file control reads a file the model brought with it, so the design a
+ * model starts with opens in the editor like one a person chose.
+ * @param {((path: string) => string|null)|null} fn - The file's text, or null
+ */
+export function setModelFileReader(fn) {
+  modelFileReader = typeof fn === 'function' ? fn : null;
 }
 
 /**
@@ -615,8 +627,95 @@ let originalParameterLimits = {};
 // Track if limits are unlocked
 let limitsUnlocked = false;
 
+// True while the app itself sets a control: only what a person types is held
+// to a setting's limits.
+let settingByProgram = false;
+
 // Store parameter metadata for search
 let parameterMetadata = {};
+
+/**
+ * The number a typed entry gives a setting. One past a limit is held to it,
+ * and an entry that is no number leaves the setting as it was; the note says
+ * so, and is empty when the entry stands as typed. The design's own value
+ * stands whatever its limits are.
+ * @param {{name: string, type?: string, minimum?: number, maximum?: number, unit?: string}} param
+ * @param {string} typed
+ * @param {number} previous - The value in use
+ * @returns {{value: number, note: string, kept: boolean}} kept: nothing changed
+ */
+export function holdTypedNumber(param, typed, previous) {
+  const entered = parseFloat(typed);
+  if (isNaN(entered)) {
+    return {
+      value: previous,
+      note: `A number is needed here, so it is ${previous} again.`,
+      kept: true,
+    };
+  }
+  const number = param.type === 'integer' ? Math.trunc(entered) : entered;
+  const free =
+    limitsUnlocked ||
+    settingByProgram ||
+    number === Number(defaultParameterValues[param.name]);
+  const unit = param.unit ? ` ${param.unit}` : '';
+  if (!free && param.minimum !== undefined && number < param.minimum) {
+    return {
+      value: param.minimum,
+      note: `The lowest value is ${param.minimum}${unit}, so ${typed} became ${param.minimum}.`,
+      kept: false,
+    };
+  }
+  if (!free && param.maximum !== undefined && number > param.maximum) {
+    return {
+      value: param.maximum,
+      note: `The highest value is ${param.maximum}${unit}, so ${typed} became ${param.maximum}.`,
+      kept: false,
+    };
+  }
+  return {
+    value: number,
+    note:
+      number === entered
+        ? ''
+        : `Only whole numbers work here, so ${typed} became ${number}.`,
+    kept: false,
+  };
+}
+
+/**
+ * Put the note under a number box, tie it to the box and say it; an empty
+ * note takes the last one away.
+ * @param {HTMLElement} place - What the line goes at the end of
+ * @param {HTMLInputElement} box
+ * @param {string} name - The setting's name, said before the note
+ * @param {string} note
+ */
+function showLimitNote(place, box, name, note) {
+  const id = `${box.id}-limit-note`;
+  const described = (box.getAttribute('aria-describedby') || '')
+    .split(' ')
+    .filter((token) => token && token !== id);
+  let line = place.querySelector(':scope > .param-limit-note');
+  if (note) {
+    if (!line) {
+      line = document.createElement('p');
+      line.className = 'param-limit-note';
+      line.id = id;
+      place.appendChild(line);
+    }
+    line.textContent = note;
+    described.push(id);
+    announceImmediate(`${name}: ${note}`, { source: 'limits' });
+  } else {
+    line?.remove();
+  }
+  if (described.length > 0) {
+    box.setAttribute('aria-describedby', described.join(' '));
+  } else {
+    box.removeAttribute('aria-describedby');
+  }
+}
 
 /**
  * Set whether parameter limits are unlocked
@@ -647,16 +746,6 @@ export function setLimitsUnlocked(unlocked) {
         rangeInput.min = limits.min;
         rangeInput.max = limits.max;
         control.classList.remove('limits-unlocked');
-
-        // Clamp value if out of range
-        const currentValue = parseFloat(rangeInput.value);
-        if (currentValue < limits.min) {
-          rangeInput.value = limits.min;
-          rangeInput.dispatchEvent(new Event('input', { bubbles: true }));
-        } else if (currentValue > limits.max) {
-          rangeInput.value = limits.max;
-          rangeInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
       }
     }
 
@@ -671,6 +760,13 @@ export function setLimitsUnlocked(unlocked) {
         if (limits.min !== undefined) numberInput.min = limits.min;
         if (limits.max !== undefined) numberInput.max = limits.max;
         control.classList.remove('limits-unlocked');
+        // A value that went past its limit is held to it again.
+        if (
+          numberInput.validity.rangeUnderflow ||
+          numberInput.validity.rangeOverflow
+        ) {
+          numberInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
     });
   });
@@ -831,6 +927,18 @@ export function setParameterValue(paramName, value) {
   const input = control.querySelector('input, select, textarea');
   if (!input) return false;
 
+  settingByProgram = true;
+  try {
+    setControlValue(control, input, value);
+  } finally {
+    settingByProgram = false;
+  }
+
+  currentParameterValues[paramName] = String(value);
+  return true;
+}
+
+function setControlValue(control, input, value) {
   if (input.type === 'checkbox') {
     const strVal = String(value).toLowerCase();
     input.checked = strVal === 'yes' || strVal === 'true' || value === true;
@@ -850,9 +958,6 @@ export function setParameterValue(paramName, value) {
     input.value = String(value);
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }
-
-  currentParameterValues[paramName] = String(value);
-  return true;
 }
 
 /**
@@ -1524,6 +1629,9 @@ function createSliderControl(param, onChange) {
       })()
     : null;
 
+  // The value in use, which an emptied box goes back to.
+  let current = param.default;
+
   // Shared update logic
   const updateValue = (value, source) => {
     const parsedValue =
@@ -1557,6 +1665,8 @@ function createSliderControl(param, onChange) {
   input.addEventListener('input', (e) => {
     const value = updateValue(e.target.value, 'slider');
     if (value !== undefined) {
+      current = value;
+      showLimitNote(container, spinbox, formatParamName(param), '');
       onChange(param.name, value);
     }
   });
@@ -1568,11 +1678,17 @@ function createSliderControl(param, onChange) {
   });
 
   // Spinbox change event - triggers preview update (on Enter or blur)
-  spinbox.addEventListener('change', (e) => {
-    const value = updateValue(e.target.value, 'spinbox');
-    if (value !== undefined) {
-      onChange(param.name, value);
-    }
+  spinbox.addEventListener('change', () => {
+    const { value, note, kept } = holdTypedNumber(
+      param,
+      spinbox.value,
+      current
+    );
+    current = value;
+    spinbox.value = value;
+    updateValue(value, 'spinbox');
+    showLimitNote(container, spinbox, formatParamName(param), note);
+    if (!kept) onChange(param.name, value);
   });
 
   // Independent spinbox step for keyboard/wheel interactions
@@ -1759,11 +1875,14 @@ function createNumberInput(param, onChange) {
   }
   if (param.step !== undefined) input.step = param.step;
 
-  input.addEventListener('change', (e) => {
-    const value =
-      param.type === 'integer'
-        ? parseInt(e.target.value)
-        : parseFloat(e.target.value);
+  // The value in use, which an emptied box goes back to.
+  let current = param.default;
+
+  input.addEventListener('change', () => {
+    const { value, note, kept } = holdTypedNumber(param, input.value, current);
+    current = value;
+    input.value = value;
+    showLimitNote(container, input, formatParamName(param), note);
 
     // Check if value is out of original range
     const limits = originalParameterLimits[param.name];
@@ -1780,7 +1899,7 @@ function createNumberInput(param, onChange) {
     // Update reset button state
     updateResetButtonState(param.name, value);
 
-    onChange(param.name, value);
+    if (!kept) onChange(param.name, value);
   });
 
   inputContainer.appendChild(input);
@@ -3231,7 +3350,8 @@ function createFileControl(
   /**
    * Open the editor on whatever the control holds: the drawing read here; a
    * picture waiting to be converted (its crop view); a design the model shows
-   * from its own files, read now as the gallery would read it; or nothing,
+   * from its own files, read now, as the gallery would read it if it is one of
+   * the gallery's; or nothing,
    * when the empty editor asks for a picture.
    * @param {HTMLElement} [opener] - The button focus returns to on close
    * @returns {Promise<boolean>} whether an editor opened
@@ -3246,7 +3366,23 @@ function createFileControl(
       await read;
       return openEditor();
     }
+    const own = modelsOwnDrawing();
+    if (own) {
+      if (!(await getEditor())) return false;
+      currentFileName = name;
+      currentRawSvg = own;
+      currentSvgAnalysis = svgGeometry().preparer.analyzeSvg(own);
+      return openEditor();
+    }
     return openEmptyEditor();
+  }
+
+  /** The drawing the model brought for this control, as text, or null. */
+  function modelsOwnDrawing() {
+    const value = currentParameterValues[param.name];
+    const path = typeof value === 'string' && value ? value : defaultFileLabel;
+    if (fileExtensionOf(path) !== 'svg') return null;
+    return modelFileReader?.(path) || null;
   }
 
   async function openEmptyEditor() {
@@ -5259,7 +5395,11 @@ function createFileControl(
   fileContainer.appendChild(statusCard);
   if (door) {
     fileContainer.appendChild(door);
-    registerEditorDoor(param.name, openDoor);
+    registerEditorDoor(param.name, {
+      open: openDoor,
+      holdsDrawing: () =>
+        Boolean(currentRawSvg || inkSourceImageData || currentDesignName()),
+    });
   }
   fileContainer.appendChild(fileInput);
 
@@ -5444,7 +5584,8 @@ function createVectorControl(param, onChange) {
     // Input event handler
     input.addEventListener('input', () => {
       const newValue = parseFloat(input.value);
-      values[index] = isNaN(newValue) ? 0 : newValue;
+      if (isNaN(newValue)) return;
+      values[index] = newValue;
 
       // Announce change for screen readers
       announceChange(
@@ -5452,6 +5593,30 @@ function createVectorControl(param, onChange) {
       );
 
       // Trigger onChange with the full vector
+      onChange(param.name, [...values]);
+    });
+
+    // Leaving the box or pressing Enter: held to the limits, like any number.
+    input.addEventListener('change', () => {
+      const { value, note } = holdTypedNumber(
+        {
+          name: '',
+          minimum: comp.minimum ?? param.minimum,
+          maximum: comp.maximum ?? param.maximum,
+          unit: comp.unit,
+        },
+        input.value,
+        values[index] ?? 0
+      );
+      input.value = value;
+      showLimitNote(
+        compContainer,
+        input,
+        `${formatParamName(param)} ${comp.label || index + 1}`,
+        note
+      );
+      if (value === values[index]) return;
+      values[index] = value;
       onChange(param.name, [...values]);
     });
 

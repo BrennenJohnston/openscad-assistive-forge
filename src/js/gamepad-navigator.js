@@ -8,7 +8,7 @@
  * @license GPL-3.0-or-later
  */
 
-import { getFocusableElements } from './focus-trap.js';
+import { focusableAt, getFocusableElements } from './focus-trap.js';
 
 /**
  * A part of the window the triggers move between: where it is, and the
@@ -93,8 +93,21 @@ function openDialog() {
  * @returns {HTMLElement[]}
  */
 export function focusOrder() {
-  const scope = openDialog() || document.body;
-  const elements = getFocusableElements(scope).filter(reachable);
+  const dialog = openDialog();
+  // A tour's card and what its step points at are the task together.
+  const card = document.querySelector('.tutorial-panel');
+  const scopes = dialog
+    ? [dialog]
+    : card && reachable(card)
+      ? [...document.querySelectorAll('[data-tour-reach]'), card]
+      : [document.body];
+  const elements = scopes
+    .flatMap((scope) =>
+      scope === card || dialog || scope === document.body
+        ? getFocusableElements(scope)
+        : focusableAt(scope)
+    )
+    .filter(reachable);
   // Tab visits positive tabindex values first, in their order, then the rest
   // in the document's order.
   const positive = elements
