@@ -1333,11 +1333,11 @@ const TUTORIALS = {
         title: 'Companion Files & Screenshot Overlay',
         content: `
           <p>Some designs use extra files (like <code>.txt</code> or <code>.svg</code>). When loaded from a ZIP, they appear in the <strong>Companion Files</strong> section.</p>
-          <p>If a <code>screenshot.png</code> file is included, the app automatically loads it as a <strong>reference overlay</strong> behind your keyguard in the 3D preview, helping you align openings with tablet buttons.</p>
+          <p>A picture in the ZIP, such as <code>screenshot.png</code>, is in the list under <strong>Reference Image</strong>. Shown behind your keyguard in the 3D preview, it helps you align openings with tablet buttons.</p>
           <p class="tutorial-hint">You can also add files manually using the <strong>Add File</strong> button.</p>
         `,
         contentCompact: `
-          <p>Extra files (<code>.txt</code>, <code>.png</code>) appear under <strong>Companion Files</strong>. Screenshots auto-load as reference overlays.</p>
+          <p>Extra files (<code>.txt</code>, <code>.png</code>) appear under <strong>Companion Files</strong>. Pictures are listed under <strong>Reference Image</strong>.</p>
         `,
         highlightSelector:
           '[data-tutorial-target="companion-files"], #projectFilesControls summary',
@@ -1467,7 +1467,7 @@ const TUTORIALS = {
             <li><strong>Customizer</strong> with your parameters on the right</li>
             <li><strong>Status bar</strong> along the bottom</li>
           </ul>
-          <p class="tutorial-hint">The Standard view also shows the code editor and console on the left.</p>
+          <p class="tutorial-hint">The Standard view also shows the code editor on the left and the console under the 3D view.</p>
         `,
         position: 'center',
       },
@@ -1475,7 +1475,7 @@ const TUTORIALS = {
         title: 'The menu bar',
         content: `
           <p>The menus group every command: <strong>File</strong>, <strong>Design</strong>, <strong>View</strong>, and <strong>Help</strong>. The Standard view adds <strong>Edit</strong> and <strong>Window</strong>.</p>
-          <p class="tutorial-hint">Keyboard: press <kbd>Alt</kbd> plus the underlined letter to open a menu.</p>
+          <p class="tutorial-hint">Keyboard: <kbd>Tab</kbd> to a menu, press <kbd>Enter</kbd> to open it, and use the left and right arrow keys for the next one.</p>
         `,
         highlightSelector: '#toolbarMenuBar',
         position: 'bottom',
@@ -1569,7 +1569,7 @@ const TUTORIALS = {
       {
         title: 'Camera controls',
         content: `
-          <p>The <strong>camera bar</strong> rotates, zooms, and resets the view with buttons. No dragging needed.</p>
+          <p>The <strong>camera bar</strong> has six fixed views and zooms and resets the view with buttons. No dragging needed.</p>
           <p class="tutorial-hint">A game controller steers the camera too, and moves through the controls (Preferences &gt; Controller).</p>
         `,
         highlightSelector: '#classicCameraBar',
@@ -1588,7 +1588,7 @@ const TUTORIALS = {
         title: 'The editor',
         content: `
           <p>The <strong>editor</strong> shows your model's OpenSCAD code. Your edits flow into the next Preview or Render.</p>
-          <p class="tutorial-hint">The editor toolbar has file and text tools, plus 3D Print.</p>
+          <p class="tutorial-hint">The editor toolbar has file and text tools.</p>
         `,
         highlightSelector: '#classicEditorSlot',
         position: 'right',
@@ -1772,7 +1772,7 @@ const TUTORIALS = {
       {
         title: 'Tactile Map Designer',
         content: `
-          <p>This card makes tactile maps for 3D printing. Upload or trace a line drawing of a station, campus or building, and it builds raised levels, symbols, a title and channels for braille label tape, then cuts the map into plates that fit your printer. When you are ready, the <strong>Open Tactile Map Designer</strong> button starts it.</p>
+          <p>This card makes tactile maps for 3D printing: of the ground around an address, of the walk between two places, or from your own line drawing. It builds raised levels, symbols, a title and channels for braille label tape, then cuts the map into plates that fit your printer. When you are ready, the <strong>Open Tactile Map Designer</strong> button starts it.</p>
         `,
         highlightSelector: '@tactile-map',
         position: 'top',
@@ -1885,7 +1885,7 @@ const TUTORIALS = {
       {
         title: 'Tactile Map Designer',
         content: `
-          <p>This card makes tactile maps for 3D printing. Upload or trace a line drawing of a station, campus or building, and it builds raised levels, symbols, a title and channels for braille label tape, then cuts the map into plates that fit your printer. When you are ready, the <strong>Open Tactile Map Designer</strong> button starts it.</p>
+          <p>This card makes tactile maps for 3D printing: of the ground around an address, of the walk between two places, or from your own line drawing. It builds raised levels, symbols, a title and channels for braille label tape, then cuts the map into plates that fit your printer. When you are ready, the <strong>Open Tactile Map Designer</strong> button starts it.</p>
         `,
         highlightSelector: '@tactile-map',
         position: 'top',
@@ -1973,12 +1973,12 @@ const TUTORIALS = {
           <p>In <strong>Import / Export Presets</strong>, you can choose how imported presets are merged:</p>
           <ul>
             <li><strong>Merge</strong>: add imports alongside your existing presets</li>
-            <li><strong>Replace all</strong>: delete existing presets and start fresh from the import file</li>
+            <li><strong>Replace</strong>: delete existing presets and start fresh from the import file</li>
           </ul>
           <p class="tutorial-hint">Replace mode always asks for confirmation before deleting.</p>
         `,
         contentCompact: `
-          <p>Import presets in <strong>Merge</strong> or <strong>Replace all</strong> mode.</p>
+          <p>Import presets in <strong>Merge</strong> or <strong>Replace</strong> mode.</p>
         `,
         highlightSelector: '#presetControls summary, @preset-controls',
         reach: '#presetControls',
@@ -2117,7 +2117,7 @@ const TUTORIALS = {
       {
         title: 'Touch Targets',
         content: `
-          <p>All buttons meet <strong>44×44px minimum</strong> touch target size (WCAG AAA).</p>
+          <p>On phones and tablets, controls are at least <strong>44 × 44 px</strong>.</p>
           <p class="tutorial-hint">Easy to tap even with reduced precision.</p>
         `,
         position: 'center',
@@ -2265,7 +2265,7 @@ const TUTORIALS = {
         content: `
           <p>When a model references a missing file (e.g. <code>include &lt;missing.txt&gt;</code>), the <strong>Console</strong> panel in the Customizer area announces the warning.</p>
           <ul>
-            <li>A badge count appears on the Console button</li>
+            <li>The number beside <strong>Console</strong> goes up</li>
             <li>The live region announces the warning to your screen reader</li>
             <li>Filter by Warnings to see only relevant messages</li>
           </ul>

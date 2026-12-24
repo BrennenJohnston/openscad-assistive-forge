@@ -60,7 +60,7 @@ test('a metered connection is asked before the engine downloads, in the app’s 
 
   const ask = question(page, 'Download the engine?')
   await expect(ask).toBeVisible({ timeout: 30_000 })
-  await expect(ask).toContainText('about 15 MB')
+  await expect(ask).toContainText('about 5 MB')
   await expect(ask.getByRole('button', { name: 'Not now', exact: true })).toBeFocused()
   await ask.getByRole('button', { name: 'Not now', exact: true }).click()
   await expect(ask).toHaveCount(0)

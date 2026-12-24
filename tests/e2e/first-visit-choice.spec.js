@@ -783,7 +783,7 @@ test.describe('The collapsible intro on a mobile-shaped viewport', () => {
       'Browser based process'
     );
     await expect(rows.nth(1).locator('summary')).toHaveText(
-      'Initial download, about 15 to 30 MB'
+      'Initial download, about 5 MB'
     );
     await expect(rows.nth(2).locator('summary')).toHaveText(
       'Local project storage'
