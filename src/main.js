@@ -221,6 +221,7 @@ import {
   createGamepadNavigator,
 } from './js/gamepad-navigator.js';
 import {
+  askToKeepForOffline,
   requestSwUpdate,
   staleFileAction,
   staleShellAction,
@@ -6677,9 +6678,11 @@ async function initApp() {
         // Now that nothing waits for the network any more: the examples and
         // the parts of the app not opened yet, for use without a connection.
         if (import.meta.env.PROD) {
-          navigator.serviceWorker?.ready.then((registration) =>
-            registration.active?.postMessage({ type: 'KEEP_FOR_OFFLINE' })
-          );
+          navigator.serviceWorker?.ready
+            .then(askToKeepForOffline)
+            .catch((error) => {
+              console.warn('[PWA] Files not kept for offline use yet:', error);
+            });
         }
         // Start memory usage polling
         return true;

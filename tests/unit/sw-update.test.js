@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  askToKeepForOffline,
   requestSwUpdate,
   staleFileAction,
   staleShellAction,
@@ -150,5 +151,36 @@ describe('a page told that one of its files is gone', () => {
 
   it('lets the worker reload it on the Main Page, where nothing is open to lose', () => {
     expect(staleFileAction({ surface: 'welcome' })).toBe('reload');
+  });
+});
+
+describe('asking for the files to be kept for offline use', () => {
+  const registrationWhere = (found) => {
+    const registration = {
+      active: fakeWorker('activated'),
+      installing: null,
+      waiting: null,
+      update: vi.fn(async () => Object.assign(registration, found)),
+    };
+    return registration;
+  };
+
+  it('asks the worker in charge when there is no newer one', async () => {
+    const registration = registrationWhere({});
+    expect(await askToKeepForOffline(registration)).toBe(true);
+    expect(registration.active.postMessage).toHaveBeenCalledWith({
+      type: 'KEEP_FOR_OFFLINE',
+    });
+  });
+
+  it('leaves it to a newer version, installing or waiting', async () => {
+    for (const found of [
+      { installing: fakeWorker('installing') },
+      { waiting: fakeWorker('installed') },
+    ]) {
+      const registration = registrationWhere(found);
+      expect(await askToKeepForOffline(registration)).toBe(false);
+      expect(registration.active.postMessage).not.toHaveBeenCalled();
+    }
   });
 });
