@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* ============================================================================
+   Sizes for a finger
+   ============================================================================
+   Where a finger is the main pointer, every control is at least
+   --size-touch-target in both directions. tests/e2e/touch-sizes.spec.js
+   measures them, section by section. With a mouse nothing here applies, and
+   the Classic interface keeps its own sizes.
+   ============================================================================ */
+@media (pointer: coarse) {
+  body:not([data-ui-mode='classic']) {
+    --size-touch-target-sm: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic'])
+    :is(
+      select,
+      input:not(
+        [type='checkbox'],
+        [type='radio'],
+        [type='range'],
+        [type='color'],
+        [type='file']
+      ),
+      summary,
+      .btn,
+      .btn-link,
+      .console-view-tab,
+      .shortcut-key-btn,
+      .preset-combobox-chevron
+    ) {
+    min-height: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic'])
+    :is(.btn, .btn-link, .preset-combobox-chevron, input[type='color']) {
+    min-width: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic']) input[type='color'] {
+    min-height: var(--size-touch-target);
+  }
+
+  /* A tick box is pressed by its words as well: the pair is the target. */
+  body:not([data-ui-mode='classic'])
+    :is(
+      label:has(> :is(input[type='checkbox'], input[type='radio'])),
+      .preferences-check-row label,
+      .braille-panel-toggle-row label,
+      .engine-row label,
+      .tactile-map-type-name
+    ) {
+    display: flex;
+    align-items: center;
+    min-height: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic'])
+    :is(
+      .overlay-enable-toggle,
+      .overlay-measurements-toggle,
+      .overlay-auto-color-toggle
+    ) {
+    gap: var(--space-xs);
+  }
+
+  /* The five preset buttons keep to one line at a phone's width. */
+  body:not([data-ui-mode='classic']) .preset-actions-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs);
+  }
+
+  body:not([data-ui-mode='classic']) #savePresetBtn {
+    padding-inline: var(--space-xs);
+  }
+
+  body:not([data-ui-mode='classic']) .console-controls {
+    flex-flow: row wrap;
+    column-gap: var(--space-md);
+  }
+
+  /* A link that stands alone in its line; one inside a sentence is as tall
+     as the sentence allows. */
+  body:not([data-ui-mode='classic'])
+    :is(.first-visit-option-more a, .skip-link, .drawing-editor-skip) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-touch-target);
+  }
+
+  /* A switch keeps its drawn size; the row it stands in, and a target of its
+     own over it, are a finger's. */
+  body:not([data-ui-mode='classic']) .toggle-switch {
+    min-height: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic'])
+    .toggle-switch
+    input[type='checkbox']::after {
+    content: '';
+    position: absolute;
+    inset: calc((28px - var(--size-touch-target)) / 2) 0;
+  }
+
+  /* The question mark keeps its small circle, drawn inside the target. */
+  body:not([data-ui-mode='classic']) .forge-disclosure-actions {
+    padding-block: 0;
+  }
+
+  body:not([data-ui-mode='classic']) :is(.panel-help-btn, .panel-help-slot) {
+    width: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic']) .panel-help-btn {
+    height: var(--size-touch-target);
+  }
+
+  body:not([data-ui-mode='classic']) .panel-help-btn {
+    border-color: transparent;
+    background: radial-gradient(
+      circle closest-side,
+      transparent 11px,
+      currentColor 11.5px 12px,
+      transparent 12.5px
+    );
+  }
+}

@@ -6776,7 +6776,7 @@ body.first-visit-blocking #app {
 .console-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -6816,7 +6816,7 @@ body.first-visit-blocking #app {
 .console-entry {
   display: flex;
   gap: var(--space-sm);
-  padding: var(--space-xxs) var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
   border-bottom: 1px solid var(--color-border);
   line-height: 1.4;
 }
@@ -6944,7 +6944,7 @@ body.first-visit-blocking #app {
 .error-log-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
