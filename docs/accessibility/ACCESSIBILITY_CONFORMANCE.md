@@ -72,7 +72,7 @@ The 3D preview canvas presents inherent accessibility challenges:
 The CodeMirror 6 code editor has some assistive technology limitations:
 
 - **Mitigation**: Accessible textarea fallback available
-- **Mitigation**: User can select preferred editor in Settings
+- **Mitigation**: The textarea opens by itself when your system's "increase contrast" setting is on
 - **Status**: Textarea provides full feature parity for core operations
 
 ### Complex Parameter Values

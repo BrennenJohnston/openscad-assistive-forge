@@ -1,30 +1,33 @@
-# Welcome Screen
+# The Main Page
 
-The welcome screen is what you land on with no project open. It offers a few
-things to start with, and a collapsed section explaining who the app is built
-for.
+The Main Page is what you land on with no project open. It opens and keeps
+your projects, offers five things to start with, and has a collapsed section
+explaining who the app is built for.
 
-*Verified against `index.html` on 2026-09-18.*
+*Verified against `index.html` on 2026-12-24.*
 
 ## What is on it
 
 ### Cards you see straight away
 
-Four, in this order:
+Five, in this order:
 
 | Card | Its button does |
 |---|---|
-| **Welcome Page Tour** | Starts a guided tour of the welcome page itself. Loads no model. |
+| **Main Page Tour** | Starts a guided tour of the page itself. Loads no model. |
 | **Beginners Start Here** | Loads the `simple-box` example and starts the introductory tour. Also has an "Open Help" link to the Workflow page. |
 | **Charm Designer** | Opens the `q-charm` example -- design a charm, pendant or zipper pull. |
 | **Braille Card Designer** | Opens the `braille-sign` example -- type text, get printable braille. |
+| **Tactile Map Designer** | Opens the `tactile-map` example -- a map around an address, of the walk between two places, or from your own drawing. |
 
 Only the first two start a tutorial. The others open a ready-made tool.
 
 ### "Explore Features & Accessibility"
 
 Below those sits a disclosure with that heading, **collapsed by default**.
-Opening it reveals six more cards:
+It opens on **Edit a drawing or photo, with no design open**, a door to the
+drawing editor, then four short lines on how the app is built, then six more
+cards:
 
 - Explore Features
 - Advanced Makers
@@ -41,7 +44,7 @@ reading a manual.
 
 ## Why it is shaped this way
 
-Showing four things and hiding six keeps the first screen short. A long
+Showing five cards and hiding six keeps the first screen short. A long
 screen is a long way to travel with a screen reader or a switch, and the six
 hidden cards are reference material, one keystroke away.
 
@@ -53,8 +56,8 @@ Module: `src/js/tutorial-sandbox.js`
 
 All role paths launch a spotlight coachmark tutorial after loading the example.
 
-This applies to the two cards that start a tour -- Welcome Page Tour and
-Beginners Start Here. The Welcome Page Tour skips the loading step, because it
+This applies to the two cards that start a tour -- Main Page Tour and
+Beginners Start Here. The Main Page Tour skips the loading step, because it
 tours the page you are already on.
 
 ```mermaid
@@ -81,7 +84,7 @@ flowchart TB
 
 Features include:
 
-- Step-by-step walkthroughs (4-6 steps per path)
+- Step-by-step walkthroughs (14 steps on the Main Page, 18 for beginners)
 - Floating panel with smart positioning
 - SVG spotlight with cutout around target (click-through enabled)
 - Arrow pointer from panel to target element
@@ -105,7 +108,7 @@ Guidelines:
 - Use `<kbd>` for keyboard shortcuts
 - Completion actions should be simple (one click, one change)
 
-The introductory tour uses the `simple-box` example. The welcome-page tour uses
+The introductory tour uses the `simple-box` example. The Main Page Tour uses
 no example at all.
 
 The app remembers which tours you have finished or dismissed, so a tour you have

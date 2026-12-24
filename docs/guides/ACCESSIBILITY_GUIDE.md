@@ -33,8 +33,8 @@ The OpenSCAD Assistive Forge is designed with screen reader users in mind and pr
 #### Navigating the Interface
 
 1. **Skip to Content**: Press Tab immediately after page load to activate the "Skip to main content" link
-2. **Parameters Panel** (desktop left): All model parameters with their controls  
-   **Mobile**: Use the "Params" button at the top of the preview panel to open the drawer
+2. **Customizer** (desktop left): All model parameters with their controls  
+   **Mobile**: The **Customizer** button opens it, at the start of the Preview Settings row when the phone is upright and at the start of the header when it is sideways
 3. **Preview Settings & Info** (top of preview): Status, stats, and settings  
    **Mobile**: Use the "Preview Settings & Info" toggle button; held upright, the settings drop over the preview as a see-through sheet, and the grip across its bottom edge sets its height (Up and Down arrows, Shift for larger steps, Home and End), which is kept
    - **Auto-rotate**: a switch under Automatic preview; View > Auto-rotate does the same
@@ -142,8 +142,7 @@ The app fully supports Windows High Contrast mode and other OS-enforced color sc
 
 Toggle High Contrast mode within the app:
 
-1. Click the "HC" button in the top-right header, or
-2. Press Tab until you reach it and press Enter
+Press the **HC** button at the right of the menu bar, or `Ctrl+Shift+H`.
 
 Features:
 - Larger text (12-17% increase)
@@ -155,12 +154,9 @@ Features:
 
 When a model is rendered, the following information is available:
 
-- **Render Status**: Success, in progress, or error state
-- **Model Dimensions**: X, Y, Z bounding box in millimeters
-- **File Size**: Output file size
-- **Vertex Count**: Geometric complexity indicator
-
-Access this via the **Preview Settings & Info** drawer (Stats section).
+- **Status**: what the app is doing, in the status line under the preview
+- **File size and triangles**: beside it
+- **Width, depth, height and volume**: in **Preview Settings & Info**, once **View > Show Measurements** is on
 
 ### Tips for Screen Reader Users
 
@@ -168,7 +164,7 @@ Access this via the **Preview Settings & Info** drawer (Stats section).
 2. **Use Parameter Groups**: Models with many parameters are organized into collapsible groups
 3. **Presets**: save configurations you use often as presets
 4. **Undo**: Ctrl+Z undoes parameter changes
-5. **Help Text**: Each parameter may have a help tooltip (? button)
+5. **Help Text**: Many parameters have a description under their name
 
 #### Configurations
 
@@ -192,24 +188,23 @@ See the dedicated [Keyguard Workflow Guide](./KEYGUARD_WORKFLOW_GUIDE.md) for st
 #### Saving Client Configurations
 
 1. Adjust parameters for your client's needs
-2. Click "Save Preset" in the Parameters panel
-3. Name it descriptively (e.g., "Jane - Grid 4x5 - 15mm holes")
-4. Click "Save"
+2. Press **+** (Add Preset) under **Presets** in the Customizer
+3. Name it descriptively (e.g., "Grid 4x5 - 15mm holes")
+4. Press **Save Preset**
 
 #### Sharing Presets Between Sessions
 
-Presets are saved in your browser's local storage. To share across devices:
+Presets are kept in this browser. To carry them to another device:
 
-1. Open Advanced menu → "View Params JSON"
-2. Copy the JSON to clipboard
-3. Send via email or paste into client notes
-4. On another device, paste JSON and click "Apply"
+1. Press **Import / Export** under **Presets**, then **Export All Presets**
+2. Send yourself the file
+3. On the other device, open the same model, press **Import / Export**, then **Import Presets**, and choose the file
 
 ### Quick Iteration for Trial Fittings
 
 1. Start with a preset closest to your client's device
 2. Adjust 1-2 key parameters (e.g., hole size, rail height)
-3. Generate and download STL
+3. Press **Generate**, then **Download**
 4. 3D print test piece
 5. Note adjustments needed
 6. Reload preset and adjust
@@ -279,8 +274,8 @@ You cannot break anything permanently:
 
 ### Getting Help
 
-- **Parameter Help (?)**: Click the ? button next to parameters for explanations
-- **Features Guide**: Click "Help" button for tutorials
+- **Parameter descriptions**: Under each parameter's name, when its author wrote one
+- **Features Guide**: **Help > Features Guide**
 - **Error Messages**: Read carefully. They often explain what went wrong
 - **Example Models**: Try the built-in examples to learn how parameters work
 
@@ -294,7 +289,7 @@ If you use voice input software (Dragon NaturallySpeaking, Windows Voice Control
 
 All interactive elements have visible text labels or accessible names:
 
-- **Buttons**: Named clearly ("Generate STL", "Save Preset", etc.)
+- **Buttons**: Named clearly ("Generate", "Save Preset", etc.)
 - **Inputs**: Labeled with parameter names
 - **Dropdowns**: Labeled with setting names
 
@@ -302,9 +297,9 @@ All interactive elements have visible text labels or accessible names:
 
 #### Common Commands (vary by software)
 
-- "Click Generate STL" - Start rendering
-- "Click Save Preset" - Save current configuration  
-- "Click Reset" - Reset parameters to defaults
+- "Click Generate" - Start rendering
+- "Click Add Preset" - Save the current configuration under a new name
+- "Click Reset All" - Reset parameters to defaults
 - "Press Tab" - Navigate to next element
 - "Press Enter" - Activate focused button
 

@@ -31,14 +31,14 @@ Standard Mode is better for:
 
 ## Switching Modes
 
-### Enter Expert Mode
+### Open the code editor
 
-- Click the **"Expert Mode"** toggle button in the header
-- Or press `Ctrl+E` (keyboard shortcut)
+- With the **Simplified** / **Standard** switch on **Standard**, press **Code** at the top of the Customizer
+- Or press `Ctrl+E`
 
-### Exit Expert Mode
+### Close it
 
-- Click the **"Standard Mode"** toggle button
+- Press **Code** again
 - Or press `Ctrl+E` again
 
 ### What Happens on Switch
@@ -157,19 +157,21 @@ that opens with it. There is no separate shortcut for it.
 
 ### Variables and Parameters
 
-Variables become customizer parameters when annotated:
+A variable with a plain value shows in the Customizer. A range after it makes
+it a slider, and a calculated value stays out of the Customizer:
 
 ```openscad
-// Basic variable (not shown in customizer)
-internal_value = 10;
-
-// Customizer parameter (shown in UI)
-width = 50; // [10:100]
+width = 50;             // a number box
+height = 50;            // [10:100]
+inner = width - 4;      // calculated, not shown
 ```
+
+To keep a plain value out of the Customizer, put it under `/* [Hidden] */`
+(see [Parameter Groups](#parameter-groups)).
 
 ### Customizer Annotations
 
-Add comments after variables to control their UI:
+Add comments after variables to choose their control:
 
 ```openscad
 // Slider with range
@@ -355,8 +357,8 @@ When sync fails, you'll see parameters marked as "raw" (text input instead of sl
 If parameters seem out of sync:
 
 1. Save your code (`Ctrl+S`)
-2. Switch to Standard Mode
-3. Parameters reload from current code
+2. Press **Preview** (`F5`)
+3. The Customizer takes the parameters and values of the code
 
 ---
 

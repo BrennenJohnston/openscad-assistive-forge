@@ -43,7 +43,7 @@ your design. For a keyguard project, this might be named
 
 ## Parameters / Presets — the configuration
 
-**Parameters** are the knobs and dropdowns you see in the Parameters panel.
+**Parameters** are the knobs and dropdowns you see in the Customizer.
 Each parameter changes one aspect of the design (rail height, number of rows,
 tablet model, etc.).
 
@@ -100,9 +100,9 @@ A **Project** is the app's way of saving the **entire working context**:
 - All your presets
 - The current parameter values and which preset is selected
 
-When you click **Save Project**, all of the above is bundled and stored in your
-browser's local storage under a project name. When you click **Open Project**
-and select the same name, everything is restored exactly as you left it.
+When you choose **File > Save**, all of the above is bundled and stored in your
+browser under a project name. When you press **Load** beside that name under
+**Saved Projects** on the Main Page, everything is restored as you saved it.
 
 You can also **export a project as a ZIP file** to share it with colleagues or
 move it to a different computer.
@@ -114,12 +114,12 @@ move it to a different computer.
 | I want to… | What to do |
 |---|---|
 | Start a new keyguard | Upload the SCAD file (or ZIP), adjust parameters, save a preset |
-| Save settings for a specific tablet | Set the parameters, click "Save Preset", give it a name |
+| Save settings for a specific tablet | Set the parameters, press **+** under **Presets**, give it a name |
 | Reload yesterday's work | Open a saved project (browser storage or ZIP) |
-| Share settings with a colleague | Export a preset as JSON, or share the whole project ZIP |
+| Share settings with a colleague | **Import / Export** in Presets, or the whole project as a ZIP |
 | Change just the openings file | Upload the new companion file via the Companion Files panel |
-| Export for 3D printing | Generate STL, then Download |
-| Export for laser cutting | Switch Output Format to SVG or DXF, then Generate and Download |
+| Export for 3D printing | **Generate**, then **Download** |
+| Export for laser cutting | Set **Output** to SVG or DXF, then **Generate** and **Download** |
 
 ---
 
@@ -134,10 +134,10 @@ Here is how each concept maps to your real workflow:
    tool can now read pixel positions from it
 4. **Adjust hole sizes and rail heights** → you're changing parameters;
    the preset is now "modified"
-5. **Save Preset as "iPad9-ClientName-v2"** → the configuration is stored
-6. **Click Generate STL** → OpenSCAD compiles the SCAD file with the saved
+5. **Add a preset named "iPad9-ClientName-v2"** → the configuration is stored
+6. **Press Generate** → OpenSCAD compiles the SCAD file with the saved
    parameter values and companion files
-7. **Save Project** → the SCAD file, companion files, and all presets are
+7. **File > Save** → the SCAD file, companion files, and all presets are
    bundled for next time
 
 ---
@@ -156,17 +156,17 @@ presets keep their own saved values.
 **Q: What happens if I close the browser without saving?**
 A: The app auto-saves your current parameter state as a draft for a short time.
 If you return to the same URL, you may be offered to restore the draft. For
-permanent storage, always click "Save Project".
+permanent storage, choose **File > Save**.
 
 **Q: Can I use the same SCAD file with different companion files?**
 A: Yes. You can upload different companion files at any time. If different presets
 need different companion files, the app can be configured to swap them automatically
 when you switch presets (preset-specific companion files feature).
 
-**Q: What is the difference between OpenSCAD Output and Errors and Warnings?**
-A: **OpenSCAD Output** shows everything the engine prints — ECHO statements,
+**Q: What is the difference between Log and Structured in the Console?**
+A: **Log** shows everything the engine prints — ECHO statements,
 timing info, and errors — in the exact order they occurred. It's the "raw log".
-**Errors and Warnings** shows only problems (errors and warnings), structured in
+**Structured** shows only problems (errors and warnings), in
 a table with file names and line numbers so you can click through to the code.
 Use Errors and Warnings when debugging; use OpenSCAD Output when you want to
 see `echo()` values.
