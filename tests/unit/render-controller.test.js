@@ -291,6 +291,16 @@ describe('RenderController', () => {
     expect(adjusted.$fs).toBe(0.5)
   })
 
+  it.each(['FULL', 'DESKTOP_DEFAULT'])(
+    'sends no roundness of its own at %s, so an included file decides it',
+    (name) => {
+      const controller = new RenderController()
+      expect(
+        controller.applyQualitySettings({ width: 40 }, RENDER_QUALITY[name])
+      ).toEqual({ width: 40 })
+    }
+  )
+
   it('applies minFa when $fa is undefined', () => {
     const controller = new RenderController()
     const params = {}
