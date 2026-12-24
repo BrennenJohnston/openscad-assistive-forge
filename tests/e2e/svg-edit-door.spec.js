@@ -1342,9 +1342,17 @@ test.describe('on a phone the list is a sheet, not a cover', () => {
       page.evaluate(() => {
         const svg = document.querySelector('.svg-prep-result-pane svg')
         const box = svg.getBoundingClientRect()
+        // The shape without its outline: Firefox counts the outline into an
+        // element's client box, Chromium does not.
         const [art] = [...svg.querySelectorAll('path')]
-          .map((el) => el.getBoundingClientRect())
-          .sort((a, b) => b.width * b.height - a.width * a.height)
+          .map((el) => {
+            const { x, y, width, height } = el.getBBox()
+            const toScreen = el.getScreenCTM()
+            const top = new DOMPoint(x, y).matrixTransform(toScreen).y
+            const bottom = new DOMPoint(x, y + height).matrixTransform(toScreen).y
+            return { top, bottom, height: bottom - top, area: width * height }
+          })
+          .sort((a, b) => b.area - a.area)
         const seen =
           Math.min(art.bottom, box.bottom) - Math.max(art.top, box.top)
         return Math.round((100 * seen) / art.height)
