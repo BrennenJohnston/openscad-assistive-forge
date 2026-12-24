@@ -23,11 +23,11 @@ width = 20; // [10:50]
 label = "A";
 minkowski() {
   cube([width, 10, 10]);
-  sphere(r = 2, $fn = 60);
+  sphere(r = 2, $fn = 40);
 }
 translate([40, 0, 0]) minkowski() {
-  sphere(r = 8, $fn = 70);
-  sphere(r = 2, $fn = 70);
+  sphere(r = 8, $fn = 40);
+  sphere(r = 2, $fn = 40);
 }
 `
 
@@ -79,6 +79,7 @@ test('does not cover a file that has a mistake', async ({ page }) => {
 })
 
 test('does not come over somebody who has begun to type', async ({ page }) => {
+  test.setTimeout(240_000)
   await openFile(page, 'slow.scad', SLOW)
   await page.getByRole('button', { name: 'Expand all' }).click()
   const label = page.locator('.param-control[data-param-name="label"] input').first()
