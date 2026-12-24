@@ -6802,7 +6802,7 @@ body.first-visit-blocking #app {
 .console-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -6842,7 +6842,7 @@ body.first-visit-blocking #app {
 .console-entry {
   display: flex;
   gap: var(--space-sm);
-  padding: var(--space-xxs) var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
   border-bottom: 1px solid var(--color-border);
   line-height: 1.4;
 }
@@ -6971,7 +6971,7 @@ body.first-visit-blocking #app {
 .error-log-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -18132,10 +18132,13 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     display: none;
   }
 
-  /* Every pixel of height is the picture's: the rows pack closer. */
+  /* Every pixel is the picture's: the rows pack closer, and the picture ends
+     where the messages bar begins. */
   .drawing-editor[data-short] {
     gap: var(--space-2xs);
     padding-top: var(--space-2xs);
+    padding-inline: var(--space-xs);
+    padding-bottom: var(--drawing-editor-foot, 0px);
   }
 
   /* Fit and the main action sit in the header row here, and these two states

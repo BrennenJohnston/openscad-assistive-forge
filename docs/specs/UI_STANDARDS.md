@@ -58,13 +58,13 @@ All visual properties must use tokens from `src/styles/variables.css` (never har
 | Token | Value | Usage |
 |-------|-------|-------|
 | `--size-touch-target` | 44px | Minimum touch target (WCAG AAA) |
-| `--size-touch-target-sm` | 36px | Small buttons (use sparingly) |
+| `--size-touch-target-sm` | 36px, and 44px where a finger is the main pointer | Small buttons (use sparingly) |
 | `--size-icon-sm` | 16px | Small icons |
 | `--size-icon-md` | 20px | Standard icons |
 | `--size-icon-lg` | 24px | Large icons |
 | `--size-icon-xl` | 32px | Hero icons |
 
-**Rule:** All interactive controls (buttons, toggles, links) must meet minimum touch target size of 44×44px. Use `--size-touch-target` as the standard.
+**Rule:** All interactive controls (buttons, toggles, links) must meet minimum touch target size of 44×44px. Use `--size-touch-target` as the standard. `src/styles/touch.css` holds the sizes that change for a finger, and `tests/e2e/touch-sizes.spec.js` opens every section on a touch phone and measures each control in it.
 
 ### Border & Radius Tokens
 
