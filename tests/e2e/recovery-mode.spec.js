@@ -1,10 +1,10 @@
 /**
- * Recovery Mode, after a start that was interrupted: the notice stays on
+ * Recovery Mode, after two starts in a row that were interrupted: the notice stays on
  * screen until a person dismisses it, and offers the way back to automatic
  * preview.
  *
- * The interruption is seeded (the start flag without its completion, as a
- * crash leaves them), not raced: a real one depends on when a second load
+ * The interruptions are seeded (the starts counted without a completion, as
+ * crashes leave them), not raced: a real one depends on when a second load
  * lands during the engine's first start.
  *
  * @license GPL-3.0-or-later
@@ -20,21 +20,26 @@ import {
 
 const FIXTURE = path.join(process.cwd(), 'tests', 'fixtures', 'sample.scad')
 const NOTICE =
-  'Recovery Mode: the last start was interrupted, so this page opened with reduced settings. Automatic preview is off and the quality is set to fast.'
+  'Recovery Mode: the last start was interrupted, so this page opened with reduced settings. For this visit, automatic preview is off and the quality is set to fast.'
 
-async function startInterrupted(page) {
+const LINK = '/?example=simple-box#v=1&params={"width":72}'
+
+const kept = (page, key) =>
+  page.evaluate((k) => localStorage.getItem(`openscad-forge-${k}`), key)
+
+async function startInterrupted(page, { times = 2, address = '/' } = {}) {
   await recordAnnouncements(page)
-  await page.addInitScript(() => {
+  await page.addInitScript((starts) => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true')
     localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true')
-    // Once per test, not on the recovery load the first load redirects to.
+    // Once per test, not on a later load of the same test.
     if (!sessionStorage.getItem('interrupted-start-seeded')) {
       sessionStorage.setItem('interrupted-start-seeded', 'true')
-      localStorage.setItem('openscad-forge-wasm-init-started', 'true')
+      localStorage.setItem('openscad-forge-wasm-init-started', starts)
       localStorage.removeItem('openscad-forge-wasm-init-completed')
     }
-  })
-  await page.goto('/')
+  }, String(times))
+  await page.goto(address)
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     state: 'attached',
     timeout: 240000,
@@ -109,11 +114,11 @@ test.describe('Recovery Mode after an interrupted start', () => {
   }) => {
     test.setTimeout(300000)
     await startInterrupted(page)
-    expect(
-      await page.evaluate(() =>
-        localStorage.getItem('openscad-forge-auto-preview-enabled')
-      )
-    ).toBe('false')
+    await expect(page.locator('#autoPreviewToggle')).not.toBeChecked()
+    await expect(page.locator('#previewQualitySelect')).toHaveValue('fast')
+    // For this visit: what the person chose is not written over.
+    expect(await kept(page, 'auto-preview-enabled')).not.toBe('false')
+    expect(await kept(page, 'preview-quality')).not.toBe('fast')
 
     // Past the moment the notice first appears, then a file opened.
     await page.waitForTimeout(1500)
@@ -165,6 +170,45 @@ test.describe('Recovery Mode after an interrupted start', () => {
     expect(
       await page.evaluate(() => document.activeElement === document.body)
     ).toBe(false)
+  })
+
+  test('one interrupted start, as a reload leaves it, opens the design as ever', async ({
+    page,
+  }) => {
+    test.setTimeout(300000)
+    await startInterrupted(page, {
+      times: 1,
+      address: LINK,
+    })
+    await expect(page.locator('#param-width')).toHaveValue('72')
+    await expect(page.locator('.preview-state-indicator')).toHaveClass(
+      /state-current/,
+      { timeout: 180000 }
+    )
+    await expect(page.locator('#recoveryBanner')).toBeHidden()
+    await expect(page.locator('#autoPreviewToggle')).toBeChecked()
+  })
+
+  test('two in a row keep the design of the address, and the visit after is as ever', async ({
+    page,
+  }) => {
+    test.setTimeout(300000)
+    await startInterrupted(page, { address: LINK })
+    await expect(
+      page.getByRole('region', { name: 'Recovery Mode' })
+    ).toBeVisible()
+    await expect(page.locator('#param-width')).toHaveValue('72')
+    await expect(page.locator('#autoPreviewToggle')).not.toBeChecked()
+
+    const next = await page.context().newPage()
+    await next.goto(LINK)
+    await expect(next.locator('.preview-state-indicator')).toHaveClass(
+      /state-current/,
+      { timeout: 180000 }
+    )
+    await expect(next.locator('#recoveryBanner')).toBeHidden()
+    await expect(next.locator('#param-width')).toHaveValue('72')
+    await expect(next.locator('#previewQualitySelect')).toHaveValue('fidelity')
   })
 
   test('its button draws a file that was opened and never drawn', async ({

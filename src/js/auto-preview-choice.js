@@ -1,7 +1,6 @@
 /**
- * The Automatic preview choice, kept across visits. Recovery mode writes it
- * off before a reboot; a person's own switch is theirs until they switch
- * back. Without a reader for the key, both were forgotten at the next start.
+ * The Automatic preview choice, kept across visits: a person's own switch is
+ * theirs until they switch back.
  *
  * @license GPL-3.0-or-later
  */

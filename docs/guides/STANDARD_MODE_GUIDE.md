@@ -763,12 +763,14 @@ Complex models use significant memory. The app warns you at different levels:
 
 ### Recovery Mode
 
-If the app crashed previously:
+If the app stops twice in a row while it is starting, the next visit opens in
+recovery mode:
 
-1. The app detects the crash on reload
-2. Recovery mode starts automatically
-3. Auto-preview is disabled
-4. Save your work before making changes
+- A notice at the top says so. Your design and its settings are still there.
+- For that visit, automatic preview is off and the preview quality is Fast, so
+  nothing heavy is drawn until you ask for it. The notice has a button that
+  turns automatic preview back on.
+- Your own choices are not changed; the next visit uses them again.
 
 ---
 
