@@ -135,7 +135,7 @@ describe('the editor reopens where it was left', () => {
     expect(startsAsked()).toBe(asked);
     expect(ws.getResult()).toBe(RESULT);
     expect(ws._refs.applyBtn.disabled).toBe(false);
-    expect(ws.wasOpenedAsLeft()).toEqual({ on: 1, off: 1 });
+    expect(ws.wasOpenedAsLeft()).toEqual({ on: 1, cutOut: 0, off: 1 });
     const picture = ws._root.querySelector('.svg-prep-result-pane svg');
     expect(picture.classList.contains('svg-prep-standin')).toBe(false);
     expect(picture.querySelector('path.svg-prep-result-ink')).not.toBeNull();

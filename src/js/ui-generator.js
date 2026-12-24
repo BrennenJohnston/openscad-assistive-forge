@@ -28,6 +28,7 @@ import {
   LAYER_EMIT_CAP,
   LAYER_CAP,
   DEFAULT_DESIGN_WIDTH_MM,
+  drawingTooLarge,
 } from './svg-limits.js';
 import {
   cropImageDataRect,
@@ -4879,6 +4880,17 @@ function createFileControl(
     // A file the host made from the one a person chose: theirs stays named.
     const keepName = fileInput.dataset.forgeKeepName === '1';
     delete fileInput.dataset.forgeKeepName;
+    const tooLarge = acceptsSvg && drawingTooLarge(chosen);
+    if (tooLarge) {
+      // The design stays as it was. Emptied, the input hears the same file
+      // chosen again once it has been made smaller.
+      fileInput.value = '';
+      fileInfo.textContent = tooLarge;
+      fileInfo.className = 'file-info file-info--error';
+      announceChange(tooLarge);
+      linkAsksEditor = false;
+      return;
+    }
     const run = ++fileRuns;
     let file = chosen;
     if (!fromHost) {
@@ -5065,6 +5077,7 @@ function createFileControl(
       if (!keepName) {
         fileInfo.textContent = `${file.name} (${formatFileSize(file.size)})`;
         fileInfo.title = file.name;
+        fileInfo.className = 'file-info';
       }
       clearButton.style.display = 'inline-block';
 

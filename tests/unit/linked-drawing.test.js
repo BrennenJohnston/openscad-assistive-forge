@@ -16,8 +16,8 @@ import {
   hostAllowed,
   acceptedOf,
   fileExtensionOf,
-  MAX_DRAWING_BYTES,
 } from '../../src/js/linked-drawing.js';
+import { MAX_DRAWING_BYTES } from '../../src/js/svg-limits.js';
 
 const RAW = 'https://raw.githubusercontent.com/you/repo/main/logo.svg';
 

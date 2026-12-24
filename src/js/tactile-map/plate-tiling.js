@@ -160,6 +160,31 @@ function bestLayout(w, h, bed, marginMm) {
 }
 
 /**
+ * A mark's place, moved the shortest way that stands it `clearMm` from every
+ * cut between plates, so it prints whole on one of them. A place already
+ * clear, or with no clear room to go to, is given back as it is.
+ *
+ * @param {[number, number]} at - the mark's middle on the face, in mm
+ * @param {object} args
+ * @param {{x: number[], y: number[]}} args.seams - the cuts, in the face's frame
+ * @param {number} args.clearMm - from the mark's middle to a cut
+ * @param {{x: [number, number], y: [number, number]}} args.room - how far it may go
+ * @returns {[number, number]}
+ */
+export function clearOfCuts(at, { seams, clearMm, room }) {
+  const along = (v, cuts, [least, most]) => {
+    const clear = (p) => cuts.every((c) => Math.abs(p - c) > clearMm - 1e-6);
+    if (clear(v)) return v;
+    const spots = cuts
+      .flatMap((c) => [c + clearMm, c - clearMm])
+      .filter((p) => p > least - 1e-6 && p < most + 1e-6 && clear(p))
+      .sort((a, b) => Math.abs(a - v) - Math.abs(b - v));
+    return spots[0] ?? v;
+  };
+  return [along(at[0], seams.x, room.x), along(at[1], seams.y, room.y)];
+}
+
+/**
  * Cut a sheet into equal plates for a bed.
  *
  * A title band at the top of the sheet rides inside the top row of plates

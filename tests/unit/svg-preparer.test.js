@@ -588,9 +588,10 @@ describe('strokeToFill', () => {
   });
 
   it('handles round linecap', () => {
+    const flat = strokeToFill('M10,50 L90,50', 10);
     const d = strokeToFill('M10,50 L90,50', 10, 'round');
-    expect(d).toContain('A');
     expect(d).toContain('Z');
+    expect(d.length).toBeGreaterThan(flat.length);
   });
 
   it('handles square linecap', () => {

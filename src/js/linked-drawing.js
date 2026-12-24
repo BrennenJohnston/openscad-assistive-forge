@@ -15,6 +15,8 @@
  * @license GPL-3.0-or-later
  */
 
+import { MAX_DRAWING_BYTES } from './svg-limits.js';
+
 export const DRAWING_PARAM = 'drawing';
 
 /** What a link may send, by extension. */
@@ -42,8 +44,6 @@ export const ALLOWED_HOSTS = [
 ];
 export const ALLOWED_HOST_SUFFIXES = ['.github.io', '.gitlab.io', '.pages.dev'];
 
-/** The standalone door's own ceiling, kept the same here. */
-export const MAX_DRAWING_BYTES = 20 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 30_000;
 
 const MIME_BY_EXTENSION = {

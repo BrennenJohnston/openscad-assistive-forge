@@ -2017,12 +2017,15 @@ test.describe('the editor reopens where it was left', () => {
     await door.click();
     await expect(editor).toBeVisible({ timeout: 60000 });
     await expect(editor.locator('.drawing-editor-status')).toHaveText(
-      /^Drawing editor open, as you left it\. \d+ shapes? on, \d+ off\.$/,
+      /^Drawing editor open, as you left it\. \d+ shapes? on, (\d+ cut out, )?\d+ off\.$/,
       { timeout: 10000 }
     );
     await expect(apply).toBeEnabled({ timeout: 3000 });
+    const cutOut = await page.locator(`.svg-prep-object ${CUT}`).count();
     await expect(editor.locator('.drawing-editor-status')).toHaveText(
-      new RegExp(`${total - offCount} shapes on, ${offCount} off\\.$`)
+      new RegExp(
+        `${total - offCount - cutOut} shapes on, ${cutOut ? `${cutOut} cut out, ` : ''}${offCount} off\\.$`
+      )
     );
     // The choice came back with the result.
     await expect(rows.nth(1).locator(OFF)).toHaveCount(1);
@@ -2033,6 +2036,49 @@ test.describe('the editor reopens where it was left', () => {
     await setRole(rows.nth(2), 'ignore');
     await expect(apply).toBeDisabled();
     await expect(apply).toBeEnabled({ timeout: 240000 });
+    await editor.locator('.drawing-editor-close').click();
+    await expect(editor).toBeHidden({ timeout: 30000 });
+  });
+
+  test('Ctrl+Z in the editor takes back the choice made there, and the design keeps its drawing', async ({
+    page,
+  }) => {
+    test.setTimeout(480000);
+    await openCharmHost(page);
+    await page.setInputFiles('#param-design_file', LOGO_TRACE);
+    const editor = surface(page);
+    await expect(editor).toBeVisible({ timeout: 60000 });
+    const rows = page.locator('.svg-prep-object');
+    await expect
+      .poll(() => rows.count(), { timeout: 60000 })
+      .toBeGreaterThan(10);
+    const design = await designName(page);
+    const undo = editor.getByRole('button', { name: 'Undo', exact: true });
+    const redo = editor.getByRole('button', { name: 'Redo', exact: true });
+    await expect(undo).toBeDisabled();
+
+    const menu = rows.nth(1).locator('.svg-prep-choice-select');
+    const opened = await menu.inputValue();
+    await menu.selectOption('layer-2');
+    await menu.selectOption('ignore');
+    await expect(undo).toBeEnabled();
+
+    await page.keyboard.press('Control+z');
+    await expect(menu).toHaveValue('layer-2');
+    await expect(editor.locator('.drawing-editor-status')).toHaveText(
+      /^Undone: .+ set to Off\.$/
+    );
+    await page.keyboard.press('Control+z');
+    await expect(menu).toHaveValue(opened);
+    // One press too many stays in the editor as well.
+    await page.keyboard.press('Control+z');
+    await expect(undo).toBeDisabled();
+    expect(await designName(page)).toBe(design);
+    await expect(editor).toBeVisible();
+
+    await redo.click();
+    await expect(menu).toHaveValue('layer-2');
+    expect(await designName(page)).toBe(design);
     await editor.locator('.drawing-editor-close').click();
     await expect(editor).toBeHidden({ timeout: 30000 });
   });

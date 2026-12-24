@@ -616,6 +616,6 @@ export const EDITOR_STRINGS = Object.freeze({
    * A reopen whose stored result is trusted, so Apply is ready at once and
    * nothing is combined again. A11Y.
    */
-  openedAsLeft: (on, off) =>
-    `Drawing editor open, as you left it. ${count(on, 'shape', 'shapes')} on, ${off} off.`,
+  openedAsLeft: (on, cutOut, off) =>
+    `Drawing editor open, as you left it. ${count(on, 'shape', 'shapes')} on, ${cutOut ? `${cutOut} cut out, ` : ''}${off} off.`,
 });

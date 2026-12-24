@@ -6,6 +6,7 @@ import {
   dxfSize,
   translateConversionError,
   dxfToSvg,
+  solidAtOrigin,
   svgToDxf,
   WRAPPER_MAIN,
   EDITED_SVG_NAME,
@@ -155,6 +156,56 @@ describe('dxfToSvg', () => {
     await expect(
       dxfToSvg({ dxfText: HEADER, fileName: 'text-only.dxf', render })
     ).rejects.toThrow(/text or dimension entities/);
+  });
+});
+
+describe('the drawing the engine hands back', () => {
+  // OpenSCAD's own SVG of a 40 x 25 mm plate with a triangle cut out of it.
+  const FROM_ENGINE = [
+    '<?xml version="1.0" standalone="no"?>',
+    '<svg width="42mm" height="27mm" viewBox="-1 -26 42 27" xmlns="http://www.w3.org/2000/svg" version="1.1">',
+    '<title>OpenSCAD Model</title>',
+    '<path d="',
+    'M 40,-25 L 0,-25 L 0,-0 L 40,-0 z',
+    'M 5,-5 L 10,-18 L 15,-5 z',
+    '" stroke="black" fill="none" stroke-width="0.35"/>',
+    '</svg>',
+  ].join('\n');
+  const convert = async (data) =>
+    (
+      await dxfToSvg({
+        dxfText: HEADER,
+        fileName: 'plate.dxf',
+        render: vi.fn().mockResolvedValue({ data }),
+      })
+    ).svg;
+
+  it('starts at the corner of the page and is no larger than the drawing', async () => {
+    const svg = await convert(FROM_ENGINE);
+    expect(svg).toContain('viewBox="0 0 40 25"');
+    expect(svg).toContain('width="40mm"');
+    expect(svg).toContain('height="25mm"');
+    expect(svg).toContain('M 40,0 L 0,0 L 0,25 L 40,25 z');
+    expect(svg).toContain('M 5,20 L 10,7 L 15,20 z');
+  });
+
+  it('is solid, with its cut-outs open, and has no line around it', async () => {
+    const svg = await convert(FROM_ENGINE);
+    expect(svg).toContain('fill="black"');
+    expect(svg).toContain('fill-rule="evenodd"');
+    expect(svg).not.toContain('stroke');
+  });
+
+  it('keeps small numbers, which OpenSCAD writes with an exponent', () => {
+    const svg = solidAtOrigin(
+      FROM_ENGINE.replace('M 5,-5', 'M 5,-1.5e-05')
+    );
+    expect(svg).toContain('M 5,24.99999 L 10,7');
+  });
+
+  it('leaves a drawing alone that is not in that form', () => {
+    const other = '<svg viewBox="0 0 5 5"><path d="M0 0h5v5z"/></svg>';
+    expect(solidAtOrigin(other)).toBe(other);
   });
 });
 

@@ -806,7 +806,7 @@ test.describe('the map data row', () => {
     // The ground of 1:1000 on the 480 x 360 mm plate: 180 m south of the
     // library is its south edge.
     expect(pulled).not.toContain('around');
-    expect(decodeURIComponent(pulled)).toContain('way(47.60508');
+    expect(decodeURIComponent(pulled)).toContain('way(47.60503');
     await page.locator('#drawingEditorSurface .drawing-editor-close').click();
     await expect(page.locator('#drawingEditorSurface')).toBeHidden();
 
@@ -1241,7 +1241,7 @@ test.describe('the draft map', () => {
     ).toHaveText(`Area: ${areas - before} shapes on.`);
     await page
       .locator(
-        '#drawingEditorSurface .drawing-editor-history [data-action="undo"]'
+        '#drawingEditorSurface .drawing-editor-history [data-action="undo"]:visible'
       )
       .click();
     expect(await onAreas()).toBe(before);
@@ -2184,6 +2184,46 @@ test.describe('a place map, end to end', () => {
   });
 });
 
+test.describe('an address in the middle of its map', () => {
+  /** An STL's width and depth, from its corners. */
+  function footprint(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const least = [Infinity, Infinity];
+    const most = [-Infinity, -Infinity];
+    const count = view.getUint32(80, true);
+    for (let i = 0; i < count * 3; i++) {
+      const at = 84 + 50 * Math.floor(i / 3) + 12 + 12 * (i % 3);
+      for (const axis of [0, 1]) {
+        const v = view.getFloat32(at + 4 * axis, true);
+        least[axis] = Math.min(least[axis], v);
+        most[axis] = Math.max(most[axis], v);
+      }
+    }
+    return [0, 1].map((axis) => most[axis] - least[axis]);
+  }
+
+  test('each of its four plates measures what step 5 says, so they go edge to edge', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await makeFerryDraft(page, { labels: null });
+    await expect(page.locator('#tactileMapSummary')).toHaveText(
+      /^4 plates of 250 x 190 mm, A1 to B2\./
+    );
+    const downloadPromise = page.waitForEvent('download', { timeout: 300_000 });
+    await page.locator('#tactileMapRenderAll').click();
+    const download = await downloadPromise;
+    const zip = await JSZip.loadAsync(readFileSync(await download.path()));
+    for (const id of ['A1', 'A2', 'B1', 'B2']) {
+      const [w, d] = footprint(
+        await zip.file(`tactile_map_${id}.stl`).async('uint8array')
+      );
+      expect(w, `${id} across`).toBeCloseTo(250, 1);
+      expect(d, `${id} deep`).toBeCloseTo(190, 1);
+    }
+  });
+});
+
 test.describe("the draft keeps the editor's changes", () => {
   test('a stop switched off in the editor stays off when Make the map opens the draft again, and when a new level in step 3 drafts it again', async ({
     page,
@@ -2200,7 +2240,7 @@ test.describe("the draft keeps the editor's changes", () => {
       await goToStep(page, 4);
       await page.locator('#tactileMapMake').click();
       // A closed editor keeps its purpose; it is open when it shows, which
-      // on a slow runner takes seconds for a draft of 286 rows.
+      // on a slow runner takes seconds for a draft of some 280 rows.
       await expect(editor).toHaveAttribute('data-purpose', 'map', {
         timeout: 60000,
       });

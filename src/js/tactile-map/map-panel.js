@@ -104,6 +104,7 @@ import {
   numberLabel,
 } from './map-labels.js';
 import {
+  CONE_CUT_SENTENCE,
   KEY_ONLY_SENTENCE,
   LABEL_STYLES,
   NO_LABELS,
@@ -137,6 +138,7 @@ import {
   BED_PRESETS,
   ID_STYLES,
   PLATE_MIN_MM,
+  clearOfCuts,
   isTitleId,
   planPlates,
   plateLevelsSvg,
@@ -276,6 +278,8 @@ const PAPER_GAP_MM = 2;
 
 /** The destination cone stands wholly on the map, this far in from its edge. */
 const CONE_EDGE_CLEAR_MM = 3;
+/** From the cone's middle to an edge, or to a cut between plates. */
+const CONE_CLEAR_MM = DESTINATION_CONE_MM / 2 + CONE_EDGE_CLEAR_MM;
 /** The place in the middle of the frame, as a new place starts. */
 const FRAME_MIDDLE = Object.freeze({ fx: 0.5, fy: 0.5 });
 
@@ -696,6 +700,7 @@ class MapPanel {
       },
       plateSize: () => this.draftSize(),
       frameMiddle: () => this.frameMiddle(),
+      framePlayMm: CONE_CLEAR_MM,
       planJourneys: (ask) => this.journeys(ask),
       walkJoins: (args) => this.walkJoins(args),
       findOnMap: (query) =>
@@ -1431,13 +1436,18 @@ class MapPanel {
     if (this.mapType === 'route') {
       if (!this.fitWalk) return null;
       const { walk, elements, fitRoute } = this.fitWalk;
-      ({ center, k } = fitRoute({ elements, walk, size: face }));
+      ({ center, k } = fitRoute({
+        elements,
+        walk,
+        size: face,
+        cuts: this.cutsFor(sheet),
+      }));
     } else {
       const place = this.address?.getPlace?.();
       const ratio = this.address?.getScale?.()?.ratio;
       if (!place || !ratio) return null;
       k = 1000 / ratio;
-      center = this.frameMiddle(place);
+      center = this.middleClearOfCuts(this.frameMiddle(place), place, ratio);
       const { fx, fy } = this.heldSpot(face);
       spot = { fx, fy };
     }
@@ -1472,9 +1482,8 @@ class MapPanel {
    * @returns {{fx: number, fy: number, held: boolean}}
    */
   heldSpot(face, spot = this.frameSpot) {
-    const inMm = DESTINATION_CONE_MM / 2 + CONE_EDGE_CLEAR_MM;
     const hold = (v, sizeMm) => {
-      const lo = Math.min(0.5, inMm / sizeMm);
+      const lo = Math.min(0.5, CONE_CLEAR_MM / sizeMm);
       return Math.min(1 - lo, Math.max(lo, v));
     };
     const fx = hold(spot.fx, face.w);
@@ -1500,6 +1509,52 @@ class MapPanel {
       place,
       ((fx - 0.5) * face.w) / k,
       ((0.5 - fy) * face.h) / k
+    );
+  }
+
+  /** The cuts between a sheet's plates, and how clear of them the cone stands. */
+  cutsFor(sheet) {
+    return { seams: this.seamsOf(sheet), clearMm: CONE_CLEAR_MM };
+  }
+
+  /**
+   * A place map's middle, moved the few millimeters that stand the address's
+   * cone whole on one plate. The frame moves; the cone keeps its ground.
+   *
+   * @param {{lat: number, lon: number}} middle
+   * @param {{lat: number, lon: number}|null} place
+   * @param {number} ratio - the map's scale, 1:ratio
+   * @returns {{lat: number, lon: number}}
+   */
+  middleClearOfCuts(middle, place, ratio) {
+    if (!middle || !place || !ratio) return middle;
+    const sheet = this.sizedSheet();
+    const { w, h } = sheet.face;
+    const k = 1000 / ratio;
+    const [east, north] = projectLatLon(place.lat, place.lon, middle);
+    const at = [w / 2 + east * k, h / 2 - north * k];
+    const [x, y] = clearOfCuts(at, {
+      ...this.cutsFor(sheet),
+      room: {
+        x: [CONE_CLEAR_MM, w - CONE_CLEAR_MM],
+        y: [CONE_CLEAR_MM, h - CONE_CLEAR_MM],
+      },
+    });
+    if (x === at[0] && y === at[1]) return middle;
+    return centerWith(place, (x - w / 2) / k, (h / 2 - y) / k);
+  }
+
+  /** The cone of this layout that a cut between plates runs through, if any. */
+  coneAcrossCut({ labeled, sheet }) {
+    const { seams, clearMm } = this.cutsFor(sheet);
+    const near = (v, cuts) =>
+      cuts.some((c) => Math.abs(v - c) < clearMm - 0.01);
+    return labeled.plan.features.find(
+      (f) =>
+        f.class === 'destination' &&
+        f.on !== false &&
+        f.at &&
+        (near(f.at[0], seams.x) || near(f.at[1], seams.y))
     );
   }
 
@@ -1901,6 +1956,7 @@ class MapPanel {
         { x: x - length / 2, y: y + across / 2 },
       ];
     });
+    const cutCone = this.coneAcrossCut({ labeled: { plan }, sheet });
     const labels = [...keptLabels, ...tapeLabels].sort(
       (a, b) => (a.number || 0) - (b.number || 0)
     );
@@ -1921,6 +1977,15 @@ class MapPanel {
             featureId: k.featureId,
             text: KEY_ONLY_SENTENCE(k.name, k.number),
           })),
+          ...(cutCone
+            ? [
+                {
+                  code: 'cone-across-cut',
+                  featureId: cutCone.id,
+                  text: CONE_CUT_SENTENCE(cutCone.name || 'the destination'),
+                },
+              ]
+            : []),
         ],
       },
       built: {
@@ -3826,10 +3891,13 @@ class MapPanel {
       elements: osm.elements,
       // Pulled data was pulled around the frame's middle; a file is its own
       // ground, drawn around the frame as it stands now.
-      center:
+      center: this.middleClearOfCuts(
         osm.source === 'file' && osm.place
           ? this.frameMiddle(osm.place) || osm.center
           : osm.center,
+        osm.place,
+        osm.scale?.ratio
+      ),
       radiusM: osm.radiusM,
       scale: osm.scale,
       landmarks: osm.landmarks,
@@ -3882,6 +3950,7 @@ class MapPanel {
       switches: detail.switches,
       walk: this.chosenWalk(osm),
       keepSize: this.sizeOn(),
+      cuts: this.sizeOn() ? this.cutsFor(this.sizedSheet()) : null,
     });
     return {
       plan,
@@ -3972,6 +4041,7 @@ class MapPanel {
       level: detail.level ?? null,
       switches: detail.switches ?? null,
       size: this.draftSize(),
+      bed: this.sizeOn() ? this.bed() : null,
       symbolMm: this.levelSettings().symbolSizeMm,
       avoidSteps: this.address?.avoidSteps?.() ?? false,
     });
@@ -4054,26 +4124,36 @@ class MapPanel {
     await this.openDraft();
   }
 
+  /** The size becomes the one the draft on show prints, its bands and all. */
+  sizeOfDraft() {
+    this.fittedSize = this.sheetAround(this.plan.size);
+    this.showSize();
+  }
+
   /**
    * A sheet of a typed size stays that size: when the numbers moved to the
    * band or the north arrow's column took room after the draft, the face is
    * drafted again on what the size now leaves, at most twice (the bands
    * settle as the map changes little). Without a size typed, the size
-   * becomes the one the draft prints.
+   * becomes the one the draft prints. The bands move the cuts between plates
+   * too, so a cone they now cross is drafted clear of them again.
    */
   async redraftForBands(osm, remake, { plan, counts, laid }) {
     let out = { plan, counts, laid };
     // No size typed: the size is the one the draft prints, its bands and
     // all, as the fields say (the face is not drawn again).
-    if (this.sizeOn() && !this.typedSize) {
-      this.fittedSize = this.sheetAround(this.plan.size);
+    const ownSize = this.sizeOn() && !this.typedSize;
+    if (ownSize) {
+      this.sizeOfDraft();
       this.draftKey = this.draftKeyOf(osm);
-      this.showSize();
+    }
+    if (ownSize && !this.coneAcrossCut(laid)) {
       this.schedule(0);
       return out;
     }
     for (let pass = 0; pass < 2; pass += 1) {
-      if (!this.sizeOn() || this.drawnForSize()) break;
+      if (!this.sizeOn()) break;
+      if (this.drawnForSize() && !this.coneAcrossCut(out.laid)) break;
       const again = await remake();
       if (!again?.plan) break;
       const kept = await this.keptEdits(again.plan, again.counts, osm);
@@ -4084,6 +4164,7 @@ class MapPanel {
         laid: this.clearedPlan(this.labeled()),
       };
     }
+    if (ownSize) this.draftKey = this.draftKeyOf(osm);
     this.schedule(0);
     return out;
   }
@@ -4213,8 +4294,19 @@ class MapPanel {
           this.edits.set(id, edit);
         }
         this.editsGround = groundKeyOf(applied);
+        const inHand =
+          source === 'draft' &&
+          this.osm &&
+          this.draftKey === this.draftKeyOf(this.osm);
         // The route's segments that meet become one Route line.
         this.plan = { ...applied, features: joinRoute(applied.features) };
+        // Fewer or more numbers can change the margin. The size follows, not
+        // the ground, so this draft opens again as it was left.
+        if (inHand && this.sizeOn() && !this.typedSize) {
+          this.clearedPlan(this.labeled());
+          this.sizeOfDraft();
+          this.draftKey = this.draftKeyOf(this.osm);
+        }
         // Undo may have taken this map off while the editor was open on it.
         this.source = source;
         this.leaveWaiting();
