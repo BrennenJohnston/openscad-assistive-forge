@@ -18468,8 +18468,9 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     white-space: normal;
   }
 
+  /* The one thing here that can give way when a system's letters are wide. */
   .drawing-editor-panel .drawing-editor-colour-select {
-    min-width: 5em;
+    min-width: 3em;
     padding-inline: var(--space-2xs);
   }
 }
