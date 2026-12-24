@@ -290,6 +290,11 @@ charm_top_z = charm_thickness
         layer_stack_top - charm_thickness
     );
 
+// A corner radius of exactly half a side would leave offset() a square of no
+// size to round, and the whole charm would be gone. A hair less still prints
+// round.
+function corner_radius_within(side) = min(corner_radius, side / 2 - 0.01);
+
 module charm_base_2d() {
     if (shape_is_design) {
         // The drawing's own outline becomes the pendant. Scaled by one factor
@@ -308,7 +313,7 @@ module charm_base_2d() {
     } else if (charm_shape == "hexagon") {
         circle(d = effective_width, $fn = 6);
     } else if (charm_shape == "rounded_rect") {
-        r = min(corner_radius, effective_width / 2, effective_height / 2);
+        r = corner_radius_within(min(effective_width, effective_height));
         if (r > 0) {
             offset(r = r)
                 square([effective_width - 2*r, effective_height - 2*r], center = true);
@@ -317,7 +322,7 @@ module charm_base_2d() {
         }
     } else {
         // square
-        r = min(corner_radius, effective_width / 2, effective_height / 2);
+        r = corner_radius_within(min(effective_width, effective_height));
         if (r > 0) {
             offset(r = r)
                 square([effective_width - 2*r, effective_width - 2*r], center = true);

@@ -373,6 +373,11 @@ module braille_dot_centered() {
 // =============================================================================
 // CHARM BASE (adapted from Nasif's Charm Maker)
 // =============================================================================
+// A corner radius of exactly half a side would leave offset() a square of no
+// size to round, and the whole charm would be gone. A hair less still prints
+// round.
+function corner_radius_within(side) = min(corner_radius, side / 2 - 0.01);
+
 module charm_base_2d() {
     if (charm_shape == "circle") {
         circle(d = effective_width);
@@ -384,7 +389,7 @@ module charm_base_2d() {
         // line on the bed in Angled mode; vertical extent = width*sin(60))
         circle(d = effective_width, $fn = 6);
     } else if (charm_shape == "rounded_rect") {
-        r = min(corner_radius, effective_width / 2, effective_height / 2);
+        r = corner_radius_within(min(effective_width, effective_height));
         if (r > 0) {
             offset(r = r)
                 square([effective_width - 2*r, effective_height - 2*r], center = true);
@@ -393,7 +398,7 @@ module charm_base_2d() {
         }
     } else {
         // square
-        r = min(corner_radius, effective_width / 2);
+        r = corner_radius_within(effective_width);
         if (r > 0) {
             offset(r = r)
                 square([effective_width - 2*r, effective_width - 2*r], center = true);
