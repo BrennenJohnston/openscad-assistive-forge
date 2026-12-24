@@ -4068,6 +4068,14 @@ body.high-contrast .param-tooltip {
   font-weight: 600;
 }
 
+/* What became of a typed number that could not stand */
+.param-limit-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-warning-text);
+}
+
 /* Limits unlocked indicator for spinbox */
 .param-control.limits-unlocked .slider-spinbox {
   border-color: var(--color-warning);
@@ -7735,7 +7743,7 @@ body.first-visit-blocking #app {
   background: var(--color-warning-bg, rgba(255, 193, 7, 0.1));
   border: 1px solid var(--color-warning, #ffc107);
   border-radius: var(--border-radius-sm);
-  color: var(--color-warning-text, var(--color-text-primary));
+  color: var(--color-warning-text);
   font-size: var(--font-size-sm);
 }
 
