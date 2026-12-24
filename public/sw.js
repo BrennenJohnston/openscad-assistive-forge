@@ -12,6 +12,11 @@ const CACHE_NAME = `openscad-forge-${CACHE_VERSION}`;
 const ENGINE_CACHE = 'forge-engines-v1';
 const KEPT_CACHES = [ENGINE_CACHE];
 
+// How a kept file is looked up. Every file here is the same for everybody,
+// but a host may still send `Vary: Origin`; then a file this worker stored
+// would not be found for the page's own request, which has other headers.
+const KEPT_FILE = { ignoreVary: true };
+
 // Assets to cache immediately on install
 const PRECACHE_ASSETS = [
   '/',
@@ -316,7 +321,7 @@ async function trimCache(cacheName, maxEntries) {
 
   // Delete oldest entries (first inserted), never the shell's own files nor
   // the ones kept for offline use: a library can bring hundreds of files.
-  const list = await cache.match(OFFLINE_LIST);
+  const list = await cache.match(OFFLINE_LIST, KEPT_FILE);
   const offline = new Set(
     (list ? await list.json() : []).map((file) => new URL(file, self.location.origin).href)
   );
@@ -347,7 +352,7 @@ function isWasmAsset(url) {
  */
 async function cacheFirst(request, clientId) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, KEPT_FILE);
   
   if (cached) {
     return cached;
@@ -380,7 +385,7 @@ async function cacheFirst(request, clientId) {
     
     // If offline and not in cache, return offline page
     if (request.mode === 'navigate') {
-      const offlineResponse = await cache.match('/');
+      const offlineResponse = await cache.match('/', KEPT_FILE);
       if (offlineResponse) {
         return offlineResponse;
       }
@@ -397,7 +402,7 @@ async function cacheFirst(request, clientId) {
  */
 async function keptEngineFirst(request) {
   if (request.cache !== 'reload') {
-    const kept = await (await caches.open(ENGINE_CACHE)).match(request);
+    const kept = await (await caches.open(ENGINE_CACHE)).match(request, KEPT_FILE);
     if (kept) return kept;
   }
   return fetch(request);
@@ -429,7 +434,7 @@ async function networkFirst(request, clientId) {
     console.error('[Service Worker] Network failed, trying cache:', error);
     
     // Fall back to cache
-    const cached = await cache.match(request);
+    const cached = await cache.match(request, KEPT_FILE);
     if (cached) {
       return cached;
     }
@@ -460,7 +465,7 @@ async function keepForOffline() {
   const keepNext = async () => {
     while (files.length > 0) {
       const request = new Request(new URL(files.shift(), self.location.origin));
-      if (await cache.match(request)) continue;
+      if (await cache.match(request, KEPT_FILE)) continue;
       const response = await fetch(request);
       if (response.status !== 200 || isFallbackHtml(request, response)) {
         console.warn('[Service Worker] Not there to keep:', request.url);

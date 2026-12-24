@@ -66,7 +66,13 @@ function load(initialCaches, { client = null, clients = null } = {}) {
       if (!stores.has(name)) stores.set(name, new Map());
       const store = stores.get(name);
       return {
-        match: async (req) => store.get(full(req)),
+        // A host may send `Vary: Origin`, and the page's own request for a
+        // script never has the headers of the worker's: a real cache then
+        // finds the file only when it is told to ignore that.
+        match: async (req, options) => {
+          const found = store.get(full(req));
+          return found?.varies && !options?.ignoreVary ? undefined : found;
+        },
         put: async (req, res) => store.set(full(req), res),
         delete: async (req) => store.delete(full(req)),
         keys: async () => [...store.keys()].map((url) => ({ url })),
@@ -616,5 +622,26 @@ describe('keeping the files for offline use', () => {
     fetch.mockImplementation(online);
     await ask(handlers);
     expect(kept(stores)).toEqual(LIST.map((file) => ORIGIN + file).sort());
+  });
+
+  it('answers the page from a kept file on a host that sends Vary', async () => {
+    const varies = { from: 'kept', varies: true };
+    const { handlers, fetch } = load({
+      'openscad-forge-__SW_CACHE_VERSION__': {
+        [`${ORIGIN}/assets/part-1.js`]: varies,
+        [`${ORIGIN}/offline-page`]: varies,
+      },
+      'forge-engines-v1': { [`${ORIGIN}/wasm/engines/x/openscad.js`]: varies },
+    });
+    fetch.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    for (const path of [
+      '/assets/part-1.js',
+      '/offline-page',
+      '/wasm/engines/x/openscad.js',
+    ]) {
+      expect(await dispatchFetch(handlers, ORIGIN + path)).toBe(varies);
+    }
   });
 });
