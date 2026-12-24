@@ -169,12 +169,9 @@ test.describe('DXF in, DXF out', () => {
     )
     expect(result).not.toBeNull()
 
-    // The conversion itself is exact - measured, twice, at 40 x 25 both ways.
-    // A round trip through the editor's flatten is not: it comes back 40.3 by
-    // 25.35 on this fixture. The tolerance below is that measurement plus
-    // room, and the size is announced precisely because it is not exact.
-    expect(Math.abs(result.width - source.width)).toBeLessThan(1)
-    expect(Math.abs(result.height - source.height)).toBeLessThan(1)
+    // The plate is one solid shape with a hole all the way there and back.
+    expect(result.width).toBeCloseTo(source.width, 2)
+    expect(result.height).toBeCloseTo(source.height, 2)
 
     const said = (await announcements(page)).join(' ')
     expect(said).toMatch(/known-extents-edited\.dxf saved/)
@@ -197,8 +194,8 @@ test.describe('DXF in, DXF out', () => {
     ])
     expect(download.suggestedFilename()).toBe('known-extents-edited.svg')
 
-    // A drawing that came with a real size keeps it: this one is 42 by 27 mm
-    // (its outline plus the flatten's margin), not the editor's design width.
+    // A drawing that came with a real size keeps it, not the editor's design
+    // width.
     const target = path.join(
       fs.mkdtempSync(path.join(os.tmpdir(), 'forge-svg-')),
       'edited.svg'
@@ -206,8 +203,8 @@ test.describe('DXF in, DXF out', () => {
     await download.saveAs(target)
     const saved = fs.readFileSync(target, 'utf8')
     const rootTag = saved.slice(0, saved.indexOf('>') + 1)
-    expect(rootTag).toContain('width="42mm"')
-    expect(rootTag).toContain('height="27mm"')
+    expect(rootTag).toContain('width="40mm"')
+    expect(rootTag).toContain('height="25mm"')
   })
 
   test('a DXF with nothing importable in it is refused in plain words', async ({

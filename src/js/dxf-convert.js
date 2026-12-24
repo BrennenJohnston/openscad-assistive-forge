@@ -461,6 +461,54 @@ export function emptyDrawingError() {
   );
 }
 
+/** One corner of a path as OpenSCAD writes it: "M 40,-25" or " L 1e-05,3". */
+const ENGINE_POINT =
+  /([ML])\s+(-?[\d.]+(?:e[-+]?\d+)?),(-?[\d.]+(?:e[-+]?\d+)?)/gi;
+
+/**
+ * OpenSCAD's SVG of a drawing, as the solid shape it stands for, with its
+ * corner at 0, 0.
+ *
+ * OpenSCAD writes the closed outlines of a drawing as lines 0.35 wide around
+ * nothing, on a page that starts at a negative corner. Read back, that is a
+ * drawing of thin rings, and a model that centers it puts it off the middle:
+ * import(center = true) measures from 0, 0. The outlines are already clean, a
+ * cut-out inside the shape it is cut from, so an even-odd fill is the drawing.
+ *
+ * @param {string} svg - What the engine wrote
+ * @returns {string} The same drawing, or `svg` when it is not in that form
+ */
+export function solidAtOrigin(svg) {
+  const path = /<path\s+d="([^"]*)"[^>]*>/.exec(svg);
+  const corners = path ? [...path[1].matchAll(ENGINE_POINT)] : [];
+  const isEngines = path !== null && /fill="none"/.test(path[0]);
+  if (!isEngines || corners.length < 3) return svg;
+
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [, , x, y] of corners) {
+    minX = Math.min(minX, Number(x));
+    maxX = Math.max(maxX, Number(x));
+    minY = Math.min(minY, Number(y));
+    maxY = Math.max(maxY, Number(y));
+  }
+  // The engine writes six figures; the sum of two needs no more than these.
+  const round = (n) => Math.round(n * 1e5) / 1e5 + 0;
+  const width = round(maxX - minX);
+  const height = round(maxY - minY);
+  if (!(width > 0) || !(height > 0)) return svg;
+
+  const d = path[1].replace(
+    ENGINE_POINT,
+    (all, command, x, y) =>
+      `${command} ${round(Number(x) - minX)},${round(Number(y) - minY)}`
+  );
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" ` +
+    `height="${height}mm" viewBox="0 0 ${width} ${height}">` +
+    `<path d="${d.trim()}" fill="black" fill-rule="evenodd"/></svg>`
+  );
+}
+
 /**
  * Convert a DXF into the SVG the drawing editor works on.
  *
@@ -515,7 +563,7 @@ export async function dxfToSvg({ dxfText, fileName, render }) {
         .map((line) => line.trim())
     ),
   ];
-  return { svg, ms: Date.now() - started, warnings };
+  return { svg: solidAtOrigin(svg), ms: Date.now() - started, warnings };
 }
 
 /**
