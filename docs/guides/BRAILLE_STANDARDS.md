@@ -24,7 +24,7 @@ All distances are measured center to center, as the table says.
 |---|---|---|---|
 | Dot shape | domed or rounded | a rounded dome | every dot on the sign is a rounded dome, as on cards and charms; no flat-topped dot is offered |
 | Dot base diameter | 1.5 to 1.6 mm (0.059 to 0.063 in) | 1.59 mm at the face of the plate | the slider allows 1.5 to 1.6 mm, and the model stops outside that range |
-| Dot height | 0.6 to 0.9 mm (0.025 to 0.037 in) | 0.68 mm | the base height and the dome height have separate sliders; the model stops when the dots would rise less than 0.635 mm (0.025 in) or more than 0.9 mm |
+| Dot height | 0.6 to 0.9 mm (0.025 to 0.037 in) | 0.68 mm | the base height and the dome height have separate sliders, and a line under each says how high the dots rise; the model stops when the dots would rise less than 0.635 mm (0.025 in) or more than 0.9 mm |
 | Between two dots in the same cell | 2.3 to 2.5 mm (0.090 to 0.100 in) | 2.5 mm | the slider allows 2.3 to 2.5 mm, and the model stops outside that range |
 | Between corresponding dots in adjacent cells | 6.1 to 7.6 mm (0.241 to 0.300 in) | 7.0 mm | the slider allows 6.13 to 7.6 mm; the model stops below 6.1214 mm (0.241 in) or above 7.6 mm |
 | Between corresponding dots one cell directly below | 10 to 10.2 mm (0.395 to 0.400 in) | 10.1 mm | the slider allows 10.04 to 10.16 mm; the model stops below 10.033 mm (0.395 in) or above 10.16 mm (0.400 in) |
