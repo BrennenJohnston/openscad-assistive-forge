@@ -83,7 +83,8 @@ export function initDrawerController() {
    * its claim is restored the moment the sheet closes.
    *
    * During a tour the card and the sheet are the task together, and the
-   * tour's veil covers the rest: Tab moves between the two of them only, and
+   * tour's veil covers the rest: Tab moves between the two of them only (on a
+   * step that points at a control, between that control and the card), and
    * Escape anywhere closes the sheet first and the tour second. Without a
    * tour the sheet holds nothing.
    */
@@ -102,6 +103,10 @@ export function initDrawerController() {
       tourTrap = createDocumentFocusTrap(drawer, {
         onEscape: () => close(),
         alsoTrap: tourOverlay,
+        only: () => {
+          const step = [...document.querySelectorAll('[data-tour-reach]')];
+          return step.length > 0 ? [...step, tourOverlay()] : [];
+        },
       });
       const active = document.activeElement;
       tourTrap.activate(
