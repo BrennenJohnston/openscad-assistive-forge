@@ -337,6 +337,27 @@ describe('draftPlan', () => {
     close(edge.points[0][1], Y(-100));
   });
 
+  it("leaves out a building of which the map's edge keeps a strip too thin to print", () => {
+    const wide = 240 / K;
+    // Its wall leans, so what is left narrows from `inMm` to nothing.
+    const reaching = (id, inMm) =>
+      way(id, { building: 'yes', name: `Building ${id}` }, [
+        [wide - inMm / K, 0],
+        [wide + 30, 0],
+        [wide + 30, 60],
+        [wide, 60],
+        [wide - inMm / K, 0],
+      ]);
+    const { plan } = draftPlan({
+      elements: [...ELEMENTS, reaching(91, 1.2), reaching(92, 6)],
+      center: CENTER,
+      radiusM: 250,
+    });
+    const ids = plan.features.map((f) => f.id);
+    expect(ids).toContain('osm-way-92');
+    expect(ids).not.toContain('osm-way-91');
+  });
+
   it('enters every shop and bench, off unless ticked, a named amenity as an on landmark with its kind, and nothing it cannot read', () => {
     const { plan } = DRAFT();
     // In the data and off, so a detail level can turn the group on.

@@ -33,7 +33,7 @@
 import { emptyPlan } from './plan.js';
 import { MAP_CLASSES, ROAD_WIDTHS_M } from './map-classes.js';
 import { mmPerMeter, projectLatLon, toMm } from './osm-geometry.js';
-import { intersect, simplify } from '../ring-geometry.js';
+import { areaOf, intersect, simplify } from '../ring-geometry.js';
 import { pointInPolygon } from '../svg-nesting.js';
 import { mmPerMeterAt, sidewalksAsOneLine } from './scales.js';
 import { DEFAULT_SETTINGS } from './levels-svg.js';
@@ -60,6 +60,8 @@ export const SIMPLIFY_MM = 0.5;
 /** Lines shorter than this and areas smaller than this are left out. */
 export const MIN_LINE_MM = 3;
 export const MIN_AREA_MM2 = 10;
+/** So is what the map's edge leaves of an area, when it is on average this thin. */
+export const MIN_STRIP_MM = 1;
 /**
  * The most features a draft holds: the drawing editor lists at most 1,000
  * shapes (`SHAPE_LIST_CAP` in svg-preparer.js), one per feature.
@@ -277,7 +279,16 @@ function clipRing(ring, w, h) {
   const inside = subject.every(
     (p) => p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h
   );
-  const rings = inside ? [subject] : intersect([subject], [box]);
+  const meanWidth = (r) => {
+    const around = r.reduce((sum, p, i) => {
+      const q = r[(i + 1) % r.length];
+      return sum + Math.hypot(q.x - p.x, q.y - p.y);
+    }, 0);
+    return (2 * Math.abs(areaOf(r))) / around;
+  };
+  const rings = inside
+    ? [subject]
+    : intersect([subject], [box]).filter((r) => meanWidth(r) >= MIN_STRIP_MM);
   return simplify(rings, SIMPLIFY_MM).map((r) => r.map((p) => [p.x, p.y]));
 }
 
