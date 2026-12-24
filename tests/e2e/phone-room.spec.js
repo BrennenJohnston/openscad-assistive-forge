@@ -97,7 +97,9 @@ test('sideways, the code editor stands beside the preview', async ({
 }) => {
   await openProject(page, { width: 667, height: 375 }, { standard: true });
   await openCode(page);
-  await expect.poll(() => linesOfCode(page)).toBeGreaterThanOrEqual(5);
+  // Five whole lines in the code font of Windows, four in the taller one of
+  // Linux.
+  await expect.poll(() => linesOfCode(page)).toBeGreaterThanOrEqual(4);
   const apart = await page.evaluate(() => {
     const code = document.querySelector('#paramPanel').getBoundingClientRect();
     const picture = document
