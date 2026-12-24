@@ -103,7 +103,7 @@ describe('e2e shard planner', () => {
     // from a green CI board (the lanes at 11 to 24 minutes with four shards),
     // never from a projection.
     for (const [project, laneShards] of [
-      ['msedge', 4],
+      ['msedge', 6],
       ['firefox', 4],
     ]) {
       const lane = filesForProject(files, project)
