@@ -18012,10 +18012,13 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     display: none;
   }
 
-  /* Every pixel of height is the picture's: the rows pack closer. */
+  /* Every pixel is the picture's: the rows pack closer, and the picture ends
+     where the messages bar begins. */
   .drawing-editor[data-short] {
     gap: var(--space-2xs);
     padding-top: var(--space-2xs);
+    padding-inline: var(--space-xs);
+    padding-bottom: var(--drawing-editor-foot, 0px);
   }
 
   /* Fit and the main action sit in the header row here, and these two states
