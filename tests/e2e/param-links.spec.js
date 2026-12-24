@@ -201,6 +201,17 @@ test.describe('Shared parameter links', () => {
     await expect(notice).toHaveCount(0)
   })
 
+  test('letters in a number setting keep the design\'s own number, and are named', async ({
+    page,
+  }) => {
+    await openSimpleBox(page, payload({ width: 'abc', height: '45' }))
+    await expect(page.locator('.parameter-notice')).toContainText(
+      'width was set to "abc", which is not a number, so the design\'s own value was kept.'
+    )
+    await expect(page.locator('#param-width-spinbox')).toHaveValue('50')
+    await expect(page.locator('#param-height-spinbox')).toHaveValue('45')
+  })
+
   test('a link that fits raises no notice at all', async ({ page }) => {
     await openSimpleBox(page, payload({ width: 77 }))
     await expect(page.locator('#param-width')).toHaveValue('77')

@@ -153,6 +153,32 @@ test.describe('The failed-link notice at phone width', () => {
   })
 })
 
+test('a link to an example that does not exist says so, with nothing to try again', async ({
+  page,
+}) => {
+  await asReturningVisitor(page)
+  await recordLiveRegions(page, { extraIds: [NOTICE_MESSAGE_ID] })
+  await page.goto('/?example=no-such-example')
+
+  const notice = page.locator('#linkFailureNotice')
+  await expect(notice).toBeVisible({ timeout: 60_000 })
+  await expect(notice).toContainText('The example in this link does not exist.')
+  await expect(notice).toContainText('There is no example named "no-such-example".')
+  await expect(page.locator('#linkFailureRetry')).toBeHidden()
+  expect(await page.evaluate(() => location.search)).toBe('')
+  await page.waitForTimeout(1000)
+  const history = await liveHistory(page)
+  expect(
+    history.filter((h) => /no-such-example/.test(h.text)).map((h) => h.src),
+    `said or shown:\n${said(history)}`
+  ).toEqual([NOTICE_MESSAGE_ID])
+
+  const { violations } = await new AxeBuilder({ page }).include('#linkFailureNotice').analyze()
+  expect(violations).toEqual([])
+  await page.locator('#linkFailureDismiss').click()
+  await expect(notice).toBeHidden()
+})
+
 test.describe('The failed-link notice on a first visit', () => {
   test('a first-time visitor whose link fails meets the notice after Download & Continue', async ({
     page,

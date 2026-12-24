@@ -13,6 +13,8 @@
  * @license GPL-3.0-or-later
  */
 
+import { showErrorToast } from './error-translator.js';
+
 /**
  * Turn one sanitizer adjustment into a sentence a person can act on.
  *
@@ -35,6 +37,16 @@ export function adjustmentSentence(name, adjustment, applied) {
         `${name} was set to ${JSON.stringify(asked)}, which is not one of ` +
         `its choices, so the design's own value was kept.`
       );
+    case 'type': {
+      const kind =
+        { boolean: 'on or off', vector: 'a list of numbers' }[
+          adjustment.type
+        ] || 'a number';
+      return (
+        `${name} was set to ${JSON.stringify(asked)}, which is not ${kind}, ` +
+        `so the design's own value was kept.`
+      );
+    }
     case 'min':
       return (
         `${name} was set to ${asked}, below the lowest allowed value. ` +
@@ -96,6 +108,22 @@ export function describeMissingPreset(name) {
       `There is no preset named "${name}". No preset was applied. You can choose one under Presets.`,
     ],
     dismissLabel: 'Dismiss the notice about the preset',
+  };
+}
+
+/**
+ * The notice for a link whose drawing did not arrive. The design stands there
+ * with the picture it came with, which would pass for the one that was sent.
+ *
+ * @param {string} reason - Why, in a sentence
+ * @returns {{title: string, lines: string[], kind: string, dismissLabel: string}}
+ */
+export function describeLinkedDrawing(reason) {
+  return {
+    kind: 'linked-drawing',
+    title: 'The drawing in this link was not loaded',
+    lines: [reason, 'What you see is the design without it.'],
+    dismissLabel: 'Dismiss the notice about the drawing',
   };
 }
 
@@ -170,6 +198,17 @@ export function createParameterNotices(container, { announce } = {}) {
   function reveal(notice, box) {
     container.appendChild(box);
     container.hidden = false;
+    // With the Customizer closed, as a phone opens a link, the notice stands
+    // where nobody sees it: say it over the preview too, until dismissed. An
+    // alert speaks for itself, so it is not announced as well.
+    if (container.checkVisibility?.({ visibilityProperty: true }) === false) {
+      showErrorToast({
+        title: notice.title,
+        message: notice.lines.join(' '),
+        duration: 0,
+      });
+      return;
+    }
     if (typeof announce === 'function') {
       announce([notice.title, ...notice.lines].join(' '));
     }
