@@ -989,7 +989,7 @@ test.describe('A tour, as a screen reader meets it', () => {
     await expect(page.locator('#tutorialNextBtn')).toBeFocused();
   });
 
-  test('each Next brings focus to the step heading, which says its place once', async ({
+  test('each Next brings focus to the step heading, which reads the step once', async ({
     page,
   }) => {
     await openTourByKeyboard(page);
@@ -998,9 +998,11 @@ test.describe('A tour, as a screen reader meets it', () => {
 
     const heading = page.locator('#tutorial-step-title');
     await expect(heading).toBeFocused();
-    await expect(heading).toHaveAttribute(
+    await expect(heading).toHaveAccessibleDescription(/\S.* Step 2 of \d+$/);
+    // The card around it does not describe itself with the same text again.
+    await expect(page.locator('.tutorial-panel')).not.toHaveAttribute(
       'aria-describedby',
-      'tutorialProgress'
+      /.*/
     );
     await expect(page.locator('#tutorialProgress')).toHaveText(/Step 2 of \d+/);
     await expect(page.locator('#tutorialProgress')).not.toHaveAttribute(

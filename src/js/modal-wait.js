@@ -17,7 +17,8 @@ export function modalOpen(doc = globalThis.document) {
   // Dialogs the page keeps in the DOM but hides by style are not open: a
   // hidden element has no client rectangles.
   return Array.from(
-    doc.querySelectorAll('[role="dialog"][aria-modal="true"]')
+    // A tour's card is one too, also on a step that leads out of it.
+    doc.querySelectorAll('[role="dialog"][aria-modal="true"], .tutorial-panel')
   ).some((el) => {
     if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
     if (typeof el.getClientRects === 'function') {

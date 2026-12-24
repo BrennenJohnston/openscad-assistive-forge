@@ -878,7 +878,7 @@ test.describe('A dialog you can always answer', () => {
  * The engine leaves the drawer to the user and keeps the card up beside it.
  */
 test.describe('A tour that follows the user', () => {
-  const REQUIREMENT_PENDING = '↑ Complete the action above to continue';
+  const REQUIREMENT_PENDING = 'Open Dimensions to continue.';
 
   /** Boot the intro tour and stop on the step that teaches the panel. */
   async function introTourAtStep3(page) {
@@ -1066,7 +1066,7 @@ test.describe('A tour that follows the user', () => {
               !(m.oldValue || '').includes('tutorial-target-highlight')
             ) {
               window.__rings.push(
-                `${el.tagName.toLowerCase()}#${el.id || ''}`
+                `${el.tagName.toLowerCase()}#${el.id || el.dataset.paramName || ''}`
               );
             }
           }
@@ -1092,16 +1092,16 @@ test.describe('A tour that follows the user', () => {
       await page.waitForTimeout(1200);
 
       const rings = await page.evaluate(() => window.__rings);
-      const first = rings.indexOf('input#param-width');
+      const first = rings.indexOf('div#width');
       expect(first, `the rings: ${rings.join(', ')}`).toBeGreaterThan(-1);
       expect(
         rings.slice(first + 1).filter((r) => r.startsWith('summary#')),
         `the rings: ${rings.join(', ')}`
       ).toEqual([]);
 
-      await expect(page.locator('#param-width')).toHaveClass(
-        /tutorial-target-highlight/
-      );
+      await expect(
+        page.locator('.param-control[data-param-name="width"]')
+      ).toHaveClass(/tutorial-target-highlight/);
       const widthIsOnTop = await page.evaluate(() => {
         const el = document.getElementById('param-width');
         const r = el.getBoundingClientRect();
@@ -1512,6 +1512,10 @@ test.describe('Cards that stay readable', () => {
 
     async function introStep4WithDrawerOpen(page) {
       await startBoxTour(page);
+      await openDrawerForStep4(page);
+    }
+
+    async function openDrawerForStep4(page) {
       await walkTo(page, 'Open and close the Customizer');
       await page.waitForTimeout(500);
       await page.locator('#mobileDrawerToggle').click();
@@ -1528,24 +1532,31 @@ test.describe('Cards that stay readable', () => {
       page,
     }) => {
       test.setTimeout(240_000);
-      await introStep4WithDrawerOpen(page);
+      await startBoxTour(page);
+      const card = page.locator('.tutorial-panel');
+      // The step that points at nothing on the page: the card is all there is.
+      await walkTo(page, 'The 3 main areas');
+      await expect(card).toHaveAttribute('aria-modal', 'true');
+      await openDrawerForStep4(page);
 
       // Neither surface may claim `aria-modal` while both are up: whichever one
       // does, assistive technology hides the other.
       const drawer = page.locator('#paramPanel');
       await expect(drawer).toHaveAttribute('role', 'region');
       expect(await drawer.getAttribute('aria-modal')).toBeNull();
-      expect(
-        await page.locator('.tutorial-panel').getAttribute('aria-modal')
-      ).toBeNull();
+      expect(await card.getAttribute('aria-modal')).toBeNull();
 
-      // Closing the drawer hands the card its own modality back.
+      // With the drawer closed the step points at the button that opens it:
+      // the card must not hide that one either, and Tab goes there.
       await page.locator('#mobileDrawerToggle').click();
-      await page.waitForTimeout(800);
-      await expect(page.locator('.tutorial-panel')).toHaveAttribute(
-        'aria-modal',
-        'true'
+      await expect(page.locator('#tutorialRequirement')).toHaveText(
+        'Open the Customizer to continue.'
       );
+      await page.waitForTimeout(800);
+      expect(await card.getAttribute('aria-modal')).toBeNull();
+      await page.locator('#tutorial-step-title').focus();
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#mobileDrawerToggle')).toBeFocused();
     });
 
     test('the keyboard can get to Next, Back and Close', async ({ page }) => {

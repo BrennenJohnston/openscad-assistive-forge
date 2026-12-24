@@ -67,6 +67,20 @@ export function getFocusableElements(container, options = {}) {
 }
 
 /**
+ * Whether an element is itself one Tab stops at.
+ * @param {Element} el
+ * @returns {boolean}
+ */
+export function takesFocus(el) {
+  return el.matches(FOCUSABLE_SELECTOR);
+}
+
+/** The element itself when Tab stops at it, else the controls inside it. */
+export function focusableAt(el) {
+  return takesFocus(el) ? [el] : getFocusableElements(el);
+}
+
+/**
  * Create an element-level focus trap
  * Attaches a keydown handler to the container element.
  *
@@ -86,7 +100,8 @@ export function createFocusTrap(container, options = {}) {
       return;
     }
 
-    if (e.key !== 'Tab') return;
+    // A tour that spans this dialog and its own card has moved focus already.
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
 
     const focusable = getFocusableElements(container);
     if (focusable.length === 0) return;
@@ -180,14 +195,27 @@ export function createFocusTrap(container, options = {}) {
  *   function to have it re-read on every Tab, for a surface that comes and
  *   goes: the mobile Customizer drawer is modal, and a running tutorial's
  *   card sits outside it, reachable to the eye but not by keyboard without
- *   this. Defaults to null: a single container.
+ *   this. Defaults to null: a single container. One may be a control itself.
+ * @param {() => boolean} [options.when] - Asked on every key: false leaves the
+ *   key alone, for a surface that at times is not the one in charge
+ * @param {() => Element[]} [options.only] - While it names any, Tab walks
+ *   these and nothing else: a tour's step points at a few controls of a long
+ *   panel, and the rest of the panel would stand between them and its card
  * @returns {Object} Focus trap controller with activate/deactivate methods
  */
 export function createDocumentFocusTrap(container, options = {}) {
-  const { onEscape = null, fallbackFocus = null, alsoTrap = null } = options;
+  const {
+    onEscape = null,
+    fallbackFocus = null,
+    alsoTrap = null,
+    when = null,
+    only = null,
+  } = options;
 
   /** Every container this trap currently spans, `container` first. */
   const trappedContainers = () => {
+    const named = only?.() ?? [];
+    if (named.length > 0) return named;
     const extra = typeof alsoTrap === 'function' ? alsoTrap() : alsoTrap;
     const list = [container];
     const candidates = Array.isArray(extra) ? extra : extra ? [extra] : [];
@@ -198,6 +226,8 @@ export function createDocumentFocusTrap(container, options = {}) {
   };
 
   const handleKeydown = (e) => {
+    if (when && !when()) return;
+
     // Handle Escape
     if (e.key === 'Escape' && onEscape) {
       e.preventDefault();
@@ -213,7 +243,9 @@ export function createDocumentFocusTrap(container, options = {}) {
       containers.length === 1
         ? getFocusableElements(container)
         : containers
-            .flatMap((c) => getFocusableElements(c))
+            .flatMap((c) =>
+              c === container ? getFocusableElements(c) : focusableAt(c)
+            )
             .sort((a, b) =>
               a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
                 ? -1
