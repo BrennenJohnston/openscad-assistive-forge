@@ -12,6 +12,8 @@
  * @license GPL-3.0-or-later
  */
 
+import { hostAllowed } from './link-hosts.js';
+
 /**
  * Build a forge manifest describing the currently loaded project.
  *
@@ -102,4 +104,80 @@ export function buildProjectManifest({
   }
 
   return manifest;
+}
+
+/**
+ * Read the address a person gives for their hosted files, and say what is
+ * wrong with one that no link could open.
+ *
+ * The likeliest slip is the address of the repository's page on github.com,
+ * which serves pages and not files. Its files have an address of their own
+ * that follows from it, so that one is used, and said.
+ *
+ * @param {string} text
+ * @returns {{base: string|null, note: string}} base: the folder's address,
+ *   with a slash at its end, or null when there is none to use
+ */
+export function readPublishAddress(text) {
+  const typed = String(text || '').trim();
+  if (!typed) return { base: null, note: '' };
+
+  let url;
+  try {
+    url = new URL(typed);
+  } catch {
+    return {
+      base: null,
+      note: 'This is not a whole web address. It starts with https://.',
+    };
+  }
+  if (url.protocol !== 'https:') {
+    return { base: null, note: 'The address has to start with https://.' };
+  }
+
+  const host = url.hostname.toLowerCase();
+  let parts = url.pathname.split('/').filter(Boolean);
+  // The address of one of the files: its folder is what is asked for.
+  if (/\.(json|scad|zip)$/i.test(parts.at(-1) || ''))
+    parts = parts.slice(0, -1);
+
+  if (host === 'github.com' || host === 'www.github.com') {
+    if (parts.length < 2) {
+      return {
+        base: null,
+        note: 'This is a page on GitHub, not a repository. The address needs your user name and the repository.',
+      };
+    }
+    const [user, repo, kind, branch, ...folders] = parts;
+    const inside = ['tree', 'blob', 'raw'].includes(kind) && branch;
+    const path = [
+      user,
+      repo.replace(/\.git$/, ''),
+      inside ? branch : 'HEAD',
+      ...(inside ? folders : []),
+    ].join('/');
+    const base = `https://raw.githubusercontent.com/${path}/`;
+    return {
+      base,
+      note: `That is the page of the repository. Its files are at ${base}, so the link uses that address.`,
+    };
+  }
+
+  if (!hostAllowed(host)) {
+    return {
+      base: null,
+      note: `Forge may not open files from ${host}. Host the project on GitHub, GitLab Pages or Cloudflare Pages.`,
+    };
+  }
+
+  if (host === 'raw.githubusercontent.com' && parts.length < 3) {
+    return {
+      base: null,
+      note: 'The address needs your user name, the repository and the branch, such as https://raw.githubusercontent.com/user/repo/main/.',
+    };
+  }
+  return {
+    base: `${url.origin}/${parts.map((part) => `${part}/`).join('')}`,
+    note: '',
+  };
 }

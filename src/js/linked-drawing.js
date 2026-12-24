@@ -16,6 +16,7 @@
  */
 
 import { MAX_DRAWING_BYTES } from './svg-limits.js';
+import { hostAllowed } from './link-hosts.js';
 
 export const DRAWING_PARAM = 'drawing';
 
@@ -32,17 +33,6 @@ export const DRAWING_EXTENSIONS = [
 
 /** The kinds that arrive as SVG after a conversion, so the parameter must take SVG. */
 export const CONVERTED_EXTENSIONS = ['dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif'];
-
-/**
- * The hosts the site's connect-src allows, and nothing else: the policy is
- * enforced by the browser before any request is sent, so this list only
- * decides whether the person gets a sentence or a silent refusal.
- */
-export const ALLOWED_HOSTS = [
-  'raw.githubusercontent.com',
-  'media.githubusercontent.com',
-];
-export const ALLOWED_HOST_SUFFIXES = ['.github.io', '.gitlab.io', '.pages.dev'];
 
 export const FETCH_TIMEOUT_MS = 30_000;
 
@@ -82,27 +72,6 @@ export function fileExtensionOf(name) {
  */
 export function mimeFor(ext) {
   return MIME_BY_EXTENSION[ext] || 'application/octet-stream';
-}
-
-/**
- * Whether a host is one Forge may fetch a drawing from: the page's own
- * origin, or one of the allowed hosts.
- * @param {string} hostname
- * @param {string} [origin] - The page's origin, e.g. https://forge.example
- * @returns {boolean}
- */
-export function hostAllowed(hostname, origin = '') {
-  const host = String(hostname || '').toLowerCase();
-  if (!host) return false;
-  if (origin) {
-    try {
-      if (new URL(origin).hostname.toLowerCase() === host) return true;
-    } catch {
-      // An origin that is not a URL allows nothing extra.
-    }
-  }
-  if (ALLOWED_HOSTS.includes(host)) return true;
-  return ALLOWED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
 /**

@@ -72,7 +72,12 @@ test.describe('Publish dialog', () => {
     await openPublishDialog(page, 'multi-file-box')
 
     const { parsed } = await readEmittedManifest(page)
-    expect(parsed.files.bundle).toBe('multi-file-box.zip')
+    // The steps under it host the files one by one, so it names them, as the
+    // one in the downloaded archive does.
+    expect(parsed.files.bundle).toBeUndefined()
+    expect(parsed.files.companions).toEqual(
+      expect.arrayContaining([expect.stringMatching(/\.scad$/)])
+    )
     expect(parsed.files.main.toLowerCase().endsWith('.scad')).toBe(true)
     expect(parsed.name).toBe('multi-file-box')
 
@@ -104,6 +109,70 @@ test.describe('Publish dialog', () => {
     expect(() => JSON.parse(text)).not.toThrow()
     expect(text.trim().startsWith('{')).toBe(true)
   })
+})
+
+// The shown steps, followed exactly: every file the shown manifest names, in
+// its folder, and that manifest beside them. GitHub is played by the test.
+test('a ZIP project hosted by the steps on screen opens from its link', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  await openPublishDialog(page, 'multi-file-box')
+  const { text, parsed } = await readEmittedManifest(page)
+  const host = 'https://raw.githubusercontent.com/someone/my-design/HEAD/'
+  const files = await page.evaluate(() => {
+    const { projectFiles } = window.stateManager.getState()
+    return Object.fromEntries(projectFiles)
+  })
+  const hosted = { 'forge-manifest.json': text }
+  for (const name of [parsed.files.main, ...parsed.files.companions]) {
+    hosted[name] = files[name]
+  }
+
+  // The page of the repository, the likeliest slip.
+  const address = page.locator('#publishRepoUrl')
+  await address.fill('https://github.com/someone/my-design')
+  await expect(page.locator('#publishAddressNote')).toContainText(
+    `Its files are at ${host}, so the link uses that address.`
+  )
+  const link = await page.locator('#publishShareLink').inputValue()
+
+  const asked = []
+  await page.route('https://raw.githubusercontent.com/**', (route) => {
+    const name = decodeURIComponent(route.request().url().slice(host.length))
+    asked.push(name)
+    return name in hosted
+      ? route.fulfill({
+          status: 200,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: hosted[name],
+        })
+      : route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: '' })
+  })
+  await page.goto(link)
+  await expect(page.locator('#manifestInfoBanner')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('#linkFailureNotice')).toBeHidden()
+  expect(asked.sort()).toEqual(Object.keys(hosted).sort())
+})
+
+test('an address no link could open is named, and gives no link', async ({ page }) => {
+  await openPublishDialog(page, 'simple-box')
+  const address = page.locator('#publishRepoUrl')
+  const note = page.locator('#publishAddressNote')
+  await address.fill('https://example.com/x')
+  await expect(note).toHaveText(
+    'Forge may not open files from example.com. Host the project on GitHub, GitLab Pages or Cloudflare Pages.'
+  )
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+  await expect(address).toHaveAccessibleDescription(/Forge may not open files from example\.com/)
+  await expect(page.locator('#publishShareLinkContainer')).toBeHidden()
+
+  await address.fill('https://raw.githubusercontent.com/user/repo/main/')
+  await expect(note).toHaveText('')
+  await expect(address).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(page.locator('#publishShareLink')).toHaveValue(
+    /manifest=https%3A%2F%2Fraw\.githubusercontent\.com%2Fuser%2Frepo%2Fmain%2Fforge-manifest\.json$/
+  )
 })
 
 // When the browser refuses the clipboard, the text is handed over in the
@@ -143,7 +212,7 @@ test.describe('Copying when the browser refuses the clipboard', () => {
   test('the share link', async ({ page }) => {
     attachInvariants(page)
     await openPublishDialog(page, 'simple-box')
-    await page.locator('#publishRepoUrl').fill('https://example.org/my-design')
+    await page.locator('#publishRepoUrl').fill('https://raw.githubusercontent.com/user/my-design/main/')
     const link = page.locator('#publishShareLink')
     await expect(link).toBeVisible()
     const copy = page.locator('#copyShareLinkBtn')

@@ -99,7 +99,10 @@ import {
   ManifestError,
   validateManifest,
 } from './js/manifest-loader.js';
-import { buildProjectManifest } from './js/publish-manifest.js';
+import {
+  buildProjectManifest,
+  readPublishAddress,
+} from './js/publish-manifest.js';
 import { buildProvenance, buildProjectZipEntries } from './js/project-zip.js';
 import { getConsolePanel } from './js/console-panel.js';
 import {
@@ -13602,10 +13605,14 @@ if (rounded) {
     'publishShareLinkContainer'
   );
   const publishShareLink = document.getElementById('publishShareLink');
+  const publishAddressNote = document.getElementById('publishAddressNote');
   const copyShareLinkBtn = document.getElementById('copyShareLinkBtn');
 
   /**
-   * Generate a forge-manifest.json from the current project state.
+   * Generate a forge-manifest.json from the current project state: the one the
+   * dialog shows and the one in the downloaded archive. It names the files one
+   * by one, also when the project came as a ZIP, because the dialog's steps
+   * host them that way.
    * @returns {Object} Manifest object
    */
   function generateManifestFromProject() {
@@ -13621,6 +13628,7 @@ if (rounded) {
         .getRegistry()
         .filter((p) => p.defaultHiddenInBasic)
         .map((p) => p.id),
+      asBundle: false,
     });
   }
 
@@ -13891,7 +13899,9 @@ if (rounded) {
     }
     if (publishRepoUrl) {
       publishRepoUrl.value = '';
+      publishRepoUrl.removeAttribute('aria-invalid');
     }
+    if (publishAddressNote) publishAddressNote.textContent = '';
     if (publishIncludeSettings) {
       publishIncludeSettings.checked = false;
     }
@@ -13938,18 +13948,13 @@ if (rounded) {
     // Generate shareable link when repo URL changes
     if (publishRepoUrl && publishShareLink && publishShareLinkContainer) {
       const composeShareLink = () => {
-        let baseUrl = publishRepoUrl.value.trim();
-        if (!baseUrl) {
+        const { base } = readPublishAddress(publishRepoUrl.value);
+        if (!base) {
           publishShareLinkContainer.classList.add('hidden');
           return;
         }
 
-        // Ensure trailing slash
-        if (!baseUrl.endsWith('/')) {
-          baseUrl += '/';
-        }
-
-        const manifestUrl = `${baseUrl}forge-manifest.json`;
+        const manifestUrl = `${base}forge-manifest.json`;
         const forgeBase = window.location.origin + window.location.pathname;
         // The same serializer the address bar uses, so a copied link and the
         // address bar can never mean different things.
@@ -13962,7 +13967,27 @@ if (rounded) {
         publishShareLinkContainer.classList.remove('hidden');
       };
 
-      publishRepoUrl.addEventListener('input', composeShareLink);
+      // The words about an address wait until typing pauses: half an address
+      // is wrong at every key.
+      let noteTimer = null;
+      const sayAddressNote = () => {
+        clearTimeout(noteTimer);
+        const { base, note } = readPublishAddress(publishRepoUrl.value);
+        if (publishAddressNote && publishAddressNote.textContent !== note) {
+          publishAddressNote.textContent = note;
+        }
+        if (note && !base) {
+          publishRepoUrl.setAttribute('aria-invalid', 'true');
+        } else {
+          publishRepoUrl.removeAttribute('aria-invalid');
+        }
+      };
+      publishRepoUrl.addEventListener('input', () => {
+        composeShareLink();
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(sayAddressNote, 700);
+      });
+      publishRepoUrl.addEventListener('change', sayAddressNote);
       if (publishIncludeSettings) {
         publishIncludeSettings.addEventListener('change', composeShareLink);
       }
@@ -13981,22 +14006,7 @@ if (rounded) {
         }
 
         try {
-          const uiModeController = getUIModeController();
-          // asBundle: false - the archive ships the project unpacked beside
-          // its manifest, so the manifest has to name loose files even when
-          // the project itself arrived as a ZIP.
-          const manifest = buildProjectManifest({
-            uploadName: state.uploadedFile?.name || 'design.scad',
-            mainFilePath: state.mainFilePath,
-            projectFiles: state.projectFiles,
-            presetName: state.currentPresetName,
-            uiModePrefs: uiModeController.getPreferencesForExport(),
-            registryHiddenDefaults: uiModeController
-              .getRegistry()
-              .filter((panel) => panel.defaultHiddenInBasic)
-              .map((panel) => panel.id),
-            asBundle: false,
-          });
+          const manifest = generateManifestFromProject();
 
           const provenance = buildProvenance({
             manifestUrl: state.manifestOrigin?.url || null,
