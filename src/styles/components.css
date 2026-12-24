@@ -300,7 +300,8 @@ details.param-group.forge-disclosure[open] > summary::before {
    and this is every one the app uses: Classic relocates whole panels
    between docks with appendChild, which moves the <details> and leaves the
    row behind; Simplified adds .ui-mode-hidden; a hidden param group gets
-   [hidden]; the parameter search adds .search-empty; the starter subset
+   [hidden]; the parameter search adds .search-empty, and so does a group
+   whose settings all wait for another one; the starter subset
    adds .starter-empty; and .hidden is the shared utility. A seventh idiom
    would need a line here, so add one with any new way of hiding a
    disclosure. */
@@ -2599,6 +2600,26 @@ dialog:modal {
   font-weight: 700;
 }
 
+/* In the page, unseen, until a press or a file is waiting for the app. */
+.starting-note {
+  position: fixed;
+  bottom: var(--space-md);
+  left: 50%;
+  z-index: var(--z-index-app-overlay);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+.starting-note-shown {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  color: var(--color-text-primary);
+}
+
 .update-banner {
   position: sticky;
   top: 0;
@@ -2664,9 +2685,14 @@ dialog:modal {
   gap: var(--space-xs);
 }
 
-.model-color-picker.disabled {
-  opacity: 0.4;
-  pointer-events: none;
+.model-color-picker input:disabled,
+.model-appearance-sliders input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.model-appearance-sliders input:disabled + .slider-value {
+  color: var(--color-text-secondary);
 }
 
 .model-appearance-controls {
@@ -2680,11 +2706,6 @@ dialog:modal {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   user-select: none;
-}
-
-.model-appearance-sliders.disabled {
-  opacity: 0.4;
-  pointer-events: none;
 }
 
 @media (max-width: 767px) {
@@ -3836,38 +3857,104 @@ dialog:modal {
   background-color: var(--color-accent-hover);
 }
 
-/* CodeMirror's own search panel ships 21 px buttons, 13 px checkboxes and a
-   10 px close; here every control is a touch target. */
-.cm-search button,
-.cm-search .cm-button,
-.cm-search input[type='text'],
-.cm-search .cm-textfield {
+/* The code editor's Find bar, dressed as the page is. CodeMirror brings its
+   own look for it (10 px text, a gradient, a close mark laid over the last
+   word), and `.cm-editor .cm-panels` outweighs that look. Every control is a
+   touch target; a check mark's target is its whole label. */
+.cm-editor .cm-panels.cm-panels-bottom {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  border-top: 1px solid var(--color-border);
+  container: find-bar / inline-size;
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  /* The side that belongs to the close button. */
+  padding-inline-end: calc(var(--size-touch-target) + var(--space-sm));
+}
+
+/* Wide enough for the first row's three buttons, the close button needs only
+   that row's corner. */
+@container find-bar (min-width: 24rem) {
+  .cm-editor .cm-panels .cm-panel.cm-search {
+    padding-inline-end: var(--space-xs);
+  }
+
+  .cm-editor .cm-panels .cm-panel.cm-search button[name='select'] {
+    margin-inline-end: calc(var(--size-touch-target) + var(--space-xs));
+  }
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search br {
+  display: none;
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield,
+.cm-editor .cm-panels .cm-panel.cm-search button {
   min-height: var(--size-touch-target);
-  padding-inline: var(--space-sm);
+  min-width: var(--size-touch-target);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  font: inherit;
+  font-family: var(--font-family-base);
   font-size: var(--font-size-sm);
 }
 
-.cm-search button,
-.cm-search .cm-button {
-  min-width: var(--size-touch-target);
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield {
+  /* The rest of a row its three buttons and the close button share, so the
+     check marks never end up under the close button. */
+  flex: 1 1 max(6rem, calc(100% - 17rem));
 }
 
-.cm-search input[type='checkbox'] {
-  width: var(--size-touch-target);
-  height: var(--size-touch-target);
-  margin: 0;
-  vertical-align: middle;
+/* Replace starts a row of its own, with room beside it for its two buttons. */
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield[name='replace'] {
+  flex-basis: max(6rem, calc(100% - 10rem));
 }
 
-.cm-search label {
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .cm-editor .cm-panels .cm-panel.cm-search button:hover {
+    background: var(--color-hover-bg-strong);
+  }
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search label {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
   min-height: var(--size-touch-target);
+  margin: 0;
+  padding-inline: var(--space-2xs);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-sm);
 }
 
-.cm-search button[name='close'] {
-  min-width: var(--size-touch-target);
+.cm-editor .cm-panels .cm-panel.cm-search input[type='checkbox'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search button[name='close'] {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  padding: 0;
+  font-size: var(--font-size-lg);
 }
 
 .param-tooltip {
@@ -4043,6 +4130,18 @@ body.high-contrast .param-tooltip {
   min-width: 25px;
 }
 
+/* What two settings add up to, and how much of it the model allows */
+.param-total-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.param-total-note.is-refused {
+  color: var(--color-error-text);
+}
+
 /* High contrast mode - enhanced visibility */
 @media (prefers-contrast: more) {
   .slider-spinbox {
@@ -4066,6 +4165,14 @@ body.high-contrast .param-tooltip {
   color: var(--color-warning);
   -webkit-text-fill-color: var(--color-warning);
   font-weight: 600;
+}
+
+/* What became of a typed number that could not stand */
+.param-limit-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-warning-text);
 }
 
 /* Limits unlocked indicator for spinbox */
@@ -5812,7 +5919,9 @@ body.first-visit-blocking #app {
   grid-auto-flow: column;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(2, auto);
-  gap: var(--space-xs) var(--space-lg);
+  /* The second column's bullets hang in the gap, so it is a bullet's room
+     wider than the space between the words. */
+  gap: var(--space-xs) calc(var(--space-lg) * 2);
   margin: 0;
   padding-left: var(--space-lg);
 }
@@ -6676,19 +6785,37 @@ body.first-visit-blocking #app {
 }
 
 .console-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-xs);
+  margin-left: var(--space-xs);
   background: var(--color-accent);
   color: var(--color-on-accent);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  padding: 0.15em 0.5em;
   border-radius: var(--border-radius-pill);
-  min-width: 1.5em;
-  text-align: center;
 }
 
 .console-badge.has-warnings {
   background: var(--color-warning);
-  color: var(--color-on-warning, #000);
+  color: var(--color-on-warning);
+}
+
+.console-badge.has-errors {
+  background: var(--color-error);
+  color: var(--color-on-error);
+}
+
+/* The tokens are system colors here. Without this the browser draws a plate
+   in the text's own color behind the number. */
+@media (forced-colors: active) {
+  .console-badge,
+  .error-log-badge {
+    forced-color-adjust: none;
+  }
 }
 
 .console-badge.hidden {
@@ -6776,7 +6903,7 @@ body.first-visit-blocking #app {
 .console-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -6816,7 +6943,7 @@ body.first-visit-blocking #app {
 .console-entry {
   display: flex;
   gap: var(--space-sm);
-  padding: var(--space-xxs) var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
   border-bottom: 1px solid var(--color-border);
   line-height: 1.4;
 }
@@ -6923,8 +7050,8 @@ body.first-visit-blocking #app {
 }
 
 .error-log-badge {
-  background: var(--color-error);
-  color: var(--color-error-text);
+  background: var(--color-warning);
+  color: var(--color-on-warning);
   font-size: var(--font-size-xs);
   font-weight: 600;
   padding: 0.15em 0.5em;
@@ -6935,6 +7062,7 @@ body.first-visit-blocking #app {
 
 .error-log-badge.has-errors {
   background: var(--color-error);
+  color: var(--color-on-error);
 }
 
 .error-log-badge.hidden {
@@ -6944,7 +7072,7 @@ body.first-visit-blocking #app {
 .error-log-filter {
   display: flex;
   align-items: center;
-  gap: var(--space-xxs);
+  gap: var(--space-xs);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -7735,7 +7863,7 @@ body.first-visit-blocking #app {
   background: var(--color-warning-bg, rgba(255, 193, 7, 0.1));
   border: 1px solid var(--color-warning, #ffc107);
   border-radius: var(--border-radius-sm);
-  color: var(--color-warning-text, var(--color-text-primary));
+  color: var(--color-warning-text);
   font-size: var(--font-size-sm);
 }
 
@@ -8979,108 +9107,6 @@ button.file-nav-folder-row {
 }
 
 /* =========================================
-   Memory Warning Notification
-   ========================================= */
-
-.memory-warning {
-  position: fixed;
-  bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-index-skip-link);
-  max-width: 400px;
-  width: calc(100% - 2 * var(--space-md));
-  padding: var(--space-md);
-  background: var(--color-bg-elevated);
-  border: 2px solid var(--color-warning);
-  border-radius: var(--border-radius-md);
-  box-shadow: var(--shadow-lg);
-  animation: slideUp var(--motion-slow) ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-}
-
-.memory-warning-content {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-
-.memory-warning-icon {
-  font-size: 1.5rem;
-  flex-shrink: 0;
-}
-
-.memory-warning-text {
-  flex: 1;
-}
-
-.memory-warning-text strong {
-  display: block;
-  color: var(--color-warning);
-  font-size: var(--font-size-md);
-  margin-bottom: var(--space-xs);
-}
-
-.memory-warning-text p {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  margin: 0;
-}
-
-.memory-warning-hint {
-  margin-top: var(--space-xs) !important;
-  font-style: italic;
-}
-
-.memory-warning-dismiss {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  line-height: 1;
-}
-
-/* High Contrast Mode */
-[data-high-contrast='true'] .memory-warning {
-  border-width: 3px;
-  border-color: var(--color-warning);
-}
-
-/* Mobile Responsive */
-@media (max-width: 480px) {
-  .memory-warning {
-    max-width: calc(100% - 2 * var(--space-sm));
-    bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
-    padding: var(--space-sm);
-  }
-
-  .memory-warning-icon {
-    font-size: 1.25rem;
-  }
-}
-
-/* Reduced Motion */
-@media (prefers-reduced-motion: reduce) {
-  .memory-warning {
-    animation: none;
-  }
-}
-
-/* =========================================
    Memory State Badges (Milestone 0 Foundation)
    ========================================= */
 
@@ -9115,7 +9141,7 @@ button.file-nav-folder-row {
 
 .memory-status-badge[data-state='emergency'] {
   background: var(--color-error);
-  color: white;
+  color: var(--color-on-error);
   animation: pulse-emergency 0.8s ease-in-out infinite;
 }
 
@@ -9174,20 +9200,44 @@ button.file-nav-folder-row {
 
 .memory-banner[data-state='critical'] {
   background: var(--color-warning);
-  color: var(--color-on-warning, #000);
+  color: var(--color-on-warning);
 }
 
 .memory-banner[data-state='emergency'] {
   background: var(--color-error);
-  color: white;
+  color: var(--color-on-error);
+}
+
+.memory-banner-icon {
+  flex-shrink: 0;
+}
+
+/* The buttons go under the words where the two do not fit side by side. */
+@media (max-width: 600px) {
+  .memory-banner {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--space-sm);
+  }
+
+  .memory-banner-text {
+    flex: 1 1 0;
+  }
+
+  .memory-banner-actions {
+    flex-basis: 100%;
+  }
 }
 
 .memory-banner-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm);
 }
 
 .memory-banner-btn {
+  align-items: center;
+  min-height: 44px;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid currentColor;
   border-radius: var(--border-radius-sm);
@@ -9222,8 +9272,7 @@ button.file-nav-folder-row {
   display: inline-flex;
 }
 
-/* Emergency state: hide dismiss button (non-dismissible) */
-.memory-banner[data-state='emergency'] .memory-action-dismissable {
+.memory-banner .memory-banner-btn[hidden] {
   display: none;
 }
 
@@ -9654,26 +9703,6 @@ button.file-nav-folder-row {
   justify-content: flex-end;
 }
 
-/* Console badge for new output notification */
-.console-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--color-error-text, white);
-  background: var(--color-error, #dc3545);
-  border-radius: var(--border-radius-full);
-  margin-left: var(--space-xs);
-}
-
-.console-badge.hidden {
-  display: none;
-}
-
 /* Mobile responsive */
 @media (max-width: 767px) {
   .modal-console {
@@ -9864,9 +9893,11 @@ button.file-nav-folder-row {
   background-color: var(--color-hover-bg);
 }
 
-.features-tab:focus {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+/* The tab bar scrolls sideways and cuts off what is drawn outside it: the
+   ring goes inside, over the general rule for buttons. */
+.features-tab:focus,
+.features-tab:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width)) !important;
   z-index: 1;
 }
 
@@ -10759,17 +10790,21 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   /* WCAG AA minimum contrast - text inherits from theme */
 }
 
+/* The card centers its text, so the list is centered as one block and read
+   from its own left edge: each arrow stands beside its words. */
 .role-path-tips {
   list-style: none;
+  width: fit-content;
   padding: 0;
-  margin: var(--space-sm) 0 0 0;
+  margin: var(--space-sm) auto 0;
+  text-align: start;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   flex: 1;
 }
 
 .role-path-tips li {
-  padding-left: var(--space-md);
+  padding-left: 1.5em;
   margin-bottom: var(--space-xs);
   position: relative;
   line-height: 1.5;
@@ -10928,6 +10963,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
+  text-align: start;
   gap: var(--space-xs);
   transition:
     background-color var(--motion-base),
@@ -11158,7 +11194,9 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   flex: 1;
   min-height: var(--tutorial-body-min-height);
   overflow-y: auto;
-  padding: 0 var(--space-md) var(--space-md);
+  /* Room around the title for its focus ring, which this box would cut. */
+  --ring-room: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  padding: var(--ring-room) var(--space-md) var(--space-md);
 }
 
 .tutorial-content {
@@ -11311,7 +11349,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   }
 
   .tutorial-body {
-    padding: 0 var(--space-sm) var(--space-sm);
+    padding: var(--ring-room) var(--space-sm) var(--space-sm);
   }
 
   .tutorial-step-title {
@@ -11366,7 +11404,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   }
 
   .tutorial-body {
-    padding: 0 var(--space-xs) var(--space-xs);
+    padding: var(--ring-room) var(--ring-room) var(--space-xs);
     max-height: 50vh;
     overflow-y: auto;
   }
@@ -11467,7 +11505,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   border: 1px solid var(--color-accent);
 }
 
-.tutorial-btn-next:hover:not(:disabled) {
+.tutorial-btn-next:hover:not([aria-disabled='true']) {
   background: var(--color-accent-hover);
   border-color: var(--color-accent-hover);
 }
@@ -11482,7 +11520,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   cursor: not-allowed;
 }
 
-.tutorial-btn-next:disabled {
+.tutorial-btn-next[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -11629,11 +11667,24 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
 
 /* Highlight ring on target element */
 .tutorial-target-highlight {
-  outline: 3px solid var(--color-focus) !important;
+  --tour-ring: 3px;
+  outline: var(--tour-ring) solid var(--color-focus) !important;
   outline-offset: 4px !important;
   position: relative;
   z-index: var(--z-index-tutorial-highlight);
   animation: tutorialTargetPulse 2s ease-in-out infinite;
+}
+
+/* The ring alone says "here"; twice as thick, the keyboard is on it too. */
+.tutorial-target-highlight:focus-visible {
+  --tour-ring: 6px;
+  outline-width: var(--tour-ring) !important;
+}
+
+/* These boxes cut off whatever is drawn outside them: their ring goes inside. */
+.forge-disclosure > summary.tutorial-target-highlight,
+.param-control.tutorial-target-highlight {
+  outline-offset: calc(-1 * var(--tour-ring)) !important;
 }
 
 /* Prevent scrolling in panels when tutorial is active and highlighting an element */
@@ -11789,7 +11840,11 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
 }
 
 [data-high-contrast='true'] .tutorial-target-highlight {
-  outline-width: 4px !important;
+  --tour-ring: 4px;
+}
+
+[data-high-contrast='true'] .tutorial-target-highlight:focus-visible {
+  --tour-ring: 8px;
 }
 
 /* A soft fade is the wrong instrument at high contrast: draw the fold as a
@@ -11831,12 +11886,12 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
   }
 
   .tutorial-btn-back:hover:not(:disabled),
-  .tutorial-btn-next:hover:not(:disabled) {
+  .tutorial-btn-next:hover:not([aria-disabled='true']) {
     border-color: Highlight !important;
   }
 
   .tutorial-btn-back:disabled,
-  .tutorial-btn-next:disabled {
+  .tutorial-btn-next[aria-disabled='true'] {
     opacity: 1 !important;
     background: GrayText !important;
     color: Canvas !important;
@@ -11884,7 +11939,11 @@ body:has(#featuresGuideModal .modal-content.tutorial-target-highlight)
   }
 
   .tutorial-target-highlight {
-    outline-width: 4px !important;
+    --tour-ring: 4px;
+  }
+
+  .tutorial-target-highlight:focus-visible {
+    --tour-ring: 8px;
   }
 
   .tutorial-scroll-cue {
@@ -13125,8 +13184,13 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   }
 
   .tutorial-target-highlight {
-    outline: 4px solid Highlight !important;
+    --tour-ring: 4px;
+    outline: var(--tour-ring) solid Highlight !important;
     animation: none !important;
+  }
+
+  .tutorial-target-highlight:focus-visible {
+    --tour-ring: 8px;
   }
 
   /* Tutorial navigation buttons - critical for visibility in forced-colors */
@@ -13143,7 +13207,7 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   }
 
   .tutorial-btn-back:disabled,
-  .tutorial-btn-next:disabled {
+  .tutorial-btn-next[aria-disabled='true'] {
     background: GrayText !important;
     color: Canvas !important;
     border-color: GrayText !important;
@@ -13194,22 +13258,6 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   .library-item:has(input:checked) {
     border-color: Highlight !important;
     background: Canvas;
-  }
-
-  /* Ensure all SVG icons use currentColor */
-  svg,
-  svg * {
-    fill: currentColor !important;
-    stroke: currentColor !important;
-  }
-
-  /* An icon drawn as lines alone says so with fill="none": it keeps its
-     open shapes here, or an arrow's head and tray fill in and the arrow
-     becomes a solid tray. Its lines still take the text color above. */
-  svg[fill='none'],
-  svg[fill='none'] *,
-  svg [fill='none'] {
-    fill: none !important;
   }
 
   /* Color preview - show border in forced-colors */
@@ -14943,6 +14991,16 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   margin-bottom: var(--space-md);
 }
 
+.publish-address-note {
+  font-size: var(--font-size-sm);
+  color: var(--color-warning-text);
+  overflow-wrap: anywhere;
+}
+
+.publish-address-note:empty {
+  margin: 0;
+}
+
 .publish-help-text code {
   background: var(--color-bg-tertiary);
   padding: 0.1em 0.3em;
@@ -15805,6 +15863,13 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
 }
 
 /* ── Offset input (per-element) ─────────────────────────────────────────── */
+.svg-prep-offset-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+}
+
 .svg-prep-object .svg-prep-offset-input {
   width: 60px;
   flex-shrink: 0;
@@ -18078,10 +18143,13 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     display: none;
   }
 
-  /* Every pixel of height is the picture's: the rows pack closer. */
+  /* Every pixel is the picture's: the rows pack closer, and the picture ends
+     where the messages bar begins. */
   .drawing-editor[data-short] {
     gap: var(--space-2xs);
     padding-top: var(--space-2xs);
+    padding-inline: var(--space-xs);
+    padding-bottom: var(--drawing-editor-foot, 0px);
   }
 
   /* Fit and the main action sit in the header row here, and these two states
@@ -18382,6 +18450,30 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   }
 }
 
+/* What is left still has to fit: less room around the words, and the button
+   may break its two words over two lines. */
+@container panel (max-width: 360px) {
+  .drawing-editor-panel .drawing-editor-regions-table :is(th, td) {
+    padding-inline: var(--space-2xs);
+  }
+
+  /* Room for the button's focus ring inside the box that scrolls. */
+  .drawing-editor-panel .drawing-editor-regions-table tr > :last-child {
+    padding-inline-end: var(--space-xs);
+  }
+
+  .drawing-editor-panel .drawing-editor-region-remove {
+    padding-inline: var(--space-2xs);
+    white-space: normal;
+  }
+
+  /* The one thing here that can give way when a system's letters are wide. */
+  .drawing-editor-panel .drawing-editor-colour-select {
+    min-width: 3em;
+    padding-inline: var(--space-2xs);
+  }
+}
+
 /* ── Below 640 the list is a sheet, not a cover ──────────────────────────
    The panel is laid absolutely over the body, which is right beside a wide
    picture and wrong on a phone, where it is the full width: at 412 x 915 an
@@ -18567,11 +18659,27 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   cursor: grabbing;
 }
 
-/* A finger on the picture is the picture's, as on the map's canvas. */
+/* A finger on the picture is the picture's, as on the map's canvas.
+   The picture asks for no height of its own and takes what the pane has:
+   drawn at the full width, a square ran off the foot of a wide window, and
+   Fit, which fits a drawing to the picture's box, could not bring it back. */
 .drawing-editor-stage .svg-prep-source-pane svg,
 .drawing-editor-stage .svg-prep-result-pane svg {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
   max-height: none;
   touch-action: none;
+}
+
+/* With ink settings under it the stage scrolls, so there is no room to take:
+   the picture keeps its shape, up to a height that leaves all of it in view
+   with the first of the settings below. */
+.drawing-editor-stage:has(.ink-controls) .svg-prep-source-pane svg,
+.drawing-editor-stage:has(.ink-controls) .svg-prep-result-pane svg {
+  flex: 0 1 auto;
+  height: 100%;
+  max-height: 65dvh;
 }
 
 .drawing-editor-stage
@@ -20381,6 +20489,68 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
     scroll-padding-inline: calc(
       var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px)
     );
+  }
+
+  /* An arrow stands at each edge the row has more past
+     (side-scroll-cue.js). It takes no room of its own, so nothing moves when
+     it comes or goes; a button reached by Tab stops short of it. */
+  .map-review-toolbar[data-more] {
+    scroll-padding-inline: calc(
+      var(--space-lg) + var(--focus-ring-width, 3px) +
+        var(--focus-ring-offset, 2px)
+    );
+  }
+
+  .map-review-toolbar[data-more~='start']::before,
+  .map-review-toolbar[data-more~='end']::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: 0 0 var(--space-lg);
+    align-self: stretch;
+    pointer-events: none;
+    background-color: var(--color-bg-primary);
+    background-repeat: no-repeat;
+    background-size: var(--space-sm) var(--space-sm);
+    background-position:
+      center calc(50% - var(--space-xs)),
+      center calc(50% + var(--space-xs));
+  }
+
+  .map-review-toolbar[data-more~='start']::before {
+    left: calc(
+      -1 * (var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px))
+    );
+    margin-right: calc(-1 * var(--space-lg) - var(--space-2xs));
+    background-image:
+      linear-gradient(
+        to bottom right,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      ),
+      linear-gradient(
+        to top right,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      );
+  }
+
+  .map-review-toolbar[data-more~='end']::after {
+    right: calc(
+      -1 * (var(--focus-ring-width, 3px) + var(--focus-ring-offset, 2px))
+    );
+    margin-left: calc(-1 * var(--space-lg) - var(--space-2xs));
+    background-image:
+      linear-gradient(
+        to bottom left,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      ),
+      linear-gradient(
+        to top left,
+        transparent 50%,
+        var(--color-text-primary) 50%
+      );
   }
 
   .map-review-toolbar .drawing-editor-toolbar-row,

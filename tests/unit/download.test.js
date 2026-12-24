@@ -104,7 +104,7 @@ describe('Download Manager', () => {
     beforeEach(() => {
       // Mock Date to get consistent test results
       vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-01-15'));
+      vi.setSystemTime(new Date(2026, 0, 15, 12));
     });
 
     afterEach(() => {
@@ -398,7 +398,7 @@ describe('Download Manager', () => {
 
     beforeEach(() => {
       vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-01-15'));
+      vi.setSystemTime(new Date(2026, 0, 15, 12));
 
       mockAnchor = {
         href: '',

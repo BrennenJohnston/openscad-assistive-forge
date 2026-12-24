@@ -33,6 +33,7 @@ import {
   keptOnDrawing,
   pannedView,
   viewAfterDrag,
+  showsWhole,
   viewKeptAtTop,
   zoomedView,
 } from '../../src/js/drawing-editor/navigation.js';
@@ -134,6 +135,24 @@ describe('the arithmetic of a view', () => {
     expect(
       viewKeptAtTop(NATURAL, { width: 0, height: 0 }, { width: 9, height: 9 })
     ).toEqual(NATURAL);
+  });
+
+  it('knows whether the whole drawing is in view, bands and all', () => {
+    const drawing = { x: 0, y: 0, w: 100, h: 100 };
+    const phone = { width: 390, height: 640 };
+    expect(showsWhole(drawing, phone, drawing)).toBe(true);
+    // The list opens under it: kept at its top, most of it is off the foot.
+    const listOpen = { width: 390, height: 165 };
+    const kept = viewKeptAtTop(drawing, phone, listOpen);
+    expect(showsWhole(kept, listOpen, drawing)).toBe(false);
+    expect(showsWhole(drawing, listOpen, drawing)).toBe(true);
+    // Zoomed in, or looking past its edge.
+    expect(showsWhole({ x: 25, y: 25, w: 50, h: 50 }, phone, drawing)).toBe(
+      false
+    );
+    expect(showsWhole({ x: 5, y: 0, w: 100, h: 100 }, phone, drawing)).toBe(
+      false
+    );
   });
 
   it('tells a change at the foot alone from a new size of any other kind', () => {

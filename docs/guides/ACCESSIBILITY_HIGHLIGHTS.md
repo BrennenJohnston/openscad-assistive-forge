@@ -30,7 +30,7 @@ A quick tour of the accessibility features in OpenSCAD Assistive Forge. For the 
 
 ## Motor and voice access
 
-- Buttons and controls meet the 44 by 44 pixel touch target minimum
+- On phones and tablets, buttons and controls are at least 44 by 44 pixels
 - Visible control names match their spoken names, so voice control software works naturally
 - No control requires dragging; everything has a click or keyboard path
 
@@ -43,7 +43,7 @@ A quick tour of the accessibility features in OpenSCAD Assistive Forge. For the 
 ## Your data stays yours
 
 - The app runs entirely in your browser
-- Your designs are processed on your device and never uploaded
+- Your designs are processed on your device and never uploaded. Only the map maker sends the place you choose to map services, and only when you use its buttons
 - Works offline after the first visit
 
 ## The full guide

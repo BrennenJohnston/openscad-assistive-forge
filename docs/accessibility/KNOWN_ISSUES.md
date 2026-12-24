@@ -2,7 +2,7 @@
 
 Things we know about but haven't fixed yet, along with workarounds you can use in the meantime. If you hit something not listed here, please [open an issue](https://github.com/BrennenJohnston/openscad-assistive-forge/issues).
 
-**Last updated**: 2026-10-18
+**Last updated**: 2026-12-24
 
 ---
 
@@ -95,7 +95,7 @@ against either editor.
 
 **Workaround**: 
 1. Use the on-screen rotation controls
-2. Double-tap to reset the view
+2. Press **Reset** in the **Camera** drawer to reset the view
 3. Use landscape orientation for more control space
 
 **Root Cause**: Browser gesture handling varies by platform.

@@ -172,6 +172,25 @@ test.describe('First-visit interface choice', () => {
     expect(JSON.parse(stored.uiMode).mode).toBe('classic');
   });
 
+  test('Assistive Forge opens when it is chosen, also after a visit in Classic', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await waitForModal(page);
+    await page.locator('#firstVisitChoiceClassic').check();
+    await page.locator('#first-visit-continue').click();
+    const body = page.locator('body');
+    await expect(body).toHaveAttribute('data-ui-mode', 'classic');
+
+    await page.reload();
+    await waitForModal(page);
+    // Firefox keeps a form's choices over a reload.
+    await page.locator('#firstVisitChoiceForge').check();
+    await page.locator('#first-visit-continue').click();
+    await expect(page.locator(MODAL)).toBeHidden();
+    await expect(body).toHaveAttribute('data-ui-mode', /simplified|standard/);
+  });
+
   test('unchecked remember proceeds this session and prompts again next visit', async ({
     page,
   }) => {

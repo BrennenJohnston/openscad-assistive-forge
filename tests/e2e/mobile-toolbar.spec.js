@@ -549,9 +549,9 @@ for (const height of HEIGHTS) {
         'aria-keyshortcuts',
         'Control+Shift+H'
       );
-      await expect(page.locator('#themeToggle')).toHaveAttribute(
-        'aria-keyshortcuts',
-        'Control+Shift+T'
+      // The browser keeps Ctrl+Shift+T in a tab, so it is not announced there.
+      await expect(page.locator('#themeToggle')).not.toHaveAttribute(
+        'aria-keyshortcuts'
       );
     });
   });

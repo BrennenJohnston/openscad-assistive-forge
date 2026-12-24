@@ -31,6 +31,7 @@ export {
 import { RENDER_QUALITY } from './quality-tiers.js';
 import { filterFilesForMount } from './mount-filter.js';
 import { DEFAULT_ENGINE_PATH, startupEnginePath } from './engine-choice.js';
+import { watchTakeover } from './worker-takeover.js';
 import { ENGINE_CRASH_WORDS } from '../worker/error-translations.js';
 import {
   NOT_DONE,
@@ -192,14 +193,6 @@ export function estimateRenderTime(scadContent, parameters = {}) {
 }
 
 /**
- * Memory warning threshold in MB.
- * Since we can only measure the allocated heap-buffer size (not actual
- * usage), this is an absolute-MB threshold rather than a percent. ~819 MB
- * matches the previous "80% of 1 GB" heuristic.
- */
-const MEMORY_WARNING_THRESHOLD_MB = 819;
-
-/**
  * A stop the person asked for, or that a newer render made. Callers test the
  * code, never the words: other failures say "canceled" too.
  * @param {string} message
@@ -242,13 +235,16 @@ export class RenderController {
     this.ready = false;
     this.initPromise = null;
     this.initTimeoutHandle = null;
+    this._takeover = null;
     this.readyResolve = null;
     this.readyReject = null;
     this.renderQueue = Promise.resolve();
     // Raised by cancelAll(): a render that was waiting then does not start.
     this._cancelCount = 0;
+    // Answers each render not finished yet, for cancelAll().
+    this._stopWaiting = new Set();
     this.memoryUsage = null;
-    this.onMemoryWarning = null;
+    this.onMemoryReading = null;
     this._moduleUsed = false;
     this._restartInProgress = null;
 
@@ -352,6 +348,7 @@ export class RenderController {
         }
         initSettled = true;
         clearInitTimeout();
+        this._stopTakeoverWatch();
         this.readyResolve = null;
         this.readyReject = null;
         settler(value);
@@ -373,41 +370,44 @@ export class RenderController {
           onProgress(-1, 'Starting OpenSCAD engine...');
         }
 
-        // Create worker (inline URL keeps Vite worker bundling intact).
-        this.worker = new Worker(
-          new URL('../worker/openscad-worker.js', import.meta.url),
-          { type: 'module' }
-        );
+        const createWorker = () => {
+          // Create worker (inline URL keeps Vite worker bundling intact).
+          this.worker = new Worker(
+            new URL('../worker/openscad-worker.js', import.meta.url),
+            { type: 'module' }
+          );
 
-        // Set up message handler
-        this.worker.onmessage = (e) => {
-          this.handleMessage(e.data, onProgress);
-        };
+          // Set up message handler
+          this.worker.onmessage = (e) => {
+            this._takeover?.heard();
+            this.handleMessage(e.data, onProgress);
+          };
 
-        this.worker.onerror = (error) => {
-          const message = error?.message || 'Worker error';
-          console.error('[RenderController] Worker error:', error);
+          this.worker.onerror = (error) => {
+            const message = error?.message || 'Worker error';
+            console.error('[RenderController] Worker error:', error);
 
-          // If a render is in progress, reject it immediately so the UI
-          // doesn't hang waiting for a watchdog timeout.
-          if (this.currentRequest) {
-            const { explanation, suggestion } = ENGINE_CRASH_WORDS.WASM_ABORT;
-            const renderError = new Error(`${explanation} ${suggestion}`);
-            renderError.code = 'WASM_ABORT';
-            renderError.needsRestart = true;
-            this._moduleUsed = true;
-            this.currentRequest.reject(renderError);
-            this.currentRequest = null;
-          }
+            // If a render is in progress, reject it immediately so the UI
+            // doesn't hang waiting for a watchdog timeout.
+            if (this.currentRequest) {
+              const { explanation, suggestion } = ENGINE_CRASH_WORDS.WASM_ABORT;
+              const renderError = new Error(`${explanation} ${suggestion}`);
+              renderError.code = 'WASM_ABORT';
+              renderError.needsRestart = true;
+              this._moduleUsed = true;
+              this.currentRequest.reject(renderError);
+              this.currentRequest = null;
+            }
 
-          if (onProgress) {
-            onProgress(-1, 'Failed to initialize: ' + message);
-          }
-          const initError = new Error(message);
-          initError.event = error;
-          // The worker's file is gone (an update) or did not arrive.
-          if (workerDidNotLoad(error)) initError.code = PART_NOT_LOADED;
-          failInit(initError);
+            if (onProgress) {
+              onProgress(-1, 'Failed to initialize: ' + message);
+            }
+            const initError = new Error(message);
+            initError.event = error;
+            // The worker's file is gone (an update) or did not arrive.
+            if (workerDidNotLoad(error)) initError.code = PART_NOT_LOADED;
+            failInit(initError);
+          };
         };
 
         // Report WASM download starting (indeterminate)
@@ -433,6 +433,17 @@ export class RenderController {
             },
           });
         };
+        createWorker();
+        this._takeover = watchTakeover(() => {
+          console.warn(
+            '[RenderController] The engine worker was lost to an update; starting another'
+          );
+          this.worker?.terminate();
+          createWorker();
+          // Before the engine is known, its answer below goes to this worker.
+          if (this.enginePath) sendInit(this.enginePath);
+        });
+
         // The first start asks which engine was chosen; a restart keeps the
         // engine it was given.
         const enginePath = options.enginePath ?? this.enginePath;
@@ -677,29 +688,12 @@ export class RenderController {
         this.memoryUsage = payload;
         console.log(`[RenderController] Memory: ${payload.usedMB} MB`);
 
-        // Trigger warning callback if above absolute-MB threshold
-        if (
-          (payload.usedMB || 0) >= MEMORY_WARNING_THRESHOLD_MB &&
-          this.onMemoryWarning
-        ) {
-          this.onMemoryWarning(payload);
-        }
-
-        // Resolve pending memory request if any
-        if (this.memoryResolve) {
-          this.memoryResolve(payload);
-          this.memoryResolve = null;
-        }
+        if (payload.available !== false) this.onMemoryReading?.(payload);
         break;
 
       case 'WARNING':
         // Handle proactive warnings from worker (e.g., high memory before render)
         console.warn(`[RenderController] Warning: ${payload.message}`);
-
-        // Trigger memory warning callback if this is a memory warning
-        if (payload.code === 'HIGH_MEMORY' && this.onMemoryWarning) {
-          this.onMemoryWarning(payload.memoryUsage || payload);
-        }
 
         // Forward warning to current request's progress callback
         if (this.currentRequest && this.currentRequest.onProgress) {
@@ -785,11 +779,11 @@ export class RenderController {
   }
 
   /**
-   * Set callback for memory warnings
-   * @param {Function} callback - Called when memory usage exceeds threshold
+   * Set the callback for the engine's memory, read once after each render
+   * @param {Function} callback - Called with { used, usedMB }
    */
-  setMemoryWarningCallback(callback) {
-    this.onMemoryWarning = callback;
+  setMemoryCallback(callback) {
+    this.onMemoryReading = callback;
   }
 
   /**
@@ -866,40 +860,7 @@ export class RenderController {
   }
 
   /**
-   * Request memory usage from worker
-   * @returns {Promise<Object>} Memory usage info
-   */
-  async getMemoryUsage() {
-    if (!this.worker || !this.ready) {
-      return {
-        used: 0,
-        limit: 512 * 1024 * 1024,
-        percent: 0,
-        available: false,
-      };
-    }
-
-    return new Promise((resolve) => {
-      this.memoryResolve = resolve;
-      this.worker.postMessage({ type: 'GET_MEMORY_USAGE' });
-
-      // Timeout after 5 seconds
-      setTimeout(() => {
-        if (this.memoryResolve) {
-          this.memoryResolve({
-            used: 0,
-            limit: 512 * 1024 * 1024,
-            percent: 0,
-            available: false,
-          });
-          this.memoryResolve = null;
-        }
-      }, 5000);
-    });
-  }
-
-  /**
-   * Check memory usage and trigger warning if needed
+   * Ask the worker for the engine's memory; the answer reaches the callback
    */
   async checkMemoryUsage() {
     if (!this.worker || !this.ready) return;
@@ -1249,7 +1210,15 @@ export class RenderController {
 
     const queued = this.renderQueue.then(run, run);
     this.renderQueue = queued.catch(() => {});
-    return queued;
+    // A cancel is answered at once, also while the engine starts. Only the
+    // queue waits for the start, so the next render has a whole engine.
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(cancelledError('Render canceled'));
+      this._stopWaiting.add(stop);
+      queued
+        .then(resolve, reject)
+        .finally(() => this._stopWaiting.delete(stop));
+    });
   }
 
   /**
@@ -1459,6 +1428,7 @@ export class RenderController {
   cancelAll() {
     this._cancelCount += 1;
     this.cancel();
+    for (const stop of this._stopWaiting) stop();
   }
 
   /**
@@ -1481,6 +1451,11 @@ export class RenderController {
     }
   }
 
+  _stopTakeoverWatch() {
+    this._takeover?.stop();
+    this._takeover = null;
+  }
+
   /**
    * Terminate the worker
    */
@@ -1494,6 +1469,7 @@ export class RenderController {
       clearTimeout(this.initTimeoutHandle);
       this.initTimeoutHandle = null;
     }
+    this._stopTakeoverWatch();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;

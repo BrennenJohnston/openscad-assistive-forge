@@ -8,7 +8,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   elementsFromText,
-  centerOf,
+  boxOf,
 } from '../../src/js/tactile-map/osm-file.js';
 
 /** Two sidewalks of four nodes each (one node shared), three tagged nodes. */
@@ -205,19 +205,22 @@ describe('elementsFromText: anything else', () => {
   });
 });
 
-describe('centerOf', () => {
-  it('is the middle of the box around every point', () => {
+describe('boxOf', () => {
+  it('is the box around every point', () => {
     // The kept elements reach from node 1 (47.607, -122.337) to node 7
     // (47.61, -122.334), the end of the second sidewalk; the note-only node
     // beyond them was dropped by the trimmer and does not count.
     const elements = elementsFromText(OSM, 'downtown.osm');
-    const c = centerOf(elements);
-    expect(c.lat).toBeCloseTo((47.607 + 47.61) / 2, 6);
-    expect(c.lon).toBeCloseTo((-122.337 + -122.334) / 2, 6);
+    expect(boxOf(elements)).toEqual({
+      south: 47.607,
+      west: -122.337,
+      north: 47.61,
+      east: -122.334,
+    });
   });
 
-  it('is null with nothing to center on', () => {
-    expect(centerOf([])).toBeNull();
+  it('is null with nothing in it', () => {
+    expect(boxOf([])).toBeNull();
   });
 });
 

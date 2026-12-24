@@ -346,7 +346,33 @@ describe('braille panel charm mode (multi-charm)', () => {
     expect(params().Charm_12).toBe(cell('l'));
     const warnings = document.getElementById('brailleWarnings');
     expect(warnings.textContent).not.toBe('');
-    expect(warnings.textContent).toContain('first 12 charms');
+    expect(warnings.textContent).toContain(
+      'One file holds 12 charms, so the last 2 are left out. Turn off "Generate all charms"'
+    );
+  });
+
+  it('says one is left out for one, and nothing once charms are made one at a time', async () => {
+    await typeText('abcdefghijklm', () => {
+      expect(params().charm_layout).toBe('All charms');
+    });
+    const warnings = document.getElementById('brailleWarnings');
+    expect(warnings.textContent).toContain('so the last one is left out');
+
+    const toggle = document.getElementById('brailleRenderAll');
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    expect(warnings.textContent).not.toContain('left out');
+
+    await typeText('abcdefghijklmn', () => {
+      expect(document.getElementById('braillePagerStatus').textContent).toContain(
+        'of 14'
+      );
+    });
+    expect(warnings.textContent).not.toContain('left out');
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
+    expect(warnings.textContent).toContain('so the last 2 are left out');
   });
 
   describe('friendly download names', () => {

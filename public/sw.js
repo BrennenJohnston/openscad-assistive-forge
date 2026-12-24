@@ -12,6 +12,11 @@ const CACHE_NAME = `openscad-forge-${CACHE_VERSION}`;
 const ENGINE_CACHE = 'forge-engines-v1';
 const KEPT_CACHES = [ENGINE_CACHE];
 
+// How a kept file is looked up. Every file here is the same for everybody,
+// but a host may still send `Vary: Origin`; then a file this worker stored
+// would not be found for the page's own request, which has other headers.
+const KEPT_FILE = { ignoreVary: true };
+
 // Assets to cache immediately on install
 const PRECACHE_ASSETS = [
   '/',
@@ -194,6 +199,9 @@ const MAX_WASM_CACHE_ENTRIES = 6; // openscad.js + openscad.wasm + INTEGRITY.jso
 // The sound sets alone are a hundred files; the trim must leave them room.
 const MAX_GENERAL_CACHE_ENTRIES = 400;
 
+/** The files to keep for offline use, written by the build. */
+const OFFLINE_LIST = '/offline-files.json';
+
 /**
  * The shell's own files: the page, this worker, and the built assets the
  * page names. The trim never removes them: a page whose stylesheet or script
@@ -311,8 +319,18 @@ async function trimCache(cacheName, maxEntries) {
   const keys = await cache.keys();
   if (keys.length <= maxEntries) return;
 
-  // Delete oldest entries (first inserted), never the shell's own files
-  const expendable = keys.filter((key) => !isShellFile(key.url));
+  // Delete oldest entries (first inserted), never the shell's own files nor
+  // the ones kept for offline use: a library can bring hundreds of files.
+  const list = await cache.match(OFFLINE_LIST, KEPT_FILE);
+  const offline = new Set(
+    (list ? await list.json() : []).map((file) => new URL(file, self.location.origin).href)
+  );
+  const expendable = keys.filter(
+    (key) =>
+      !isShellFile(key.url) &&
+      !offline.has(key.url) &&
+      new URL(key.url).pathname !== OFFLINE_LIST
+  );
   const toDelete = Math.min(expendable.length, keys.length - maxEntries);
   for (let i = 0; i < toDelete; i++) {
     await cache.delete(expendable[i]);
@@ -334,7 +352,7 @@ function isWasmAsset(url) {
  */
 async function cacheFirst(request, clientId) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, KEPT_FILE);
   
   if (cached) {
     return cached;
@@ -367,7 +385,7 @@ async function cacheFirst(request, clientId) {
     
     // If offline and not in cache, return offline page
     if (request.mode === 'navigate') {
-      const offlineResponse = await cache.match('/');
+      const offlineResponse = await cache.match('/', KEPT_FILE);
       if (offlineResponse) {
         return offlineResponse;
       }
@@ -384,7 +402,7 @@ async function cacheFirst(request, clientId) {
  */
 async function keptEngineFirst(request) {
   if (request.cache !== 'reload') {
-    const kept = await (await caches.open(ENGINE_CACHE)).match(request);
+    const kept = await (await caches.open(ENGINE_CACHE)).match(request, KEPT_FILE);
     if (kept) return kept;
   }
   return fetch(request);
@@ -416,7 +434,7 @@ async function networkFirst(request, clientId) {
     console.error('[Service Worker] Network failed, trying cache:', error);
     
     // Fall back to cache
-    const cached = await cache.match(request);
+    const cached = await cache.match(request, KEPT_FILE);
     if (cached) {
       return cached;
     }
@@ -426,9 +444,60 @@ async function networkFirst(request, clientId) {
 }
 
 /**
+ * Keep every file of the build's offline list that is not kept yet: the
+ * engine, the examples, the parts of the app they open, the braille tables.
+ * The page asks for it once its engine has started, so nothing of a first
+ * visit waits for it. A connection lost half way leaves the rest for the next
+ * visit.
+ *
+ * Once a newer version of this worker is there, this one stops: its cache is
+ * about to go, and the browser lets the newer one take charge only when this
+ * one has nothing left to do.
+ */
+const OFFLINE_FILES_AT_ONCE = 4;
+const newerVersionThere = () =>
+  Boolean(self.registration.installing || self.registration.waiting);
+
+async function keepForOffline() {
+  if (newerVersionThere()) return;
+  const list = await fetch(OFFLINE_LIST, { cache: 'no-store' });
+  if (!list.ok) throw new Error(`${OFFLINE_LIST}: HTTP ${list.status}`);
+  // Read before it is kept: while a deploy spreads the host can answer a
+  // missing list with the app's page.
+  const files = await list.clone().json();
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(OFFLINE_LIST, list);
+  let kept = 0;
+
+  const keepNext = async () => {
+    while (files.length > 0 && !newerVersionThere()) {
+      const request = new Request(new URL(files.shift(), self.location.origin));
+      if (await cache.match(request, KEPT_FILE)) continue;
+      const response = await fetch(request);
+      if (response.status !== 200 || isFallbackHtml(request, response)) {
+        console.warn('[Service Worker] Not there to keep:', request.url);
+        continue;
+      }
+      await cache.put(request, response);
+      kept += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: OFFLINE_FILES_AT_ONCE }, keepNext));
+  console.log(`[Service Worker] ${kept} files kept for offline use`);
+}
+
+/**
  * Message handler for cache management
  */
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'KEEP_FOR_OFFLINE') {
+    event.waitUntil(
+      keepForOffline().catch((error) => {
+        console.warn('[Service Worker] Not everything is kept for offline use yet:', error);
+      })
+    );
+  }
+
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }

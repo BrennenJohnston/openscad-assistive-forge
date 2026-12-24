@@ -40,6 +40,8 @@
    ============================================================================ */
 
 body[data-ui-mode='classic'] {
+  color-scheme: light;
+
   /* Surfaces: Qt window gray for chrome, white for dock bodies */
   --color-bg-primary: #ffffff;
   --color-bg-secondary: #f0f0f0;

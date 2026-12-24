@@ -49,6 +49,7 @@ import { createSixKeyEntry, describeCell } from './braille-six-key.js';
 import { engineFailedSentence } from './braille-engine-words.js';
 import { modalOpen } from './modal-wait.js';
 import { saveQuestionToCome, waitForClearPage } from './save-question.js';
+import { watchDotHeight } from './braille-dot-height.js';
 import { showErrorToast } from './error-translator.js';
 
 const DEBOUNCE_MS = 400;
@@ -167,6 +168,7 @@ const CAPACITY_WATCH_KEYS = [
 ];
 
 let panel = null;
+let stopDotHeight = null;
 
 /**
  * Create and mount the braille translation panel.
@@ -195,10 +197,13 @@ export function initBraillePanel(config, kept = null) {
   destroyBraillePanel();
   panel = new BraillePanel(config, kept);
   panel.mount();
+  stopDotHeight = watchDotHeight();
 }
 
 /** Remove the panel and release the liblouis worker. */
 export function destroyBraillePanel() {
+  stopDotHeight?.();
+  stopDotHeight = null;
   if (panel) {
     panel.destroy();
     panel = null;
@@ -283,6 +288,7 @@ class BraillePanel {
     this.renderAll = false;
     // Charm mode: one charm per character, generate-all ON by default
     this.charms = [];
+    this.charmWarnings = [];
     this.currentCharm = 0;
     this.generateAll = true;
     this.isApplying = false;
@@ -1229,6 +1235,9 @@ class BraillePanel {
     renderAllInput.addEventListener('change', () => {
       if (isCharm) {
         this.generateAll = renderAllInput.checked;
+        if (this.charms.length > this.charmParams.length) {
+          this.renderCharmMessages();
+        }
         this.showCharm(this.currentCharm, { announce: false });
         stateManager.announceChange(
           this.generateAll
@@ -1677,6 +1686,29 @@ class BraillePanel {
     }
   }
 
+  /**
+   * More lines than the card holds. "Max rows per card" is offered only
+   * while the card's height has room for more rows than it asks for.
+   * @param {number} fits - Lines the card holds now
+   * @param {number} total - Lines the text takes
+   * @param {Object} geometry - getGeometry() result
+   * @returns {string}
+   */
+  rowsOverflowMessage(fits, total, geometry) {
+    const byHeight = computeCapacity({
+      ...geometry,
+      maxRowsPerCard: Infinity,
+    }).rowsPerCard;
+    const ways =
+      byHeight > fits
+        ? '"Split overflow into additional cards", raise "Max rows per card", or'
+        : '"Split overflow into additional cards" or';
+    return (
+      `Only ${fits} of ${total} braille lines fit on this card. ` +
+      `Turn on ${ways} pick a larger card size preset.`
+    );
+  }
+
   collectCommonWarnings(warnings, { untranslatable, preserveCaps, text }) {
     if (untranslatable.size > 0) {
       const sample = [...untranslatable].slice(0, 3).join('", "');
@@ -1772,10 +1804,11 @@ class BraillePanel {
     const rowsOverflow = warnings.find((w) => w.type === 'rows-overflow');
     if (rowsOverflow) {
       const fits = Math.min(rowsPerCard, layout.allLines.length);
-      rowsOverflow.message =
-        `Only ${fits} of ${layout.allLines.length} braille lines fit on ` +
-        `this card. Turn on "Split overflow into additional cards", raise ` +
-        `"Max rows per card", or pick a larger card size preset.`;
+      rowsOverflow.message = this.rowsOverflowMessage(
+        fits,
+        layout.allLines.length,
+        geometry
+      );
     }
     const tooManyLines = warnings.find((w) => w.type === 'too-many-lines');
     if (tooManyLines) {
@@ -1857,11 +1890,11 @@ class BraillePanel {
       if (allLines.length > rowsPerCard) {
         warnings.push({
           type: 'rows-overflow',
-          message:
-            `Only ${rowsPerCard} of ${allLines.length} braille lines fit ` +
-            `on this card. Turn on "Split overflow into additional ` +
-            `cards", raise "Max rows per card", or pick a larger card ` +
-            `size preset.`,
+          message: this.rowsOverflowMessage(
+            rowsPerCard,
+            allLines.length,
+            geometry
+          ),
         });
       }
     }
@@ -1993,6 +2026,7 @@ class BraillePanel {
     // Keep the editor visible while it drives the model
     this.refs.fieldEditor.open = true;
     if (warnings.some((w) => w.type === 'braille-field-invalid')) {
+      this.charmWarnings = warnings;
       this.renderMessages(warnings);
       return;
     }
@@ -2027,22 +2061,8 @@ class BraillePanel {
    * @param {Array<{ type: string, message: string }>} warnings
    */
   finishCharmLayout(charms, warnings) {
-    if (
-      charms.length > this.charmParams.length &&
-      this.charmParams.length > 0
-    ) {
-      warnings.push({
-        type: 'charm-limit',
-        message:
-          `Only the first ${this.charmParams.length} charms can render in ` +
-          `one file; the remaining ` +
-          `${charms.length - this.charmParams.length} were dropped from ` +
-          `"Generate all charms". Turn the toggle off to page through and ` +
-          `render every charm separately.`,
-      });
-    }
-
     this.charms = charms;
+    this.charmWarnings = warnings;
     this.cards = [charms];
     this.allLines = charms;
     this.cellsPerLine = this.maxCells;
@@ -2051,9 +2071,32 @@ class BraillePanel {
       Math.max(0, charms.length - 1)
     );
 
-    this.renderMessages(warnings);
+    this.renderCharmMessages();
     this.showCharm(this.currentCharm, { announce: false });
     this.firstLayout = false;
+  }
+
+  /**
+   * The layout's messages, and the one that belongs to the toggle: a file
+   * holds only so many charms at once. Made one at a time none is left out,
+   * so there is nothing to say.
+   */
+  renderCharmMessages() {
+    const holds = this.charmParams.length;
+    const over = this.charms.length - holds;
+    const limit =
+      this.generateAll && holds > 0 && over > 0
+        ? [
+            {
+              type: 'charm-limit',
+              message:
+                `One file holds ${holds} charms, so the last ` +
+                `${over === 1 ? 'one is' : `${over} are`} left out. Turn off ` +
+                `"Generate all charms" to make the charms one at a time.`,
+            },
+          ]
+        : [];
+    this.renderMessages([...this.charmWarnings, ...limit]);
   }
 
   /**

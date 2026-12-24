@@ -158,9 +158,10 @@ import {
 import {
   BUILT_IN_SETS,
   DESTINATION_CONE_MM,
-  activeLibrary,
   activeSet,
   activeSetKey,
+  ownLibrary,
+  standInsFor,
   loadSymbolLibraryFile,
   setActiveSet,
   setLibrary,
@@ -251,6 +252,7 @@ const ROUTES_WAIT_MS = 400;
 const DOOR_HOME_STEP = 2;
 const APPLY_STEP = 3;
 const PLATE_TIMEOUT_MS = 60_000;
+const PACKING = 'Packing the zip.';
 const ENGINE_NOT_READY =
   'The OpenSCAD engine has not initialized yet. Please wait or refresh the page.';
 /** A11Y: the note under Braille on tape while the translator measures the labels. */
@@ -891,7 +893,7 @@ class MapPanel {
         ...activeSet(),
         builtIn: activeSetKey(),
         choice: this.address?.getSymbolSet?.() ?? null,
-        own: activeSet().key === 'file' ? activeLibrary() : null,
+        own: ownLibrary(),
       },
     };
   }
@@ -947,6 +949,7 @@ class MapPanel {
     setLibrary(library);
     if (choice !== now.symbols.choice) {
       this.address.setSymbolSet(choice);
+      this.showStandIns();
       this.countDetail().catch((err) => this.countFailed(err));
     }
     if (this.address?.refs?.steep) this.address.refs.steep.checked = work.steep;
@@ -3101,8 +3104,14 @@ class MapPanel {
           this.ownSymbols = set;
           setActiveSet(BUILT_IN_SETS[0].key);
           setLibrary(set);
-          const sentence = `Loaded ${set.length} symbols from ${chosen.name}. They draw the map until you choose a set above.`;
-          status.textContent = [sentence, ...notes].join(' ');
+          this.showStandIns();
+          status.textContent = [
+            ADDRESS_STRINGS.symbolsLoaded(set.length, chosen.name),
+            status.textContent,
+            ...notes,
+          ]
+            .filter(Boolean)
+            .join(' ');
           announce(status.textContent, { source: SOURCE });
           this.schedule(0);
         })
@@ -3216,6 +3225,7 @@ class MapPanel {
       onShow: (i) => {
         this.stepShown = i;
         this.placeDoor(i);
+        this.placeFileButton(i);
         this.syncGenerateHold();
         this.syncReview();
         this.showRoutes();
@@ -3261,7 +3271,7 @@ class MapPanel {
     if (type.key === 'place') {
       // A place map has a size, so it prints at that size: no trim.
       for (const node of p.trim || []) node.remove();
-      fill(s1, [a.where]);
+      fill(s1, [a.where, [this.address?.refs?.fileNote]]);
       fill(s2, [a.scale, p.size, p.printer]);
       fill(s3, [a.landmarks]);
       fill(s4, [a.make]);
@@ -3309,6 +3319,7 @@ class MapPanel {
       ]);
       fill(this.doorSlots[DOOR_HOME_STEP], [p.door]);
     }
+    this.placeFileButton(0);
     box.replaceChildren(this.steps.el);
     this.syncFileControl();
     this.syncHeldDrawing();
@@ -3414,10 +3425,27 @@ class MapPanel {
     this.arrange({ focus: true });
   }
 
+  /**
+   * A place map's file button: under the search, where a file does for a
+   * place, and in the later steps under Make the map, for a server that does
+   * not answer.
+   */
+  placeFileButton(index) {
+    const refs = this.address?.refs;
+    if (this.mapType !== 'place' || !refs?.fileRow) return;
+    const before = index === 0 ? refs.fileNote : refs.attribution;
+    before.before(refs.fileRow, refs.fileHelp);
+  }
+
   /** Why Next waits on a step, or null. */
   stepNeed(index) {
     const key = this.mapType;
-    if (key === 'place' && index === 0 && !this.address?.getPlace()) {
+    if (
+      key === 'place' &&
+      index === 0 &&
+      !this.address?.getPlace() &&
+      this.osm?.source !== 'file'
+    ) {
       return WORKFLOW_STRINGS.needPlace;
     }
     if (
@@ -3822,11 +3850,11 @@ class MapPanel {
   }
 
   /**
-   * A dropped export read on the device: its elements and the middle of
+   * A dropped export read on the device: its elements and the box around
    * them. The reader module is a lazy chunk too.
    */
   async readOsmFile(file) {
-    const { elementsFromText, centerOf } = await import('./osm-file.js');
+    const { elementsFromText, boxOf } = await import('./osm-file.js');
     const text = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
@@ -3835,7 +3863,7 @@ class MapPanel {
       reader.readAsText(file);
     });
     const elements = elementsFromText(text, file.name);
-    return { elements, center: centerOf(elements) };
+    return { elements, box: boxOf(elements) };
   }
 
   /**
@@ -3886,6 +3914,7 @@ class MapPanel {
       // The typed words travel with the place: the destination is named
       // by them, so the map says the address the person asked for.
       place: osm.place ? { ...osm.place, query: osm.query || '' } : null,
+      noPlace: !osm.place,
     });
     // A scale that draws sidewalks needs one near the address; one that
     // draws streets alone needs a street.
@@ -3903,9 +3932,11 @@ class MapPanel {
       counts: { ...counts, on: applied.on },
       judged: applied,
       found,
-      nothing: drawsSidewalks
-        ? ADDRESS_STRINGS.nothingNear(NEAR_M)
-        : ADDRESS_STRINGS.nothingDrawn,
+      nothing: !drawsSidewalks
+        ? ADDRESS_STRINGS.nothingDrawn
+        : osm.place
+          ? ADDRESS_STRINGS.nothingNear(NEAR_M)
+          : ADDRESS_STRINGS.nothingInFile,
     };
   }
 
@@ -4236,7 +4267,10 @@ class MapPanel {
       rows.map((f, i) => [i, f.on ? f.class : 'ignore'])
     );
     const place =
-      this.plan.meta?.title || this.osm?.place?.name || 'the address';
+      this.plan.meta?.title ||
+      this.osm?.place?.name ||
+      this.osm?.fileName ||
+      'the address';
     const route = this.plan.meta?.route;
     editor.open(svg, analyzeSvg(svg), {
       purpose: 'map',
@@ -4477,11 +4511,19 @@ class MapPanel {
           break;
         }
         rendered.push({ id: set.id, bytes });
-        this.say(`Plate ${rendered.length} of ${n} rendered.`);
+        const last = rendered.length === n || this.cancelRequested;
+        this.say(
+          `Plate ${rendered.length} of ${n} rendered.${last ? ` ${PACKING}` : ''}`
+        );
         if (this.cancelRequested) {
           stop = {};
           break;
         }
+      }
+      if (rendered.length > 0) {
+        if (stop?.error) this.say(PACKING);
+        // Packing holds the page still: the sentence is drawn first.
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
 
       // The key's pieces laid on beds: one file a bed, each piece at its place.
@@ -5053,6 +5095,14 @@ class MapPanel {
       : sentence;
   }
 
+  /** Under your own set's file door: the basic shapes that stand in for it. */
+  showStandIns() {
+    if (!this.refs.symbolStatus) return;
+    this.refs.symbolStatus.textContent = ADDRESS_STRINGS.symbolStandIns(
+      standInsFor(ownLibrary()).map((s) => s.name)
+    );
+  }
+
   /**
    * Step 3's symbol set changed: a built-in set is put in use and said
    * once; Your own set shows the file door and brings a loaded file back.
@@ -5061,9 +5111,7 @@ class MapPanel {
     const own = key === 'file';
     setActiveSet(own ? BUILT_IN_SETS[0].key : key);
     setLibrary(own ? this.ownSymbols || null : null);
-    if (!own && this.refs.symbolStatus) {
-      this.refs.symbolStatus.textContent = '';
-    }
+    this.showStandIns();
     this.schedule(0);
     this.countDetail().catch((err) => this.countFailed(err));
     // Your own set with no file yet: the door's own button speaks next.
@@ -5540,6 +5588,7 @@ class MapPanel {
       ];
     };
     pm.setHeightBands(this.heightBandsOf);
+    this.getDisplayOptions?.()?.setOnMap?.(true);
   }
 
   /**
@@ -5643,6 +5692,7 @@ class MapPanel {
     this.paper = null;
     this.syncPaper();
     this.previewManager()?.setHeightBands?.(null);
+    this.getDisplayOptions?.()?.setOnMap?.(false);
     // The next panel starts on its first set, as its radios say.
     setLibrary(null);
     setActiveSet(BUILT_IN_SETS[0].key);

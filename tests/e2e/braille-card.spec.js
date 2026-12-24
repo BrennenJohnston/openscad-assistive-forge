@@ -1539,6 +1539,20 @@ test.describe('Braille Sign workflow', () => {
     const box = page.locator(
       '.param-control[data-param-name="rounded_dot_base_diameter"] input[type="number"]'
     );
+    // Typed, it is held to the range, and the line under the box says so.
+    await box.fill('1.4');
+    await box.press('Enter');
+    await expect(box).toHaveValue('1.5');
+    await expect(
+      page.locator(
+        '.param-control[data-param-name="rounded_dot_base_diameter"] .param-limit-note'
+      )
+    ).toContainText('The lowest value is 1.5');
+
+    // With the limits unlocked it reaches the model, whose own check stands.
+    await page
+      .locator('#unlockLimitsToggle')
+      .evaluate((toggle) => toggle.click());
     await box.fill('1.4');
     await box.press('Enter');
 

@@ -116,6 +116,9 @@ export const ADDRESS_STRINGS = Object.freeze({
   scaleLabel: (name, ratio) => `${name}, 1:${ratio}`,
   /** A11Y: Custom's ratio field. */
   customLabel: 'Custom scale, 1 to',
+  /** A11Y: shown and said when a ratio typed is held to its range. */
+  customHeld: ({ min, max }, used) =>
+    `A custom scale can be from 1 to ${min.toLocaleString('en-US')} to 1 to ${max.toLocaleString('en-US')}. 1 to ${used.toLocaleString('en-US')} is used.`,
   /** A11Y: which way the plate lies; its two answers come from the sheet. */
   orientationLegend: 'Plate orientation',
   orientationHelp:
@@ -185,6 +188,15 @@ export const ADDRESS_STRINGS = Object.freeze({
   /** A11Y: step 3's choice of the shapes the map draws with. */
   symbolSetLegend: 'Symbol set',
   symbolSetOwn: 'Your own set (a file)',
+  /** A11Y: a set of your own read from its file, shown under its button. */
+  symbolsLoaded: (count, file) =>
+    `Loaded ${count} ${count === 1 ? 'symbol' : 'symbols'} from ${file}. ` +
+    `${count === 1 ? 'It draws' : 'They draw'} the map until you choose a set above.`,
+  /** A11Y: after it, the shapes the file leaves out. */
+  symbolStandIns: (names) =>
+    names.length
+      ? `Your set leaves out ${names.length}, so ${names.length === 1 ? 'its basic shape stands' : 'their basic shapes stand'} in: ${names.join(', ')}.`
+      : '',
   symbolSetSentences: {
     'forge-basic':
       'Simple shapes at 10 mm, and the turnstile, escalator and ticket machine at their own sizes.',
@@ -228,12 +240,22 @@ export const ADDRESS_STRINGS = Object.freeze({
   fileHelp:
     'An .osm export from openstreetmap.org, or a .geojson file. The file stays on your device.',
   /** A11Y: after a file loads. */
-  fileLoaded: (name, n) => `${name}: ${n} map features loaded.`,
+  fileLoaded: (name, n) =>
+    `${name}: ${n} map ${n === 1 ? 'feature' : 'features'} loaded.`,
   /** A11Y: a file that is neither. */
   notOsm: (name) => `${name} is not an OpenStreetMap export or a GeoJSON file.`,
-  /** A11Y: a file loaded with no address picked. */
-  fileNoPlace: (name) =>
-    `${name} loaded; the map centers on the middle of the file. Pick an address first to center it there.`,
+  /** A11Y: after it, with no place picked. */
+  fileNoPlace:
+    'The map centers on the middle of the file. Pick a place to center it there and mark it with the cone.',
+  /** A11Y: a file of the right kind with nothing a map draws. */
+  fileEmpty: (name) =>
+    `${name} holds no streets, paths or buildings to map. Export an area that has some, or try another file.`,
+  /** A11Y: a place picked beyond the file's ground. */
+  fileLeft: (name) =>
+    `${name} does not reach this place, so the map data comes from OpenStreetMap.`,
+  /** A11Y: a file's map with no place picked and no walkway to draw. */
+  nothingInFile:
+    'No sidewalks or paths in the file where the map falls. Try a scale with more ground, or another file.',
   /** A11Y: the pull's size warning. */
   big: (mb) =>
     `${mb} MB of map data arrived. A scale with less ground makes a lighter map.`,
@@ -741,6 +763,8 @@ export function createAddressSection({
     radio.checked = on;
     const words = el('label', '', text);
     words.htmlFor = radio.id;
+    // Another answer is another set of walks: they are looked for again.
+    radio.addEventListener('change', () => onChange());
     line.appendChild(radio);
     line.appendChild(words);
     stepsChoice.appendChild(line);
@@ -914,6 +938,11 @@ export function createAddressSection({
   const fileHelp = el('p', 'braille-panel-help', S.fileHelp);
   fileHelp.id = 'tactileMapFileHelp';
   section.appendChild(fileHelp);
+  // The first step's own line for the file: the status box stands in a later
+  // step. Shown, not live, as the search's line is.
+  const fileNote = el('p', 'braille-panel-help tactile-map-search-note');
+  fileNote.id = 'tactileMapFileNote';
+  fileNote.hidden = true;
 
   const attribution = el(
     'p',
@@ -995,8 +1024,44 @@ export function createAddressSection({
   function setPlace(p) {
     place = p;
     const waiting = place ? Boolean(onPlace?.(place)) : false;
-    onChange();
+    if (osm?.source === 'file') centerFile();
+    else onChange();
     return waiting;
+  }
+
+  /**
+   * The file read centers on the place picked, or on its own middle with
+   * none. A place beyond its ground lets the file go.
+   */
+  function centerFile() {
+    const { box, middle, fileName } = osm;
+    const reaches =
+      !place ||
+      (place.lat >= box.south &&
+        place.lat <= box.north &&
+        place.lon >= box.west &&
+        place.lon <= box.east);
+    if (reaches) {
+      const center = place ? { lat: place.lat, lon: place.lon } : middle;
+      keep({ ...osm, center, place });
+      tellFile(fileSentence());
+    } else {
+      keep(null);
+      tellFile(S.fileLeft(fileName));
+    }
+  }
+
+  /** The line under the file button in the first step; empty hides it. */
+  function tellFile(text) {
+    fileNote.textContent = text || '';
+    fileNote.hidden = !text;
+    if (text) fileNote.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** What the file read holds, and where the map centers with no place. */
+  function fileSentence() {
+    const loaded = S.fileLoaded(osm.fileName, osm.elements.length);
+    return place ? loaded : `${loaded} ${S.fileNoPlace}`;
   }
 
   /**
@@ -1046,8 +1111,12 @@ export function createAddressSection({
     name: 'tactileMapPlace',
     prefix: 'tactileMapPlace',
     onPick: (p) => {
+      const hadFile = osm?.source === 'file';
       const waiting = setPlace(p);
-      say(waiting ? `${S.picked(p.name)} ${S.waiting}` : S.picked(p.name));
+      const sentences = [S.picked(p.name)];
+      if (waiting) sentences.push(S.waiting);
+      if (hadFile && !osm) sentences.push(fileNote.textContent);
+      say(sentences.join(' '));
     },
     onNone: () => setPlace(null),
   };
@@ -1178,7 +1247,7 @@ export function createAddressSection({
 
   /** Custom's ratio, kept inside its range. */
   function customRatio() {
-    const n = Number(custom.value);
+    const n = parseFloat(custom.value);
     if (!Number.isFinite(n)) return CUSTOM_START;
     return Math.min(CUSTOM_RANGE.max, Math.max(CUSTOM_RANGE.min, n));
   }
@@ -1206,6 +1275,9 @@ export function createAddressSection({
     };
   }
 
+  /** Why the custom ratio is not the one typed, until another is typed. */
+  let customNote = '';
+
   /** Each choice's sentence for the plate as it is now; Custom's ratio. */
   function refreshScale() {
     const plate = plateSize();
@@ -1219,6 +1291,10 @@ export function createAddressSection({
         choice.ratio || customRatio(),
         symbolMm
       );
+    }
+    if (customNote) {
+      const sentence = scaleSentences.get('custom');
+      sentence.textContent = `${customNote} ${sentence.textContent}`;
     }
     customRow.hidden = currentScale().key !== 'custom';
     // A new scale, side or plate is new ground: the count of the data kept
@@ -1591,11 +1667,23 @@ export function createAddressSection({
   async function takeFile(file) {
     const name = file.name || 'the file';
     try {
-      const { elements, center } = await readOsmFile(file);
+      const { elements, box } = await readOsmFile(file);
+      if (!elements.length) {
+        tellFile(S.fileEmpty(name));
+        say(S.fileEmpty(name), true);
+        return;
+      }
       const at = place;
+      const middle = {
+        lat: (box.south + box.north) / 2,
+        lon: (box.west + box.east) / 2,
+      };
       keep({
         elements,
-        center: at ? { lat: at.lat, lon: at.lon } : center,
+        fileName: name,
+        box,
+        middle,
+        center: at ? { lat: at.lat, lon: at.lon } : middle,
         radiusM: Math.max(ground().w, ground().h) / 2,
         scale: currentScale(),
         source: 'file',
@@ -1604,14 +1692,14 @@ export function createAddressSection({
         landmarks: ticked(),
         bytes: file.size,
       });
-      say(at ? S.fileLoaded(name, elements.length) : S.fileNoPlace(name));
+      tellFile(fileSentence());
+      say(fileSentence());
     } catch (error) {
-      say(
-        partDidNotLoad(error)
-          ? S.partNotLoaded(S.notDone.file(name))
-          : S.notOsm(name),
-        true
-      );
+      const failed = partDidNotLoad(error)
+        ? S.partNotLoaded(S.notDone.file(name))
+        : S.notOsm(name);
+      tellFile(failed);
+      say(failed, true);
     } finally {
       fileInput.value = '';
     }
@@ -1671,8 +1759,23 @@ export function createAddressSection({
       onChange();
     });
   }
-  custom.addEventListener('input', () => refreshScale());
-  custom.addEventListener('change', () => refreshScale());
+  custom.addEventListener('input', () => {
+    customNote = '';
+    refreshScale();
+  });
+  // Typed to the end: the field shows the ratio used, and the frame, the
+  // size line and the data follow it, as they do for the other scales.
+  custom.addEventListener('change', () => {
+    const used = customRatio();
+    const typed = custom.value;
+    custom.value = String(used);
+    customNote = Number(typed) === used ? '' : S.customHeld(CUSTOM_RANGE, used);
+    refreshScale();
+    onChange();
+    say(scaleSentences.get('custom').textContent, false, {
+      shown: status.textContent,
+    });
+  });
   refreshScale();
 
   steep.addEventListener('change', () => {
@@ -1710,6 +1813,9 @@ export function createAddressSection({
       make,
       loadFile,
       fileInput,
+      fileRow,
+      fileHelp,
+      fileNote,
       steep,
       grade,
       attribution,

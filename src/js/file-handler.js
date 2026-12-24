@@ -1859,9 +1859,12 @@ export function initFileHandler({
       updateStatus('Error loading example', 'error', { announce: false });
       showErrorModal({
         title: 'Example Load Failed',
-        message: 'The example file could not be loaded.',
-        suggestion:
-          'Check your internet connection and try again. The file may not be available.',
+        message: navigator.onLine
+          ? 'The example file could not be loaded.'
+          : 'You are offline, and this example is not stored on this device yet.',
+        suggestion: navigator.onLine
+          ? 'Check your internet connection and try again. The file may not be available.'
+          : 'Connect to the internet and open the app once. The examples are then stored for offline use.',
         technical: error.message,
       });
     }

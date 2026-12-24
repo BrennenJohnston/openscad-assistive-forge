@@ -32,7 +32,7 @@
  * @license GPL-3.0-or-later
  */
 import { decodeTile } from './vector-tile.js';
-import { trimElement } from './osm-geometry.js';
+import { isTunnel, trimElement } from './osm-geometry.js';
 import { intersect, union, areaOf } from '../ring-geometry.js';
 
 export const TILES_NAME = "OpenStreetMap US's map tiles";
@@ -502,9 +502,7 @@ const levelOf = (t) =>
     t.layer || '0',
     t.level || '',
     t.bridge && t.bridge !== 'no' ? 'bridge' : '',
-    t.tunnel && t.tunnel !== 'no' && t.tunnel !== 'building_passage'
-      ? 'tunnel'
-      : '',
+    isTunnel(t) ? 'tunnel' : '',
   ].join('|');
 
 /** Where two segments cross inside both, or null. */

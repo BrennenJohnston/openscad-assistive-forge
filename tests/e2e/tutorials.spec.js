@@ -309,37 +309,19 @@ for (const vp of VIEWPORTS) {
       await closeTutorial(page);
     });
 
-    test('intro: "Moving to next step" is announced to screen reader', async ({
+    test('intro: Next moves focus to the new step, which a screen reader then reads', async ({
       page,
     }) => {
       await setBaseline(page);
       await page.goto('/');
-
-      // Listen for aria-live announcements
-      const announcements = [];
-      page.on('console', (msg) => {
-        if (msg.type() === 'log' && msg.text().includes('Moving to next')) {
-          announcements.push(msg.text());
-        }
-      });
-
       await startTutorial(page, 'intro');
       await waitForTutorialOverlay(page);
+      const title = page.locator('#tutorial-step-title');
+      const first = await title.textContent();
       await nextStep(page);
 
-      // Check live region text
-      const liveText = await page.evaluate(() => {
-        const live = document.querySelector(
-          '[aria-live][class*="tutorial"], [role="status"]'
-        );
-        return live?.textContent?.trim() || '';
-      });
-
-      // Either live region has content OR console announcement was fired
-      expect(
-        liveText.length > 0 || announcements.length > 0,
-        'Screen reader announcement should fire on step advance'
-      ).toBe(true);
+      await expect(title).not.toHaveText(first);
+      await expect(title).toBeFocused();
 
       await closeTutorial(page);
     });
@@ -989,7 +971,7 @@ test.describe('A tour, as a screen reader meets it', () => {
     await expect(page.locator('#tutorialNextBtn')).toBeFocused();
   });
 
-  test('each Next brings focus to the step heading, which says its place once', async ({
+  test('each Next brings focus to the step heading, which reads the step once', async ({
     page,
   }) => {
     await openTourByKeyboard(page);
@@ -998,9 +980,11 @@ test.describe('A tour, as a screen reader meets it', () => {
 
     const heading = page.locator('#tutorial-step-title');
     await expect(heading).toBeFocused();
-    await expect(heading).toHaveAttribute(
+    await expect(heading).toHaveAccessibleDescription(/\S.* Step 2 of \d+$/);
+    // The card around it does not describe itself with the same text again.
+    await expect(page.locator('.tutorial-panel')).not.toHaveAttribute(
       'aria-describedby',
-      'tutorialProgress'
+      /.*/
     );
     await expect(page.locator('#tutorialProgress')).toHaveText(/Step 2 of \d+/);
     await expect(page.locator('#tutorialProgress')).not.toHaveAttribute(

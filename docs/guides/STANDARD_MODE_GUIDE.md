@@ -75,20 +75,21 @@ Models with many parameters organize them into collapsible groups:
 
 ### Parameter Help
 
-Most parameters include help text:
+Most parameters come with a description from the model's author. The list that starts at **Show Details** chooses where it stands:
 
-1. Click the **?** button next to a parameter
-2. Read the tooltip that appears
-3. Press `Escape` or click elsewhere to close
+- **Show Details**: under the name
+- **Inline Details**: beside the name
+- **Hide Details**: behind a **?** button; `Escape` closes it
+- **Description Only**: in place of the name
 
 ### Resetting Parameters
 
 **Reset one parameter:**
-- Click the **↺** button next to the parameter
+- Press the **↩** button next to the parameter
 
 **Reset all parameters:**
-- Click **"Reset All"** in the Parameters panel header
-- Confirms before resetting
+- Press **Reset All**, above the parameters
+- It asks before resetting
 
 ### Undo and Redo
 
@@ -110,7 +111,7 @@ Undo history includes the last 50 changes.
 | Rotate | Click + drag | Arrow keys |
 | Zoom | Scroll wheel (toward the center of the view) | `+` / `-` |
 | Pan | Shift + drag | `Shift + Arrow` |
-| Reset | Double-click | `Home` |
+| Reset | **View > Reset View** | `R` |
 
 To zoom toward the mouse pointer instead, turn on **Zoom toward the mouse
 pointer** in Preferences > 3D View.
@@ -131,20 +132,21 @@ Auto-rotate slowly spins the model for presentation:
 
 Quality affects render detail and speed:
 
-| Quality | Best For | Render Time |
-|---------|----------|-------------|
-| Draft | Quick iteration | Fastest |
-| Normal | General use | Balanced |
-| High | Final review | Slower |
+| Quality | What it is for |
+|---------|----------------|
+| **Desktop quality (default)** | Curves as smooth as desktop OpenSCAD draws them |
+| **Performance (auto)** | Lowers the quality by itself when a model is slow to draw |
+| **Balanced (~50%)** | About half the detail, for a model that is a little slow |
+| **Fast (lower resolution)** | The quickest, while you try values out |
 
-Change quality in the **Preview Settings** panel.
+Change it under **Preview quality** in **Preview Settings & Info**.
 
 ### Model Colors
 
 Preview colors can be customized:
 
-1. Open **Preview Settings**
-2. Find **Model Color** picker
+1. Open **Preview Settings & Info**
+2. Turn on **Override** beside **Model Color**
 3. Choose a color
 4. Note: This is preview only; exported models use their defined colors
 
@@ -169,9 +171,11 @@ Presets save your parameter values for reuse.
 ### Saving a Preset
 
 1. Adjust parameters to your desired values
-2. Click **"Save Preset"** in the Parameters panel
+2. Press **+** (Add Preset) under **Presets** in the Customizer
 3. Enter a descriptive name
-4. Click **Save**
+4. Press **Save Preset**
+
+After that, the **Save Preset** button beside the list updates the preset that is loaded.
 
 ### Loading a Preset
 
@@ -181,23 +185,16 @@ Presets save your parameter values for reuse.
 
 ### Managing Presets
 
-- **Rename**: Load preset, save with new name, delete old
-- **Delete**: Click the trash icon next to the preset name
-- **Export**: Use "View Params JSON" to copy values
+- **Copy**: Press **⧉** to make a new preset from the loaded one
+- **Rename**: Copy it under the new name, then delete the old one
+- **Delete**: Press **−** to delete the loaded preset
 
 ### Sharing Presets
 
-To share a preset with someone else:
+There are two ways, and I would start with the link when the design is one the app comes with:
 
-1. Click **Advanced** → **"View Params JSON"**
-2. Copy the JSON text
-3. Share via email, document, or message
-
-To import a shared preset:
-
-1. Click **Advanced** → **"Apply Params JSON"**
-2. Paste the JSON text
-3. Click **Apply**
+- **Copy Link** copies a link that opens the design with your settings.
+- **Import / Export** saves your presets for this model to one file with **Export All Presets**. The other person opens the same model and chooses that file with **Import Presets**.
 
 ---
 
@@ -207,14 +204,14 @@ Projects save everything: code, parameters, and metadata.
 
 ### Saving a Project
 
-1. Click **"Save Project"** in the header toolbar
+1. Choose **File > Save**, or press `Ctrl+S`
 2. Enter a project name
-3. The project is saved to your browser's storage (IndexedDB)
+3. Press **Save**. The project is kept in this browser
 
 ### Loading a Project
 
-1. Open the **Saved Projects** panel
-2. Select a project from your saved list
+1. On the Main Page, find the project under **Saved Projects**
+2. Press **Load**
 3. Everything restores: code, parameters, and settings
 
 ### Working in a Folder on Your Computer
@@ -238,7 +235,7 @@ The project's presets travel with it. If the other device already has a preset o
 |---------|--------|---------|
 | Saves parameters | Yes | Yes |
 | Saves code | No | Yes |
-| Portable | Via JSON export | ZIP export from Saved Projects |
+| Portable | **Import / Export** in Presets, or **Copy Link** | ZIP export from Saved Projects |
 | Use case | Same model, different settings | Complete backup |
 
 ---
@@ -250,31 +247,35 @@ The project's presets travel with it. If the other device already has a preset o
 | Format | Extension | Best For |
 |--------|-----------|----------|
 | **STL** | `.stl` | 3D printing (most common) |
-| **OBJ** | `.obj` | Software with color support |
+| **OBJ** | `.obj` | Most 3D software. Holds no color here |
 | **3MF** | `.3mf` | Not available in this browser build — use STL or OBJ, which slicers accept |
-| **OFF** | `.off` | Academic/research |
-| **AMF** | `.amf` | Multi-material printing |
+| **OFF** | `.off` | Keeping the model's colors |
+| **WRL** | `.wrl` | Keeping the model's colors, for software that reads VRML. In **File > Export** |
+| **AMF** | `.amf` | Slicers that ask for it. Holds one part and no color here |
 | **SVG** | `.svg` | Laser cutting (2D only) |
 | **DXF** | `.dxf` | CNC/laser cutting (2D only) |
 | **PDF** | `.pdf` | Not available in this browser build. Export as SVG, open it in a browser and print it to PDF |
 
 ### Export Process
 
-1. Click **"Export"** in the header toolbar
-2. Click the format button (e.g., "STL")
-3. Wait for processing (may take seconds for complex models)
-4. File downloads automatically
+1. Choose a format in the **Output** list at the foot of the Customizer
+2. Press **Generate** and wait for the model
+3. Press the same button again, now named **Download**
+
+**File > Export** lists every format and saves the file in one step.
 
 ### Export Quality
 
-Export quality is chosen from the **File** menu, under **Export Quality**: Model default, Low (fast), Medium (balanced), or High (smooth). It starts at Model default each session and is independent of the preview quality setting. Preview quality never affects exported files.
+Export quality is chosen from the **File** menu, under **Export Quality**: Model default, Smoother, Smoother still, or Smoothest. It starts at Model default each session and is independent of the preview quality setting. Preview quality never affects exported files.
+
+The three steps draw rounder curves than the model asks for, in a larger file, where the model leaves the roundness open. A model that sets its own `$fn` keeps it at every step, except that a very high `$fn` is brought down to the step's own limit.
 
 ### 2D Export (SVG/DXF)
 
 For models designed for laser cutting:
 
 1. Ensure the model produces 2D output
-2. Click **Export** → **SVG** or **DXF**
+2. Choose **File > Export**, then SVG or DXF
 3. Open in vector software (Inkscape, Illustrator) or send to laser cutter
 
 ---
@@ -287,7 +288,9 @@ For models designed for laser cutting:
 |------|-------------|
 | `.scad` | OpenSCAD source file |
 | `.zip` | Multiple files (for `include`/`use`) |
-| `.json` | Saved project or preset |
+| A folder | The same, without zipping it |
+| `.stl` | A finished model, to look at only |
+| `.json` | Presets |
 
 ### Multi-File Projects
 
@@ -306,9 +309,9 @@ If your model uses `include` or `use` statements:
 | An STL you are only viewing | 250 MB |
 | A folder | 2,000 files and 500 MB |
 
-Opening a folder warns you above 200 files or 150 MB. That is a warning, not a
-refusal -- large projects simply render more slowly, because every file the
-model depends on has to be handed to the OpenSCAD engine before it can start.
+Above 200 files or 150 MB a folder still opens, but it renders more slowly,
+because every file the model depends on has to be handed to the OpenSCAD engine
+before it can start.
 
 ### The drawing editor
 
@@ -421,8 +424,8 @@ take shapes out of the list:
 
 | Action | How |
 |--------|-----|
-| Remove one shape | **More** on its row, then **Delete** |
-| Remove the chosen shapes | Choose them, then **Delete selected** |
+| Remove one shape | **More** on its row, then **Remove from list** |
+| Remove the chosen shapes | Choose them, then **Remove from list** |
 | Remove every shape below a size | Type a size in **Smaller than … mm²** and press **Delete those** |
 | Keep only the biggest | Type a number in **Keep largest …** and press **Delete the rest** |
 | Put the last removal back | **Undo delete** (one step, this session only) |
@@ -453,7 +456,7 @@ width are numbers you can change.
 | Change a role | Click **On**, **Cut out** or **Off**, or use arrow keys |
 | Choose a shape | Click its row or the shape itself; Ctrl or Cmd adds, Shift takes a range |
 | Choose every shape | Ctrl+A (Cmd+A on a Mac) with the list focused |
-| Remove the chosen shapes | Delete or Backspace, or **Delete selected** |
+| Turn the chosen shapes off | Delete or Backspace |
 | See the effect | The result combines on its own after each change |
 | See the model instead of the drawing | The **Drawing / Model** switch in the toolbar |
 | Draw the model with the drawing as it stands | **Render preview**, in the Model view |
@@ -683,14 +686,14 @@ Some models need pixel-based measurements -- for example, coordinates from a scr
 
 ### How to use it
 
-1. Open the **Image Measurement** panel in the preview settings area
+1. Open **Image Measurement** near the top of the Customizer, or choose **Window > Image Measurement**
 2. Click **Browse** or drag an image onto the canvas (PNG, JPG, WebP, or GIF)
 3. Move the mouse over the image to see coordinates update live, or focus the canvas and use arrow keys (1 px per press, Shift for 10 px steps)
-4. Click **Copy X** or **Copy Y** to grab a value -- if a parameter input is focused, the value gets pasted in automatically
+4. Press **Copy X** or **Copy Y** to copy a value, then go to the parameter you want and paste it
 
 The image dimensions show up next to the Browse button so you can verify the file wasn't resized.
 
-**Keyboard shortcut**: Press Enter while the canvas is focused to copy the Y coordinate. Scroll to zoom. Shift+drag to pan.
+**Keyboard**: Press Enter while the canvas is focused to pin the mark where it is, and Enter again to let it go. Scroll to zoom. Shift+drag to pan.
 
 ---
 
@@ -700,7 +703,7 @@ The Reference Image puts any image behind the 3D model in the preview so you can
 
 ### Setting it up
 
-1. Open the **Reference Image** panel in the preview settings area
+1. Open **Reference Image** near the top of the Customizer, or choose **Window > Reference Image**
 2. Pick an image from your project files, or upload one
 3. Toggle **Show overlay** on
 4. Enter the overlay's real-world width and height in mm
@@ -765,17 +768,18 @@ The overlay is purely visual -- screen reader users won't perceive it. If you ne
 
 ### Memory Warnings
 
-Complex models use significant memory. The app warns you at different levels:
+Complex models use significant memory. The figure under the preview is what the
+last drawing took, and the app warns you at different levels:
 
-| Level | What Happens |
-|-------|--------------|
-| **Warning** | Yellow badge appears; consider simplifying |
-| **High** | Yellow banner with suggestions |
-| **Critical** | Red banner; auto-preview disabled; save your work |
+| Level | From | What Happens |
+|-------|------|--------------|
+| **Warning** | 400 MB | Yellow badge appears; consider simplifying |
+| **High** | 800 MB | Yellow banner with suggestions |
+| **Critical** | 1,200 MB | Red banner; save your work. The first time in a visit, automatic preview is turned off; you can turn it on again |
 
 ### Reducing Memory Usage
 
-1. **Lower quality setting**: Use Draft for iteration
+1. **Lower the preview quality**: "Fast (lower resolution)" while you try values out
 2. **Reduce $fn**: If you can edit code, lower resolution values
 3. **Simplify model**: Fewer features = less memory
 4. **Close other tabs**: Free up browser memory
@@ -804,14 +808,13 @@ recovery mode:
 
 ### For Iteration
 
-1. Use Draft quality for quick previews
-2. Switch to High quality before export
-3. Save presets at milestones
-4. Use descriptive preset names
+1. Lower the preview quality when a model is slow. It never changes the file you export
+2. Save presets at milestones
+3. Use descriptive preset names
 
 ### For Collaboration
 
-1. Export presets as JSON for sharing
+1. Share presets as a file or a link ([Sharing Presets](#sharing-presets))
 2. Document parameter choices in notes
 3. Include model version info in preset names
 
@@ -821,9 +824,9 @@ recovery mode:
 
 ### Preview Not Updating
 
-- Check if auto-preview is enabled (may be disabled after memory warning)
-- Click the manual "Render" button
-- Try reducing quality setting
+- Check that **Automatic preview** is on (a memory warning can turn it off)
+- Press **Preview** (`F5`)
+- Lower the preview quality
 
 ### Export Failed
 
@@ -839,7 +842,7 @@ recovery mode:
 
 ### Slow Performance
 
-- Use Draft quality
+- Lower the preview quality
 - Close other browser tabs
 - Try a different browser (Chrome often fastest)
 - Reduce model complexity if possible

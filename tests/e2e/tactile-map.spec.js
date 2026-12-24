@@ -13,7 +13,7 @@ import AxeBuilder from '@axe-core/playwright';
 import JSZip from 'jszip';
 import { PNG } from 'pngjs';
 import { parseSTL } from '../../scripts/parity/stl-stats.mjs';
-import { skipWithoutWebGL } from './helpers/webgl.js';
+import { hasWebGL, skipWithoutWebGL } from './helpers/webgl.js';
 import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const ALLOWED_AXE_VIOLATIONS = [];
@@ -196,6 +196,79 @@ test.describe('Tactile Map tile', () => {
     await question.getByRole('button', { name: 'Discard draft' }).click();
     await expect(question).toHaveCount(0);
     expect(await kept()).toBeNull();
+  });
+
+  test('paints a drawing map and each of its plates by height, with no edge lines, and keeps the paper under the plate in a small view', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    // The stored choice, since Firefox does not pass an emulated one on.
+    await page.addInitScript(() =>
+      localStorage.setItem('openscad-forge-theme', 'dark')
+    );
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openTactileMap(page);
+    await page.waitForSelector('body[data-wasm-ready="true"]', {
+      state: 'attached',
+      timeout: WASM_READY_TIMEOUT,
+    });
+    const indicator = page.locator('.preview-state-indicator');
+    await expect(indicator).toHaveClass(/state-current/, {
+      timeout: PREVIEW_TIMEOUT,
+    });
+    const painted = () =>
+      page.evaluate(() => {
+        const mesh = window.previewManager?.mesh;
+        const colors = mesh?.geometry?.attributes?.color?.array || [];
+        const seen = new Set();
+        for (let i = 0; i < colors.length; i += 9) {
+          seen.add([...colors.slice(i, i + 3)].map((v) => v.toFixed(2)).join());
+        }
+        return {
+          file: mesh?.geometry?.attributes?.position?.count,
+          banded: Boolean(mesh?.geometry?.userData.heightBanded),
+          colors: seen.size,
+          edges: Boolean(mesh?.getObjectByName('__displayEdges')),
+        };
+      });
+    await expect.poll(painted).toMatchObject({ banded: true, edges: false });
+    const whole = await painted();
+    expect(whole.colors).toBeGreaterThanOrEqual(4);
+
+    // The plate is a mid gray and its paper nearly black, so the grays in
+    // the picture say which of the two is in front.
+    await expect(page.locator('#overlayToggle')).toBeChecked();
+    const grays = async () => {
+      const png = await page.locator('#previewContainer canvas').screenshot();
+      return page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes]));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const rgb = [data[i], data[i + 1], data[i + 2]];
+          const top = Math.max(...rgb);
+          if (top > 60 && top < 130 && top - Math.min(...rgb) < 30) n += 1;
+        }
+        return n;
+      }, png.toString('base64'));
+    };
+    if (await hasWebGL(page)) {
+      await expect.poll(grays, { timeout: 15_000 }).toBeGreaterThan(5000);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await goToStep(page, 5);
+    await page.getByRole('radio', { name: 'Plate B2' }).check();
+    await expect
+      .poll(async () => (await painted()).file, { timeout: PREVIEW_TIMEOUT })
+      .not.toBe(whole.file);
+    const plate = await painted();
+    expect(plate).toMatchObject({ banded: true, edges: false });
+    expect(plate.colors).toBeGreaterThanOrEqual(4);
   });
 
   test('lays the map paper over the plate, never the map file itself, and Show Model hides the plate to read it', async ({
@@ -823,6 +896,47 @@ test.describe('the map data row', () => {
       violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`).join('\n')
     ).toEqual([]);
   });
+});
+
+test('a place map is made from a file with the internet off', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const asked = [];
+  await page.route(
+    (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      asked.push(route.request().url());
+      return route.abort('internetdisconnected');
+    }
+  );
+  await openTactileMap(page, 'place');
+  const next = page.locator('#tactileMapSteps-next');
+  await expect(next).toBeDisabled();
+  const button = page.locator('#tactileMapLoadFile');
+  await expect(button).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await (
+    await chooser
+  ).setFiles('tests/fixtures/tactile-map/export.osm');
+  await expect(page.locator('#tactileMapFileNote')).toHaveText(
+    /^export\.osm: 5 map features loaded\. The map centers on the middle of the file\./
+  );
+  await expect(next).toBeEnabled();
+  await goToStep(page, 4);
+  await expect(button).toBeVisible();
+  await page.locator('#tactileMapMake').click();
+  await expect(page.locator('#tactileMapAddressStatus')).toContainText(
+    'Draft map ready: ',
+    { timeout: 15000 }
+  );
+  await expect(page.locator('#drawingEditorSurface')).toBeVisible();
+  await page.locator('#drawingEditorSurface .drawing-editor-apply').click();
+  await expect(page.locator('#drawingEditorSurface')).toBeHidden();
+  // The file stays on the device: nothing asked for its ground.
+  expect(asked.filter((url) => /openstreetmap|overpass/.test(url))).toEqual([]);
 });
 
 /**

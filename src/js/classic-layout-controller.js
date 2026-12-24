@@ -59,6 +59,23 @@ import {
 
 const PANES_STORAGE_KEY = 'openscad-forge-classic-panes';
 
+/** Which panes are shown and which fields are open, as on the desktop. */
+const DEFAULT_PANES = Object.freeze({
+  editorVisible: true,
+  customizerVisible: true,
+  consoleCollapsed: false,
+  animateVisible: false,
+  fontListVisible: false,
+  viewportControlVisible: false,
+  // Field stow. Absent from older preferences; each key is validated on its
+  // own when they are read, so old profiles hydrate to false.
+  stowLeft: false,
+  stowRightTop: false,
+  stowRightBottom: false,
+  // A panel folded by the Collapse button an earlier version had is not
+  // read back: no control is left to unfold it.
+});
+
 const TITLEBAR_CLASS = 'classic-pane-titlebar';
 const TITLE_CLASS = 'classic-pane-title';
 const STOW_BTN_CLASS = 'classic-stow-btn';
@@ -1377,12 +1394,28 @@ export class ClassicLayoutController {
   }
 
   /**
-   * Back to the default arrangement (View > Reset Panel Layout), the escape
+   * Back to the default arrangement (View > Reset Panel Layout): the panels
+   * shown, their places and the fields open. It is the escape
    * hatch when a dock has been rearranged into something the user cannot
    * find their way out of.
    * @returns {boolean} whether anything changed
    */
   resetPanelLayout() {
+    const quietly = { instant: true, quiet: true, remember: false };
+    for (const def of STOW_FIELDS) {
+      if (this._panes[def.paneKey] !== DEFAULT_PANES[def.paneKey]) {
+        this._moveFieldStowed(def, DEFAULT_PANES[def.paneKey], quietly);
+      }
+    }
+    this._setPaneVisible('editor', DEFAULT_PANES.editorVisible, quietly);
+    this._setPaneVisible(
+      'customizer',
+      DEFAULT_PANES.customizerVisible,
+      quietly
+    );
+    this._panes = { ...DEFAULT_PANES };
+    this._savePaneState();
+
     this._dock.reset();
     this._dock.save();
     this._dock.applyToDom();
@@ -1614,21 +1647,7 @@ export class ClassicLayoutController {
    * @private
    */
   _loadPaneState() {
-    const defaults = {
-      editorVisible: true,
-      customizerVisible: true,
-      consoleCollapsed: false,
-      animateVisible: false,
-      fontListVisible: false,
-      viewportControlVisible: false,
-      // Field stow. Absent from older preferences; each key is validated on
-      // its own below, so old profiles hydrate to false.
-      stowLeft: false,
-      stowRightTop: false,
-      stowRightBottom: false,
-      // A panel folded by the Collapse button an earlier version had is not
-      // read back: no control is left to unfold it.
-    };
+    const defaults = { ...DEFAULT_PANES };
     try {
       const stored = localStorage.getItem(PANES_STORAGE_KEY);
       if (!stored) return defaults;

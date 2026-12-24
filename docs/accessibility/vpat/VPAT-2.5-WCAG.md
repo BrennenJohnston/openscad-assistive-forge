@@ -66,7 +66,7 @@ The terms used in the Conformance Level column are defined as follows:
 | **2.2.2 Pause, Stop, Hide** | Supports | Auto-rotate feature can be paused. Respects prefers-reduced-motion setting. No other auto-updating content. |
 | **2.3.1 Three Flashes or Below Threshold** | Supports | Application contains no flashing content. |
 | **2.4.1 Bypass Blocks** | Supports | Skip-to-main-content link provided. ARIA landmarks allow screen reader navigation. |
-| **2.4.2 Page Titled** | Supports | Page has descriptive title. Title updates to reflect loaded model. |
+| **2.4.2 Page Titled** | Supports | Page has a descriptive title. It names the app and does not change with the loaded model. |
 | **2.4.3 Focus Order** | Supports | Focus order follows logical sequence. Tab moves through controls predictably. Focus programmatically managed after file upload (moves to first parameter) and mode switches (moves to editor or parameter controls). |
 | **2.4.4 Link Purpose (In Context)** | Supports | Link text describes destination. External links are marked. |
 | **2.5.1 Pointer Gestures** | Supports | All path-based gestures have single-pointer alternatives. 3D navigation available via buttons. |
@@ -89,10 +89,10 @@ The terms used in the Conformance Level column are defined as follows:
 | **1.2.5 Audio Description (Prerecorded)** | Not Applicable | Application has no video content. |
 | **1.3.4 Orientation** | Supports | Application works in both portrait and landscape orientations. No orientation lock. |
 | **1.3.5 Identify Input Purpose** | Supports | Input types indicate purpose where applicable. Autocomplete attributes used appropriately. |
-| **1.4.3 Contrast (Minimum)** | Supports | All text meets 4.5:1 contrast ratio. UI components meet 3:1 ratio. High contrast mode exceeds 7:1. |
+| **1.4.3 Contrast (Minimum)** | Supports | Text is built to a 4.5:1 contrast ratio and UI components to 3:1; automated checks cover both. High contrast mode is built to 7:1. |
 | **1.4.4 Resize Text** | Supports | Text resizable to 200% without loss of functionality. Layout remains usable at larger sizes. |
 | **1.4.5 Images of Text** | Supports | No images of text used except for logos. All text rendered as actual text. |
-| **1.4.10 Reflow** | Partially Supports | Content reflows at 320px width. 3D preview may require horizontal scrolling on narrow viewports (&lt;320px). |
+| **1.4.10 Reflow** | Partially Supports | At 320 x 256 px, a 1280 px screen at 400 percent zoom, the app is one page that scrolls up and down, with every control of its main screens in reach. The code editor and the drawing editor's picture keep boxes of their own that scroll. |
 | **1.4.11 Non-text Contrast** | Supports | UI components and graphical objects meet 3:1 contrast. Focus indicators clearly visible. |
 | **1.4.12 Text Spacing** | Supports | Adjusting text spacing does not cause content loss. CSS allows user overrides. |
 | **1.4.13 Content on Hover or Focus** | Supports | Tooltips are dismissible (Escape), hoverable, and persistent until dismissed. |
@@ -106,7 +106,7 @@ The terms used in the Conformance Level column are defined as follows:
 | **3.2.3 Consistent Navigation** | Supports | Navigation components appear in same relative order on all views. |
 | **3.2.4 Consistent Identification** | Supports | Components with same functionality use consistent identification across application. |
 | **3.2.6 Consistent Help** | Not Applicable | Application does not have separate help mechanism on each page. |
-| **3.3.3 Error Suggestion** | Supports | Error messages suggest how to fix issues. Range violations indicate valid range. |
+| **3.3.3 Error Suggestion** | Supports | Error messages suggest how to fix issues. A number outside its range is held to the limit, and a message names the limit. |
 | **3.3.4 Error Prevention (Legal, Financial, Data)** | Not Applicable | Application does not involve legal, financial, or data transactions. |
 | **3.3.7 Redundant Entry** | Supports | Application does not require re-entry of previously provided information. |
 | **3.3.8 Accessible Authentication (Minimum)** | Not Applicable | Application has no authentication requirements. |
@@ -140,7 +140,7 @@ The VPAT is a registered trademark of the Information Technology Industry Counci
 
 ### Partially Supported Criteria
 
-**1.4.10 Reflow**: The 3D preview panel may require horizontal scrolling when the viewport is narrower than 320px. This is an inherent limitation of 3D visualization. Text content and parameter controls reflow correctly.
+**1.4.10 Reflow**: The code editor and the drawing editor's picture scroll in boxes of their own inside the page. Both need two directions of movement for their use.
 
 **2.1.2 No Keyboard Trap**: Two edge cases remain in focus trap management: nested modal sequences (e.g., settings within a drawer) may not restore focus correctly, and drawer-within-drawer navigation can lose focus context. Core modal and drawer focus trapping works correctly.
 
@@ -150,7 +150,7 @@ The VPAT is a registered trademark of the Information Technology Industry Counci
 
 - **High Contrast Mode**: Available via HC button in header
 - **Reduced Motion**: Respects system preference; auto-rotate disabled automatically
-- **Preferred Editor**: Screen reader users can select textarea editor in settings
+- **Plain text editor**: Opens instead of the colored one when the system's "increase contrast" setting is on
 
 ### Assistive Technology Tested
 
@@ -167,7 +167,7 @@ The VPAT is a registered trademark of the Information Technology Industry Counci
 
 1. **3D Preview**: The WebGL canvas is not directly accessible to screen readers. Equivalent information (model dimensions, file size, vertex count) is provided in text form.
 
-2. **Monaco Editor**: The Monaco code editor has some accessibility limitations. A fully accessible textarea editor is available as an alternative.
+2. **Code editor**: The CodeMirror 6 code editor has some accessibility limitations. A plain textarea editor is available as an alternative.
 
 3. **Complex Models**: High-polygon models may cause memory pressure. The application provides warnings and graceful degradation.
 
@@ -181,3 +181,4 @@ The VPAT is a registered trademark of the Information Technology Industry Counci
 | 1.1 | 2026-02-14 | Updated 2.4.3 and 4.1.3 with focus management and live region improvements |
 | 3.0 | 2026-03-20 | v4.3.0: CSP enforcement, all alert() replaced with accessible dialogs, WAI-ARIA menubar, role-path cards, forced-colors support, mobile layout |
 | 2.0 | 2026-03-16 | v4.2.0 audit: updated version/dates, browser versions, AT versions; changed 2.1.2 and 3.3.1 to Partially Supports with remarks; added Expert Mode, vector parameters, memory monitoring features |
+| 3.1 | 2026-12-24 | Corrected the remarks on the page title, contrast, number limits and the code editor to match the app. No criterion was evaluated again, and the assistive technology results are those of the report date |

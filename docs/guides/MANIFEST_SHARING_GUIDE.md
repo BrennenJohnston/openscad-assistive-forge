@@ -394,7 +394,7 @@ the full rules.
 **Forge can write it for you.** Load your project in the Standard view and
 choose **File > Publish…**. The dialog shows a finished `forge-manifest.json` for
 whatever is currently loaded, with a **Copy Manifest** button. Fill in
-**Your GitHub raw base URL** further down the same dialog and it builds the
+**Web address of your files** further down the same dialog and it builds the
 shareable link for you as well.
 
 Forge checks its own output against the same rules the loader uses before it

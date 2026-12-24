@@ -52,5 +52,5 @@ test(`a model ${DEPTH} levels deep previews`, async ({ page }) => {
     timeout: 180_000,
   })
   await expect(indicator).toHaveClass(/state-current/)
-  await expect(page.locator('#previewStatusStats')).toContainText('6 triangles')
+  await expect(page.locator('#previewStatusStats')).toContainText('12 triangles')
 })

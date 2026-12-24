@@ -51,10 +51,14 @@
     <!-- Microsoft -->
     <meta name="msapplication-TileColor" content="#f4c400" />
     <meta name="msapplication-config" content="/browserconfig.xml" />
+    <!-- Keeps a press or a file made before the app's own code arrives. -->
+    <script src="/early-input.js"></script>
   </head>
   <body data-app-surface="welcome">
     <!-- Skip to content link for keyboard users -->
     <a href="#main-content" class="skip-link">Skip to main content</a>
+    <!-- Outside #app, which is inert while the first-visit dialog is open. -->
+    <p class="starting-note" id="startingNote" role="status"></p>
     <div id="app">
       <header class="app-header">
         <div class="header-content">
@@ -118,6 +122,7 @@
                 <line x1="23" y1="10" x2="20" y2="10"></line>
                 <line x1="23" y1="14" x2="20" y2="14"></line>
               </svg>
+              <span class="sr-only">Memory usage is high:</span>
               <span id="memoryStatusText" class="memory-badge-text">--</span>
             </span>
             <a
@@ -1945,7 +1950,7 @@
                           type="button"
                           class="btn btn-outline btn-role-learn"
                           data-feature-tab="libraries"
-                          aria-label="Open Help: Libraries"
+                          aria-label="Open Help & Examples: Libraries"
                         >
                           Open Help & Examples
                         </button>
@@ -3566,7 +3571,7 @@
                             type="button"
                             id="overlayFitModelBtn"
                             class="btn btn-sm btn-outline"
-                            aria-label="Fit overlay to model XY bounds"
+                            aria-label="Fit to model width and depth"
                           >
                             Fit to model
                           </button>
@@ -3761,7 +3766,6 @@
                         type="button"
                         id="libraryHelpBtn"
                         class="btn-link btn-link-with-icon"
-                        aria-label="Learn more about libraries"
                       >
                         <svg
                           class="btn-icon-svg"
@@ -3981,7 +3985,7 @@
                       type="button"
                       id="viewSourceBtn"
                       class="btn btn-sm btn-outline advanced-btn"
-                      aria-label="View OpenSCAD source code"
+                      aria-label="View source code"
                     >
                       📄 View Source
                     </button>
@@ -4016,7 +4020,7 @@
                         type="button"
                         id="resetGroupBtn"
                         class="btn btn-sm btn-outline"
-                        aria-label="Reset current group to defaults"
+                        aria-label="Reset group to its defaults"
                       >
                         📁 Reset Group
                       </button>
@@ -4056,7 +4060,7 @@
                       type="button"
                       id="exportChangedBtn"
                       class="btn btn-sm btn-outline advanced-btn"
-                      aria-label="Export only changed parameters for troubleshooting"
+                      aria-label="Export changed settings for troubleshooting"
                     >
                       📋 Export Changed Settings
                     </button>
@@ -5245,7 +5249,7 @@
                               type="button"
                               id="resetAppearanceBtn"
                               class="btn btn-sm btn-outline"
-                              aria-label="Reset model opacity, brightness, and contrast to defaults"
+                              aria-label="Reset appearance: model opacity, brightness and contrast"
                             >
                               Reset appearance
                             </button>
@@ -5437,12 +5441,8 @@
                     does not expose; HEAP8.length is the allocated buffer
                     size, not used bytes.
                   -->
-                  <span
-                    class="memory-indicator hidden"
-                    id="memoryIndicator"
-                    role="status"
-                    aria-live="polite"
-                  >
+                  <span class="memory-indicator hidden" id="memoryIndicator">
+                    <span class="sr-only">Memory:</span>
                     <span class="memory-icon" aria-hidden="true">💾</span>
                     <span class="memory-mb" id="memoryText">-- MB</span>
                   </span>
@@ -7424,7 +7424,8 @@
             </ul>
             <h4>How to Use Libraries</h4>
             <p>Include library modules in your OpenSCAD code:</p>
-            <pre><code>use &lt;MCAD/boxes.scad&gt;;use &lt;BOSL2/std.scad&gt;;</code></pre>
+            <pre><code>use &lt;MCAD/boxes.scad&gt;;
+use &lt;BOSL2/std.scad&gt;;</code></pre>
             <p>
               The customizer automatically detects which libraries your model
               uses and marks them as "required". You can also manually enable
@@ -7477,7 +7478,12 @@
               <code>[color]</code> annotation in your OpenSCAD parameters.
             </p>
             <h4>Syntax</h4>
-            <pre><code>// Hex color with annotationbox_color = "FF6B35"; // [color]// RGB hex format (with or without #)primary_color = "#3498DB"; // [color]secondary_color = "E74C3C"; // [color]</code></pre>
+            <pre><code>// Hex color with annotation
+box_color = "FF6B35"; // [color]
+
+// RGB hex format (with or without #)
+primary_color = "#3498DB"; // [color]
+secondary_color = "E74C3C"; // [color]</code></pre>
             <h4>How It Works</h4>
             <p>
               When you add the <code>// [color]</code> annotation to a string
@@ -8945,7 +8951,12 @@
             <!-- Each kind of Alt View sound on its own; Play sounds, above,
                  turns them all off. The look's switch sounds follow Play
                  sounds alone. -->
-            <fieldset class="preferences-fieldset" id="soundKindsGroup">
+            <fieldset
+              class="preferences-fieldset"
+              id="soundKindsGroup"
+              data-hfm-gated
+              hidden
+            >
               <legend>Sounds in Alt View</legend>
               <p class="preferences-field-note">
                 Each kind can be turned off on its own. Play sounds, above,
@@ -9971,12 +9982,12 @@ No console output yet. Generate a model to see output.</pre
               >.
             </li>
             <li>
-              Upload your <code>.scad</code> file, companion files, and preset
-              <code>.json</code> file.
+              Upload every file the manifest names, in the same folders. If your
+              project came as a ZIP, upload what is inside it, not the ZIP.
             </li>
             <li>
               Save the manifest JSON above as
-              <code>forge-manifest.json</code> in the same directory.
+              <code>forge-manifest.json</code> beside them.
             </li>
           </ol>
           <button
@@ -10010,18 +10021,24 @@ No console output yet. Generate a model to see output.</pre
             not the design's own defaults.
           </p>
           <label for="publishRepoUrl" class="publish-label">
-            Your GitHub raw base URL:
+            Web address of your files:
           </label>
           <input
             id="publishRepoUrl"
             type="url"
             class="publish-input"
             placeholder="https://raw.githubusercontent.com/user/repo/main/"
-            aria-describedby="publishRepoUrlHelp"
+            aria-describedby="publishAddressNote publishRepoUrlHelp"
           />
+          <p
+            id="publishAddressNote"
+            class="publish-help-text publish-address-note"
+            role="status"
+          ></p>
           <p id="publishRepoUrlHelp" class="publish-help-text">
-            Paste the raw URL path to the directory containing your files (e.g.,
-            <code>https://raw.githubusercontent.com/user/repo/main/</code>).
+            Paste the address of the folder that holds your files, such as
+            <code>https://raw.githubusercontent.com/user/repo/main/</code>. The
+            address of the repository's page on GitHub works too.
           </p>
           <div
             id="publishShareLinkContainer"

@@ -4,7 +4,7 @@ This guide walks you through your first session with OpenSCAD Assistive Forge --
 
 ## What this app does
 
-You pick a parametric 3D model (a `.scad` file), adjust its dimensions with sliders and dropdowns, preview the result, and download a file ready for printing or laser cutting. Everything happens in your browser -- nothing to install, nothing uploaded anywhere.
+You pick a parametric 3D model (a `.scad` file), adjust its dimensions with sliders and dropdowns, preview the result, and download a file ready for printing or laser cutting. Everything happens in your browser: there is nothing to install, and your designs stay on your device. Only the map maker sends the place you choose to map services, and only when you use its buttons.
 
 A few things that matter:
 
@@ -30,7 +30,8 @@ Neither choice is permanent. There is a button in the top right that switches
 between them at any time, and your code, parameter values and camera position
 all come with you. See the [Classic Interface Guide](./CLASSIC_UI_GUIDE.md).
 
-The app only asks once. After that it opens straight into whichever you chose.
+The app asks on every visit until you tick **Remember my choice** in that dialog.
+After that it opens straight into the one you chose.
 
 The rest of this guide describes the **Assistive Forge** interface.
 
@@ -39,30 +40,30 @@ The rest of this guide describes the **Assistive Forge** interface.
 ### Option 1: Open an example
 
 1. Open the app
-2. Once past the interface choice, the welcome screen shows four cards
-3. Press **Beginners Start Here** to load the simple box example with a short
-   tour, or open the **Charm Designer** or the **Braille Card Designer**
+2. Once past the interface choice, the Main Page shows five cards
+3. Press **Start Tutorial** on the **Beginners Start Here** card to load the
+   simple box example with a guided tour, or open the **Charm Designer**, the
+   **Braille Card Designer** or the **Tactile Map Designer**
 
 The example loads with default settings. The 3D preview is on the right, or
 below on a phone.
 
-### Option 2: Upload Your Own File
+### Option 2: Open your own file
 
-1. Click **"Open File"** in the header toolbar
-2. Select a `.scad` file from your computer
-3. Wait for the model to load (a few seconds)
+1. On the Main Page, drop a `.scad` file on the box under **Open or start a project**, or press the box to browse for it. With a design already open, choose **File > Open File…**
+2. Wait for the model to load (a few seconds)
 
-If the file uses `include` or `use` statements for other files, upload a `.zip` containing all files together.
+If the file uses `include` or `use` statements for other files, open a `.zip` that holds all of them, or press **Open Project Folder…** and choose the folder.
 
 ## Understanding the Interface
 
-### Parameters Panel (Left Side)
+### Customizer (left side)
 
 This panel contains all adjustable settings for the current model. Each parameter has:
 
 - **Name**: What the setting controls (e.g., "Width", "Height")
 - **Control**: Slider, dropdown, checkbox, or text input
-- **Help** (?): Click for more information about the parameter
+- **Description**: What the author wrote about it, under the name. The list that starts at **Show Details** chooses how much of it you see
 
 Parameters are often grouped into sections like "Dimensions" or "Features". Click a section header to expand or collapse it.
 
@@ -73,17 +74,17 @@ The 3D preview shows what your model looks like with current settings. You can:
 - **Rotate**: Click and drag, or use arrow keys
 - **Zoom**: Scroll wheel, or use + / - keys
 - **Pan**: Shift + drag, or Shift + arrow keys
-- **Reset View**: Press Home key or use reset button
+- **Reset View**: Press `R`, or choose **View > Reset View**
 
-### Status Bar (Bottom)
+### Status line (under the preview)
 
-Shows render progress and model statistics like file size and vertex count.
+Shows what the app is doing, the file size and the number of triangles.
 
 ## Making Your First Change
 
 Let's customize a simple parameter:
 
-1. **Find a size parameter** like "Width" or "Height" in the Parameters panel
+1. **Find a size parameter** like "Width" or "Height" in the Customizer
 2. **Adjust the slider** by dragging it, clicking the track, or using arrow keys when focused
 3. **Watch the preview update** after you release the slider
 
@@ -93,21 +94,21 @@ The preview regenerates automatically when you change a value. Complex models ma
 
 - **Start small**: Change one parameter at a time
 - **Use Undo**: Press `Ctrl+Z` (or `Cmd+Z` on Mac) to reverse changes
-- **Reset a parameter**: Click the reset button (↺) next to any parameter
-- **Reset all**: Use the "Reset All" button to return to defaults
+- **Reset a parameter**: Press the reset button (↩) next to it
+- **Reset all**: Press **Reset All** to return every parameter to its default
 
 ## Exporting Your Design
 
 When you're happy with your customization:
 
-1. Click **"Export"** in the header toolbar
-2. Choose your format:
-   - **STL**: Standard format for 3D printing
-   - **OBJ**: Includes vertex colors, works with most software
-   - **AMF**: XML-based, carries per-object color
-3. Click the format button to download the file
+1. Choose a format in the **Output** list at the foot of the Customizer:
+   - **STL**: the usual format for 3D printing
+   - **OBJ**: works with most 3D software
+   - **OFF**: also keeps the model's colors
+2. Press **Generate**. A complex model can take a while
+3. Press the same button again, now named **Download**, to save the file
 
-The export takes a few seconds for complex models. Your browser downloads the file automatically.
+**File > Export** lists every format and saves the file in one step.
 
 ## Saving Your Work
 
@@ -115,21 +116,21 @@ The export takes a few seconds for complex models. Your browser downloads the fi
 
 To save your parameter values for later:
 
-1. Click **"Save Preset"** in the Parameters panel
+1. Press **+** (Add Preset) under **Presets** in the Customizer
 2. Enter a descriptive name (e.g., "Blue box 50mm wide")
-3. Click **Save**
+3. Press **Save Preset**
 
-Load saved presets from the **Presets** dropdown in the Parameters panel.
+The **Presets** list loads a saved preset. The **Save Preset** button beside it updates the one that is loaded.
 
-### Save Project
+### Save a project
 
 To save the entire project (code + parameters) to your browser:
 
-1. Click **"Save Project"** in the header
+1. Choose **File > Save**, or press `Ctrl+S`
 2. Enter a name for the project
-3. The project is saved to your browser's storage (IndexedDB)
+3. Press **Save**
 
-Load saved projects from the **Saved Projects** panel. Projects stay in your browser until you delete them or clear browser data. To move a project to another device, export it as a ZIP from the Saved Projects panel.
+Saved projects are listed under **Saved Projects** on the Main Page. They stay in your browser until you delete them or clear browser data. To move a project to another device, press **Export** beside it there; it downloads as a ZIP.
 
 ## Keyboard Shortcuts
 
@@ -137,15 +138,15 @@ Load saved projects from the **Saved Projects** panel. Projects stay in your bro
 |--------|----------|
 | Undo | `Ctrl+Z` |
 | Redo | `Ctrl+Shift+Z` |
-| Focus search | `Ctrl+F` |
-| Reset view | `Home` |
+| Find a parameter | `Ctrl+Shift+F` |
+| Reset view | `R` |
 | Rotate preview | Arrow keys |
 | Zoom | `+` / `-` |
 | Pan | `Shift + Arrow keys` |
 
 ## Reference tools
 
-The preview settings area has two tools for working with reference images:
+The Customizer has two tools for working with reference images. With the **Simplified** / **Standard** switch on **Standard**, they stand near its top:
 
 - **Image Measurement** -- load any image and read pixel coordinates from it. Handy when a model needs measurements from screenshots or reference drawings. Details in the [Standard Mode Guide](./STANDARD_MODE_GUIDE.md#image-measurement).
 - **Reference Image** -- display an image behind the 3D model so you can compare alignment visually. Details in the [Standard Mode Guide](./STANDARD_MODE_GUIDE.md#reference-image).
@@ -158,7 +159,7 @@ The preview settings area has two tools for working with reference images:
 
 ## Getting Help
 
-- **Parameter help**: Click the ? button next to any parameter
+- **Parameter help**: Read the description under a parameter's name
 - **Error messages**: they say what went wrong
 - **GitHub Issues**: Report bugs or request features
 

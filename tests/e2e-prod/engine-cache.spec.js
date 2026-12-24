@@ -137,14 +137,13 @@ const workerSettled = (page) =>
     false
   );
 
-/**
- * This page was loaded under the worker registered at the app's own address,
- * already activated, and that worker is the only one. The address and state
- * are read by an init script as the page starts.
- */
-const loadedUnderOwnWorker = async (page) =>
-  (await readPage(page, () => window.__loadedUnder, null)) ===
-    '/sw.js activated' && (await workerSettled(page));
+/** The worker registered at the app's own address is that one worker. */
+const ownWorkerSettled = async (page) =>
+  (await readPage(
+    page,
+    () => new URL(navigator.serviceWorker.controller.scriptURL).search,
+    null
+  )) === '' && (await workerSettled(page));
 
 /**
  * A page that reloads itself when a newer worker takes charge can abort a
@@ -184,11 +183,6 @@ test('prod-engine-cache: a downloaded engine stays through a service worker upda
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
     localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
-    const worker = navigator.serviceWorker?.controller;
-    const url = worker ? new URL(worker.scriptURL) : null;
-    window.__loadedUnder = url
-      ? `${url.pathname}${url.search} ${worker.state}`
-      : null;
   });
   const builds = [];
   page.on('console', (message) => {
@@ -245,13 +239,12 @@ test('prod-engine-cache: a downloaded engine stays through a service worker upda
     .poll(() => cacheNames(page), { timeout: 30_000 })
     .not.toContain(oldCache);
   expect(await keptFiles(page)).toEqual(KEPT_FILES);
-  // The page registers its own address on every load, so that reload
-  // installs the next version once more, under /sw.js, and reloads the page
-  // again when it takes charge. Both happen while the route still answers:
-  // a takeover still running when the route went reloaded the next load
-  // midway, and the page started in Recovery Mode.
+  // The page registers its own address on every load, so that reload brings
+  // one worker more, under /sw.js. The test goes on once that one is in
+  // charge: a takeover still running reloaded the next load midway, and the
+  // page started in Recovery Mode.
   await expect
-    .poll(() => loadedUnderOwnWorker(page), { timeout: 60_000 })
+    .poll(() => ownWorkerSettled(page), { timeout: 60_000 })
     .toBe(true);
   await context.unroute('**/sw.js*');
 

@@ -6,6 +6,7 @@
 
 import { isValidServiceWorkerMessage } from './html-utils.js';
 import { getAppPrefKey } from './storage-keys.js';
+import { todayStamp } from './download.js';
 import { loadFolderHandle } from './folder-handle-store.js';
 import {
   listSavedProjects,
@@ -1069,7 +1070,7 @@ export async function exportProjectsBackup() {
       compressionOptions: { level: 6 },
     });
 
-    const fileName = `openscad-forge-backup-${new Date().toISOString().split('T')[0]}.zip`;
+    const fileName = `openscad-forge-backup-${todayStamp()}.zip`;
 
     console.log(
       `[StorageManager] Backup created: ${fileName} (${formatBytes(blob.size)})`

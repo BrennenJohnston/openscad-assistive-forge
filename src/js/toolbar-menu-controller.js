@@ -15,7 +15,7 @@
  * @license GPL-3.0-or-later
  */
 
-import { keyboardConfig, formatShortcut } from './keyboard-config.js';
+import { keyboardConfig, shortcutHint } from './keyboard-config.js';
 import { announce, withdrawAnnouncement } from './announcer.js';
 import { getUIModeController } from './ui-mode-controller.js';
 import {
@@ -899,7 +899,7 @@ export class ToolbarMenuController {
         kbdSpan.id = shortcutId;
         kbdSpan.className = 'menu-item-shortcut';
         kbdSpan.setAttribute('aria-hidden', 'true');
-        kbdSpan.textContent = formatShortcut(shortcutDef);
+        kbdSpan.textContent = shortcutHint(shortcutDef);
         btn.appendChild(kbdSpan);
         describedByIds.push(shortcutId);
       }
@@ -1011,7 +1011,7 @@ export class ToolbarMenuController {
           const kbdSpan = document.createElement('span');
           kbdSpan.className = 'menu-item-shortcut';
           kbdSpan.setAttribute('aria-hidden', 'true');
-          kbdSpan.textContent = formatShortcut(shortcutDef);
+          kbdSpan.textContent = shortcutHint(shortcutDef);
           btn.appendChild(kbdSpan);
         }
       }
@@ -1071,7 +1071,7 @@ export class ToolbarMenuController {
         const kbdSpan = document.createElement('span');
         kbdSpan.className = 'menu-item-shortcut';
         kbdSpan.setAttribute('aria-hidden', 'true');
-        kbdSpan.textContent = formatShortcut(shortcutDef);
+        kbdSpan.textContent = shortcutHint(shortcutDef);
         btn.appendChild(kbdSpan);
       }
     }

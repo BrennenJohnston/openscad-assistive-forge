@@ -117,6 +117,38 @@ function _resolveWasmAsset(path, prefix) {
 let wasmInitStartTime = 0;
 let wasmInitDurationMs = 0;
 
+// The engine's own memory. Its loader keeps this to itself: the module it
+// hands back carries no view of it.
+let engineMemory = null;
+
+/**
+ * Start the engine and keep hold of its memory, from the instance the
+ * browser makes for the loader. How the loader fetches, falls back and fails
+ * stays its own.
+ * @param {() => Promise<Object>} start
+ * @returns {Promise<Object>} what start gives
+ */
+async function startKeepingMemory(start) {
+  const { instantiate, instantiateStreaming } = WebAssembly;
+  const keep = (result) => {
+    const { exports } = result.instance ?? result;
+    engineMemory =
+      Object.values(exports).find((it) => it instanceof WebAssembly.Memory) ??
+      null;
+    return result;
+  };
+  WebAssembly.instantiate = (...args) =>
+    instantiate.apply(WebAssembly, args).then(keep);
+  WebAssembly.instantiateStreaming = (...args) =>
+    instantiateStreaming.apply(WebAssembly, args).then(keep);
+  try {
+    return await start();
+  } finally {
+    WebAssembly.instantiate = instantiate;
+    WebAssembly.instantiateStreaming = instantiateStreaming;
+  }
+}
+
 /**
  * Ensure we have access to the underlying OpenSCAD WASM module
  * @returns {Promise<Object|null>}
@@ -278,38 +310,40 @@ async function initWASM(
     });
 
     // Initialize OpenSCAD with configuration
-    const module = await OpenSCAD({
-      ...(verifiedEngineBinary ? { wasmBinary: verifiedEngineBinary } : {}),
-      // Prevent auto-running main (GUI) on init; we call callMain manually.
-      noInitialRun: true,
-      // Keep runtime alive after callMain (e.g., --help during capability checks).
-      noExitRuntime: true,
-      locateFile: (path) => {
-        // All WASM assets are in the same directory
-        if (path.endsWith('.wasm') || path.endsWith('.data')) {
-          const resolved =
-            path === 'openscad.wasm'
-              ? wasmBinaryUrl
-              : `${wasmBasePath}/${path}`;
-          if (!wasmAssetLogShown) {
-            if (import.meta.env.DEV)
-              console.log('[Worker] Resolved WASM asset:', resolved);
-            wasmAssetLogShown = true;
+    const module = await startKeepingMemory(() =>
+      OpenSCAD({
+        ...(verifiedEngineBinary ? { wasmBinary: verifiedEngineBinary } : {}),
+        // Prevent auto-running main (GUI) on init; we call callMain manually.
+        noInitialRun: true,
+        // Keep runtime alive after callMain (e.g., --help during capability checks).
+        noExitRuntime: true,
+        locateFile: (path) => {
+          // All WASM assets are in the same directory
+          if (path.endsWith('.wasm') || path.endsWith('.data')) {
+            const resolved =
+              path === 'openscad.wasm'
+                ? wasmBinaryUrl
+                : `${wasmBasePath}/${path}`;
+            if (!wasmAssetLogShown) {
+              if (import.meta.env.DEV)
+                console.log('[Worker] Resolved WASM asset:', resolved);
+              wasmAssetLogShown = true;
+            }
+            return resolved;
           }
-          return resolved;
-        }
-        return path;
-      },
-      print: (text) => {
-        openscadConsoleOutput += text + '\n';
-        if (!capabilityProbeActive) console.log('[OpenSCAD]', text);
-      },
-      printErr: (text) => {
-        openscadConsoleOutput += '[ERR] ' + text + '\n';
-        if (!capabilityProbeActive) console.error('[OpenSCAD ERR]', text);
-        // Detecting GUI mode or abort errors is done via console output inspection
-      },
-    });
+          return path;
+        },
+        print: (text) => {
+          openscadConsoleOutput += text + '\n';
+          if (!capabilityProbeActive) console.log('[OpenSCAD]', text);
+        },
+        printErr: (text) => {
+          openscadConsoleOutput += '[ERR] ' + text + '\n';
+          if (!capabilityProbeActive) console.error('[OpenSCAD ERR]', text);
+          // Detecting GUI mode or abort errors is done via console output inspection
+        },
+      })
+    );
 
     self.postMessage({
       type: 'PROGRESS',
@@ -1630,13 +1664,13 @@ let heapBeforeRenderMB = 0;
  * @returns {Object} Memory usage info
  */
 function checkMemoryBeforeRender(requestId) {
-  if (!openscadModule || !openscadModule.HEAP8) {
+  if (!engineMemory) {
     return { usedMB: 0, warning: false };
   }
-  // Get WASM heap info - note HEAP8.length is allocated buffer size, not usage.
-  // HEAP8.length == buffer.byteLength, so a percent-of-limit number would be
-  // meaningless. We warn based on absolute heap size only.
-  const heapAllocatedBytes = openscadModule.HEAP8.length;
+  // The size of the memory the engine has taken, not of what is in use in it,
+  // so a percent-of-limit number would be meaningless. We warn based on the
+  // absolute size only.
+  const heapAllocatedBytes = engineMemory.buffer.byteLength;
   const usedMB = Math.round(heapAllocatedBytes / 1024 / 1024);
 
   // Record baseline for growth calculation
@@ -2207,13 +2241,8 @@ function cancelRender(requestId) {
  * @returns {Object} Memory usage info
  */
 function getMemoryUsage() {
-  if (!openscadModule || !openscadModule.HEAP8) {
-    return {
-      used: 0,
-      usedMB: 0,
-      available: true,
-      growthMB: 0,
-    };
+  if (!engineMemory) {
+    return { used: 0, usedMB: 0, available: false, growthMB: 0 };
   }
 
   // heapTotalBytes is the allocated heap-buffer size, not the bytes in
@@ -2221,7 +2250,7 @@ function getMemoryUsage() {
   // shrinks. There is no `limit` value available from the WASM runtime, so
   // this deliberately publishes no percent or limit. Consumers should use
   // the absolute `usedMB` and the worker's own HIGH_MEMORY warning instead.
-  const heapTotalBytes = openscadModule.HEAP8.length;
+  const heapTotalBytes = engineMemory.buffer.byteLength;
   const heapTotalMB = Math.round(heapTotalBytes / 1024 / 1024);
 
   // Growth since last render start (helps detect memory leaks between renders)

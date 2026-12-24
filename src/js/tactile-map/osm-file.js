@@ -180,12 +180,12 @@ export function elementsFromText(text, name = 'the file') {
 }
 
 /**
- * The middle of the box around every point of the elements, or null.
+ * The box around every point of the elements, or null.
  *
  * @param {object[]} elements
- * @returns {{lat: number, lon: number}|null}
+ * @returns {{south: number, west: number, north: number, east: number}|null}
  */
-export function centerOf(elements) {
+export function boxOf(elements) {
   let minLat = Infinity;
   let minLon = Infinity;
   let maxLat = -Infinity;
@@ -202,5 +202,5 @@ export function centerOf(elements) {
     else for (const p of el.geometry || []) take(p.lat, p.lon);
   }
   if (!Number.isFinite(minLat)) return null;
-  return { lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2 };
+  return { south: minLat, west: minLon, north: maxLat, east: maxLon };
 }

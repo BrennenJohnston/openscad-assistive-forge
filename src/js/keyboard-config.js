@@ -696,6 +696,38 @@ export function detectPlatform() {
   return 'windows';
 }
 
+/** The chords a browser keeps for its own windows and tabs. */
+const BROWSER_KEEPS = new Set(['n', 'shift+n', 't', 'shift+t', 'w', 'shift+w']);
+
+/**
+ * Whether the browser keeps this shortcut to itself, so that it never reaches
+ * the page: in a tab, not in the installed app. On a Mac the browser's own
+ * keys go with Command, and Control is free.
+ * @param {Object} shortcut
+ * @returns {boolean}
+ */
+export function keptByBrowser(shortcut) {
+  if (!shortcut?.ctrl || shortcut.alt || shortcut.meta) return false;
+  const chord = `${shortcut.shift ? 'shift+' : ''}${String(shortcut.key).toLowerCase()}`;
+  if (!BROWSER_KEEPS.has(chord) || detectPlatform() === 'mac') return false;
+  return !['standalone', 'minimal-ui', 'window-controls-overlay'].some(
+    (mode) => globalThis.matchMedia?.(`(display-mode: ${mode})`).matches
+  );
+}
+
+/** Said beside a shortcut that keptByBrowser() finds. */
+export const INSTALLED_APP_ONLY = '(installed app only)';
+
+/**
+ * A shortcut as a menu shows it: its keys, and whether they work here.
+ * @param {Object} shortcut
+ * @returns {string}
+ */
+export function shortcutHint(shortcut) {
+  const keys = formatShortcut(shortcut);
+  return keptByBrowser(shortcut) ? `${keys} ${INSTALLED_APP_ONLY}` : keys;
+}
+
 /**
  * Keyboard configuration manager
  */
@@ -1072,6 +1104,31 @@ function rowActions(entry, shortcuts) {
 }
 
 /**
+ * What a list entry does, and whether its keys work here.
+ * @param {string[]} actions - From rowActions()
+ * @param {Object} shortcuts - All shortcuts by action
+ * @returns {string}
+ */
+function rowDescription(actions, shortcuts) {
+  const { description } = shortcuts[actions[0]];
+  return actions.every((action) => keptByBrowser(shortcuts[action]))
+    ? `${description} ${INSTALLED_APP_ONLY}`
+    : description;
+}
+
+/**
+ * The start of a category's box. The Alt View's keys are listed once its
+ * button is there; hfm-controller.js shows what is marked as gated then.
+ * @param {string} categoryId
+ * @returns {string}
+ */
+function categoryBox(categoryId) {
+  const gated =
+    categoryId === 'altView' && !document.getElementById('_hfmToggle');
+  return `<div class="shortcuts-category" data-category="${categoryId}"${gated ? ' data-hfm-gated hidden' : ''}>`;
+}
+
+/**
  * Generate keyboard shortcuts help HTML (read-only)
  * @returns {string} HTML string
  */
@@ -1080,7 +1137,7 @@ export function generateShortcutsHelpHTML() {
   let html = '<div class="shortcuts-help">';
 
   for (const [categoryId, category] of Object.entries(SHORTCUT_CATEGORIES)) {
-    html += `<div class="shortcuts-category" data-category="${categoryId}">`;
+    html += categoryBox(categoryId);
     html += `<h3>${category.label}</h3>`;
     html += '<dl>';
 
@@ -1091,7 +1148,7 @@ export function generateShortcutsHelpHTML() {
         .map((action) => `<kbd>${formatShortcut(shortcuts[action])}</kbd>`)
         .join(', ');
       html += `<dt>${keys}</dt>`;
-      html += `<dd>${shortcuts[actions[0]].description}</dd>`;
+      html += `<dd>${rowDescription(actions, shortcuts)}</dd>`;
     }
 
     html += '</dl></div>';
@@ -1122,14 +1179,14 @@ export function generateShortcutsEditorHTML() {
     '<p class="shortcuts-editor-intro">Click on a shortcut to change it. Press Escape to cancel.</p>';
 
   for (const [categoryId, category] of Object.entries(SHORTCUT_CATEGORIES)) {
-    html += `<div class="shortcuts-category" data-category="${categoryId}">`;
+    html += categoryBox(categoryId);
     html += `<h3>${category.label}</h3>`;
     html += '<div class="shortcuts-list">';
 
     for (const entry of category.actions) {
       const actions = rowActions(entry, shortcuts);
       if (actions.length === 0) continue;
-      const { description } = shortcuts[actions[0]];
+      const description = rowDescription(actions, shortcuts);
       const customizedClass = actions.some((action) =>
         keyboardConfig.isCustomized(action)
       )

@@ -16,6 +16,7 @@
  *
  * @license GPL-3.0-or-later
  */
+import { isTunnel } from './osm-geometry.js';
 import { UNITS, metersPerUnit, toLatLon } from './osm-tiles.js';
 
 /** The tile layers the review map reads. */
@@ -108,10 +109,6 @@ const PATHS = new Set([
 ]);
 const RAIL = new Set(['rail', 'light_rail', 'subway', 'tram', 'narrow_gauge']);
 const WATERWAYS = new Set(['river', 'stream', 'canal', 'drain', 'ditch']);
-
-/** Underground, and drawn faint: a building passage is at ground level. */
-const isTunnel = (t) =>
-  Boolean(t.tunnel) && t.tunnel !== 'no' && t.tunnel !== 'building_passage';
 
 /**
  * What the review map draws a feature as: an area, a line or a point of a

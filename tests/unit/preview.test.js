@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   PerspectiveCamera,
+  OrthographicCamera,
   BoxGeometry,
   Mesh,
   Vector3,
@@ -309,21 +310,31 @@ describe('PreviewManager', () => {
       document.documentElement.style.removeProperty('--test-floor')
     })
 
-    it('gives way to a color the person chose, and leaves a model with its own colors alone', () => {
+    it('gives way to a color the person chose', () => {
       const manager = new PreviewManager(container)
       const geometry = meshOf(manager)
       manager.colorOverrideEnabled = true
       manager.colorOverride = '#123456'
       manager.setHeightBands([{ z: 1.0, color: '#ff0000' }])
       expect(manager.mesh.material.vertexColors).toBe(false)
-      const own = new Float32Array(36).fill(0.5)
-      const colored = meshOf(manager)
-      colored.setAttribute('color', new Float32BufferAttribute(own, 3))
-      manager.colorOverrideEnabled = false
-      manager._paintHeightBands()
-      expect([...colored.attributes.color.array].every((v) => v === 0.5)).toBe(true)
-      expect(colored.userData.heightBanded).toBeFalsy()
       expect(geometry.userData.heightBanded).toBe(true)
+    })
+
+    it('paints a model that came with colors of its own, as every cut plate does, and gives them back', () => {
+      const manager = new PreviewManager(container)
+      const geometry = meshOf(manager)
+      const own = new Float32BufferAttribute(new Float32Array(36).fill(0.5), 3)
+      geometry.setAttribute('color', own)
+      const bands = [{ z: 1.0, color: '#ff0000' }]
+      manager.setHeightBands(bands)
+      expect(colorOf(geometry, 2)).toEqual([1, 0, 0])
+      expect(manager.mesh.material.vertexColors).toBe(true)
+      // Painted again (a new theme), it still knows its own colors.
+      manager._paintHeightBands()
+      manager.setHeightBands(null)
+      expect(geometry.attributes.color).toBe(own)
+      expect(geometry.userData.heightBanded).toBe(false)
+      expect(manager.mesh.material.vertexColors).toBe(true)
     })
   })
 
@@ -862,7 +873,24 @@ describe('PreviewManager', () => {
       return manager
     }
 
-    it('resetCamera restores the default pose and needs no model', () => {
+    it('resetCamera goes back to the view the model opened with', () => {
+      const manager = makeManager()
+      manager.fitCameraToModel()
+      const opened = manager.camera.position.clone()
+
+      manager.camera.position.set(0, 0, 400)
+      manager.controls.target.set(30, 40, 50)
+      manager.resetCamera()
+
+      expect(manager.camera.position.distanceTo(opened)).toBeLessThan(1e-6)
+      expect(manager.controls.target.distanceTo(MODEL_CENTER)).toBeLessThan(1e-6)
+      // $vpr = [55, 0, 25]: 25 degrees round from the front, 35 above the bed.
+      const from = manager.camera.position.clone().sub(manager.controls.target)
+      expect(Math.atan2(from.x, -from.y) * (180 / Math.PI)).toBeCloseTo(25, 6)
+      expect(Math.asin(from.z / from.length()) * (180 / Math.PI)).toBeCloseTo(35, 6)
+    })
+
+    it('resetCamera restores the startup pose when there is no model', () => {
       const manager = new PreviewManager(container)
       manager.camera = new PerspectiveCamera(45, 4 / 3, 0.1, 10000)
       manager.camera.position.set(1, 2, 3)
@@ -917,15 +945,87 @@ describe('PreviewManager', () => {
       expect(manager.camera.position.distanceTo(MODEL_CENTER)).toBeLessThan(60)
     })
 
+    // A phone held upright shows a preview about half as wide as it is tall.
+    describe.each([
+      ['a phone held upright', 0.53],
+      ['a wide window', 1.6],
+    ])('in %s', (_name, aspect) => {
+      const SIZES = [
+        [120, 80, 40],
+        [180, 60, 12],
+        [10, 10, 60],
+      ]
+      const ways = {
+        'a model that opens': (m) => m.fitCameraToModel(),
+        'View All': (m) => m.viewAllCamera(),
+        'the Front view': (m) => m.setCameraView('front'),
+        'the Top view': (m) => m.setCameraView('top'),
+        'the Diagonal view': (m) => m.setCameraView('diagonal'),
+      }
+      function framed(size, way, projection) {
+        const manager = makeManager()
+        manager.camera.up.set(...PreviewManager.WORLD_UP)
+        manager.camera.aspect = aspect
+        manager.camera.updateProjectionMatrix()
+        manager.mesh = new Mesh(new BoxGeometry(...size), new MeshPhongMaterial())
+        manager.mesh.position.copy(MODEL_CENTER)
+        manager.mesh.updateMatrixWorld(true)
+        if (projection === 'orthographic') {
+          manager.projectionMode = 'orthographic'
+          manager.orthoCamera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10000)
+          manager.orthoCamera.up.set(...PreviewManager.WORLD_UP)
+          manager.orthoCamera.position.copy(manager.camera.position)
+        }
+        way(manager)
+        const camera = manager.getActiveCamera()
+        camera.updateMatrixWorld(true)
+        let wide = 0
+        let tall = 0
+        for (let i = 0; i < 8; i++) {
+          const corner = new Vector3(
+            ((i & 1 ? 1 : -1) * size[0]) / 2,
+            ((i & 2 ? 1 : -1) * size[1]) / 2,
+            ((i & 4 ? 1 : -1) * size[2]) / 2
+          )
+            .add(MODEL_CENTER)
+            .project(camera)
+          wide = Math.max(wide, Math.abs(corner.x))
+          tall = Math.max(tall, Math.abs(corner.y))
+        }
+        return { wide, tall }
+      }
+
+      it.each(
+        Object.entries(ways).flatMap(([name, way]) =>
+          ['perspective', 'orthographic'].map((projection) => [name, projection, way])
+        )
+      )('%s is wholly in view (%s)', (_way, projection, way) => {
+        for (const size of SIZES) {
+          const { wide, tall } = framed(size, way, projection)
+          expect(wide, `${size} across`).toBeLessThanOrEqual(0.901)
+          expect(tall, `${size} up and down`).toBeLessThanOrEqual(1)
+        }
+      })
+    })
+
+    it('a wide window keeps the distance the model\'s size alone sets', () => {
+      const manager = makeManager()
+      manager.fitCameraToModel()
+      const byHeight = ((10 * 1.8) / 2 / Math.tan((45 * Math.PI) / 360))
+      expect(manager.camera.position.distanceTo(MODEL_CENTER)).toBeCloseTo(byHeight, 6)
+    })
+
     it('viewAllCamera and resetCamera leave the camera in different places', () => {
+      // From straight above: View All stays above, Reset View goes back round.
       const fitted = makeManager()
+      fitted.camera.position.set(0, 0, 400)
       fitted.viewAllCamera()
 
       const reset = makeManager()
+      reset.camera.position.set(0, 0, 400)
       reset.resetCamera()
 
       expect(fitted.camera.position.distanceTo(reset.camera.position)).toBeGreaterThan(1)
-      expect(fitted.controls.target.distanceTo(reset.controls.target)).toBeGreaterThan(1)
     })
 
     it('centerCamera and viewAllCamera report false with no model', () => {

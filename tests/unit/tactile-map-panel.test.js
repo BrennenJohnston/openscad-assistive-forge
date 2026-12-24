@@ -89,6 +89,7 @@ import {
   activeLibrary,
   activeSetKey,
   setActiveSet,
+  setLibrary,
 } from '../../src/js/tactile-map/symbol-library.js';
 import { EDITOR_STRINGS } from '../../src/js/drawing-editor/strings.js';
 import { analyzeSvg } from '../../src/js/svg-preparer.js';
@@ -316,7 +317,8 @@ describe('the map types and their steps', () => {
     expect(step(3).querySelector('#tactileMapGroups')).toBeTruthy();
     expect(step(3).querySelector('#tactileMapSteep')).toBeTruthy();
     expect(step(4).querySelector('#tactileMapMake')).toBeTruthy();
-    expect(step(4).querySelector('#tactileMapLoadFile')).toBeTruthy();
+    // A file does for a place, so its button stands beside the search too.
+    expect(step(1).querySelector('#tactileMapLoadFile')).toBeTruthy();
     expect(step(5).querySelector('#tactileMapBed')).toBeNull();
     // Only the bed moves: the plates' summary and the sheet's settings stay.
     expect(step(5).querySelector('#tactileMapSummary')).toBeTruthy();
@@ -333,7 +335,7 @@ describe('the map types and their steps', () => {
     // Next waits for a place on the first step.
     expect(next().disabled).toBe(true);
     expect(document.getElementById('tactileMapSteps-reason').textContent).toBe(
-      'Pick a place first.'
+      'Pick a place first, or use a file instead.'
     );
     // A place map shows the empty plate from the start.
     expect(getMapPlan().meta.waiting).toBe(true);
@@ -1789,10 +1791,16 @@ describe('render every plate and download', () => {
       'All 4 plates are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.',
       expect.anything()
     );
-    expect(announce).toHaveBeenCalledWith(
+    // The zip takes seconds to pack, and the last plate says so with itself.
+    const spoken = announce.mock.calls.map(([text]) => text);
+    expect(
+      spoken.filter((text) => /^Plate \d|^Packing/.test(text)).slice(-4)
+    ).toEqual([
       'Plate 1 of 4 rendered.',
-      expect.anything()
-    );
+      'Plate 2 of 4 rendered.',
+      'Plate 3 of 4 rendered.',
+      'Plate 4 of 4 rendered. Packing the zip.',
+    ]);
     expect(render.hidden).toBe(false);
     expect(document.getElementById('tactileMapRenderCancel').hidden).toBe(true);
   });
@@ -1873,6 +1881,10 @@ describe('render every plate and download', () => {
     expect(readme).toContain('Print one of each: A1, A2, B1, B2.');
     expect(readme).not.toContain('Stopped');
     expect(pending.length).toBe(2);
+    expect(announce).toHaveBeenCalledWith(
+      'Plate 2 of 4 rendered. Packing the zip.',
+      expect.anything()
+    );
     expect(status()).toBe(
       'Stopped after plate 2. The zip holds the plates finished so far; your browser saves it.'
     );
@@ -2917,6 +2929,41 @@ describe('the map data row', () => {
     });
   });
 
+  it('uses a custom scale at once: the frame, the size line and the sentence follow it, and a ratio past the range is held, shown and said', async () => {
+    await pickPlace();
+    const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+    const custom = document.getElementById('tactileMapScaleCustom');
+    const sentence = () =>
+      document.getElementById('tactileMapScale-custom-sentence').textContent;
+    const type = (value) => {
+      custom.value = value;
+      custom.dispatchEvent(new Event('input', { bubbles: true }));
+      custom.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    document.getElementById('tactileMapSteps-next').click();
+    chooseScale('custom');
+    type('750');
+    expect(panel.coverNow().widthM).toBe(360);
+    expect(panel.refs.size.result.textContent).toContain('about 1:750:');
+    expect(sentence()).toMatch(/^360 m across on this plate\./);
+    expect(announce).toHaveBeenLastCalledWith(sentence(), expect.anything());
+
+    type('50');
+    expect(custom.value).toBe('200');
+    expect(sentence()).toMatch(
+      /^A custom scale can be from 1 to 200 to 1 to 10,000\. 1 to 200 is used\. 96 m across/
+    );
+    expect(announce).toHaveBeenLastCalledWith(sentence(), expect.anything());
+    type('99999');
+    expect(custom.value).toBe('10000');
+    expect(sentence()).toContain('1 to 10,000 is used.');
+    expect(panel.coverNow().widthM).toBe(4800);
+    type('');
+    expect(custom.value).toBe('1500');
+    type('800');
+    expect(sentence()).toMatch(/^384 m across/);
+  });
+
   it('offers the scales by the ground they fit, A block ticked, each saying what it fits on the plate; a custom ratio from 200 to 10000; the detail tiers; the attribution link', () => {
     expect(document.querySelector('#tactileMapScale legend').textContent).toBe(
       'Map scale'
@@ -3286,18 +3333,88 @@ describe('the map data row', () => {
     expect(getMapData()).toBeNull();
   });
 
-  it('a file with no place picked centers on the middle of the file and says so', async () => {
+  it('a file with no place picked does for one: it centers on its own middle, says so under its button, and lets Next go on', async () => {
     mount({ type: 'place' });
+    const next = document.getElementById('tactileMapSteps-next');
+    const note = document.getElementById('tactileMapFileNote');
+    expect(next.disabled).toBe(true);
+    expect(
+      document.getElementById('tactileMapSteps-reason').textContent
+    ).toBe('Pick a place first, or use a file instead.');
+    expect(note.hidden).toBe(true);
     dropFile('export.osm', OSM);
-    await vi.waitFor(() =>
-      expect(addressStatus()).toBe(
-        'export.osm loaded; the map centers on the middle of the file. Pick an address first to center it there.'
-      )
-    );
+    const sentence =
+      'export.osm: 5 map features loaded. The map centers on the middle of the file. Pick a place to center it there and mark it with the cone.';
+    await vi.waitFor(() => expect(note.textContent).toBe(sentence));
+    expect(note.hidden).toBe(false);
+    expect(note.closest('section').id).toBe('tactileMapSteps-step-1');
+    expect(announce).toHaveBeenLastCalledWith(sentence, {
+      source: 'tactile-map',
+    });
+    expect(next.disabled).toBe(false);
     const osm = getMapData();
     expect(osm.center.lat).toBeCloseTo(47.6085, 4);
     expect(osm.center.lon).toBeCloseTo(-122.3355, 4);
     expect(osm.place).toBeNull();
+  });
+
+  it('makes a map of a file with no place picked: its walkways, no cone, no search and no pull', async () => {
+    const searchPlaces = vi.fn();
+    const pullArea = vi.fn();
+    mount({ type: 'place', searchPlaces, pullArea, getEditor: async () => editor });
+    dropFile('export.osm', OSM);
+    await vi.waitFor(() => expect(getMapData()).toBeTruthy());
+    make().click();
+    await vi.waitFor(() =>
+      expect(addressStatus()).toMatch(/^Draft map ready: /)
+    );
+    const { features } = getMapPlan();
+    expect(features.some((f) => f.class === 'walkway' && f.on)).toBe(true);
+    expect(features.find((f) => f.id === 'destination').on).toBe(false);
+    expect(searchPlaces).not.toHaveBeenCalled();
+    expect(pullArea).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file with nothing to map, and says that it holds nothing', async () => {
+    mount({ type: 'place' });
+    const sentence =
+      'empty.osm holds no streets, paths or buildings to map. Export an area that has some, or try another file.';
+    dropFile('empty.osm', '<osm version="0.6"></osm>');
+    await vi.waitFor(() =>
+      expect(document.getElementById('tactileMapFileNote').textContent).toBe(
+        sentence
+      )
+    );
+    expect(announceError).toHaveBeenLastCalledWith(sentence, {
+      source: 'tactile-map',
+    });
+    expect(getMapData()).toBeNull();
+    expect(document.getElementById('tactileMapSteps-next').disabled).toBe(true);
+  });
+
+  it('centers a file on the place picked after it, and lets the file go for a place beyond its ground', async () => {
+    const inside = { ...PLACE, name: 'Inside', lat: 47.608, lon: -122.335 };
+    const beyond = { ...PLACE, name: 'Beyond', lat: 47.7 };
+    mount({ type: 'place', searchPlaces: vi.fn(async () => [inside, beyond]) });
+    const note = document.getElementById('tactileMapFileNote');
+    dropFile('export.osm', OSM);
+    await vi.waitFor(() => expect(getMapData()).toBeTruthy());
+    document.getElementById('tactileMapAddress').value = 'Library';
+    document.getElementById('tactileMapSearch').click();
+    await vi.waitFor(() =>
+      expect(document.getElementById('tactileMapPlace2')).toBeTruthy()
+    );
+    document.getElementById('tactileMapPlace1').click();
+    expect(getMapData().center).toEqual({ lat: 47.608, lon: -122.335 });
+    expect(getMapData().place).toEqual(inside);
+    expect(note.textContent).toBe('export.osm: 5 map features loaded.');
+    document.getElementById('tactileMapPlace2').click();
+    expect(getMapData()).toBeNull();
+    const left =
+      'export.osm does not reach this place, so the map data comes from OpenStreetMap.';
+    expect(note.textContent).toBe(left);
+    expect(announce.mock.lastCall[0]).toMatch(/^Beyond picked\./);
+    expect(announce.mock.lastCall[0]).toContain(left);
   });
 });
 
@@ -3743,8 +3860,11 @@ describe('the map Make the map drafts', () => {
     expect(sheetOf()).toEqual(first);
   });
 
-  it('stands first in its step, the status box under it, then the file door and the credit', () => {
-    mount({ type: 'place' });
+  it('stands first in its step, the status box under it, then the file door and the credit', async () => {
+    await pullData();
+    for (let i = 0; i < 3; i += 1) {
+      document.getElementById('tactileMapSteps-next').click();
+    }
     expect(make().textContent).toBe('Make the map');
     const step = make().closest('section');
     expect([...step.children].map((n) => n.id)).toEqual([
@@ -3867,6 +3987,46 @@ describe('the map Make the map drafts', () => {
       radios[0].click();
       expect(door.hidden).toBe(true);
     } finally {
+      setActiveSet('forge-basic');
+    }
+  });
+
+  it('says what a set of your own leaves out, and says it again when the set is chosen again', async () => {
+    await pullData();
+    await vi.waitFor(() => expect(opened).not.toBeNull());
+    const own = document.getElementById('tactileMapSymbolSet-file');
+    const status = document.getElementById('tactileMapSymbolStatus');
+    const standIns =
+      'Your set leaves out 15, so their basic shapes stand in: Elevator up, Elevator down, Entrance, Crossing, Landmark, Street furniture, Curb ramp, Raised curb, You are here, Destination cone, Transit stop, Uphill chevron, Turnstile, Escalator, Ticket machine.';
+    try {
+      own.click();
+      const input = document.getElementById('tactileMapSymbolFile');
+      const stairs = {
+        key: 'stairs',
+        name: 'Stairs',
+        pathData: 'M 0 0 H 1 V 1 H 0 Z',
+        source: 'mine',
+      };
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [
+          { name: 'mine.json', text: async () => JSON.stringify([stairs]) },
+        ],
+      });
+      input.dispatchEvent(new Event('change'));
+      await vi.waitFor(() => expect(status.textContent).not.toBe(''), SETTLE);
+      expect(status.textContent).toBe(
+        `Loaded 1 symbol from mine.json. It draws the map until you choose a set above. ${standIns}`
+      );
+      expect(announce).toHaveBeenCalledWith(status.textContent, {
+        source: 'tactile-map',
+      });
+      document.getElementById('tactileMapSymbolSet-forge-basic').click();
+      expect(status.textContent).toBe('');
+      own.click();
+      expect(status.textContent).toBe(standIns);
+    } finally {
+      setLibrary(null);
       setActiveSet('forge-basic');
     }
   });

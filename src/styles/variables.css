@@ -596,14 +596,9 @@
     color: VisitedText;
   }
 
-  /* Ensure SVG icons remain visible */
-  svg {
-    fill: currentColor;
-    stroke: currentColor;
-  }
-
-  /* Remove background images that may disappear in forced-colors */
-  * {
+  /* Remove background images that may disappear in forced-colors. Classic's
+     toolbar icons are background images, and nothing else shows there. */
+  :where(:not(.classic-icon)) {
     background-image: none !important;
   }
 

@@ -21,10 +21,10 @@ Before diving into specific issues, try these common solutions:
 
 **Solutions:**
 
-1. **Check file format**: Only `.scad`, `.zip`, and `.json` files are supported
+1. **Check file format**: The app opens `.scad` and `.zip` files, project folders, `.stl` files (to look at only) and `.json` presets
 2. **Check file size**: 5 MB for a single `.scad` file, 250 MB for a `.zip`. If
-   you open a whole folder instead, the caps are 2,000 files and 500 MB, with a
-   warning above 200 files or 150 MB because big projects render slowly
+   you open a whole folder instead, the caps are 2,000 files and 500 MB. Above
+   200 files or 150 MB, expect slower renders
 3. **Check ZIP structure**: If using includes, ensure file paths in code match ZIP structure
 4. **Try the example models**: If examples work, the issue is with your file
 
@@ -35,7 +35,7 @@ Before diving into specific issues, try these common solutions:
 **Solutions:**
 
 1. **Check for model errors**: Look for red error banners
-2. **Click "Render"**: Auto-preview may be disabled
+2. **Press Preview** (`F5`): Automatic preview may be off
 3. **Check WebGL**: Your browser may have WebGL disabled
    - Go to `chrome://gpu` (Chrome) or `about:support` (Firefox)
    - Look for "WebGL" status
@@ -47,7 +47,7 @@ Before diving into specific issues, try these common solutions:
 
 **Solutions:**
 
-1. **Reduce quality setting**: Use Draft for faster previews
+1. **Lower the preview quality**: In **Preview Settings & Info**, choose "Fast (lower resolution)"
 2. **Simplify the model**: High `$fn` values dramatically increase render time
 3. **Check for infinite loops**: Some parameter combinations may cause loops
 4. **Wait longer**: Complex models can take 30+ seconds
@@ -88,16 +88,13 @@ If no engine works, please send me the model and the engine named in the status 
 
 **Solutions:**
 
-1. **Check for Customizer annotations**: Parameters need special comments
+1. **Check how the value is written**: a plain value shows as a number or text box, and a range after it makes a slider. A calculated value does not show
    ```openscad
-   // This won't show:
-   width = 50;
-   
-   // This will show:
-   width = 50; // [10:100]
+   width = 50;            // a number box
+   height = 50; // [10:100]  a slider
+   depth = width * 2;     // calculated, not shown
    ```
 2. **Check for Hidden group**: Parameters in `/* [Hidden] */` don't show
-3. **Check syntax**: Annotations need correct format
 
 ### Slider Won't Move / Stuck
 
@@ -115,8 +112,8 @@ If no engine works, please send me the model and the engine named in the status 
 
 **Solutions:**
 
-1. **Check auto-preview**: May be disabled (memory warning)
-2. **Click "Render"**: Manually trigger preview update
+1. **Check Automatic preview**: It may be off in **Preview Settings & Info**
+2. **Press Preview** (`F5`): Draws the model with the values as they are
 3. **Check parameter usage**: The parameter may not be used in geometry
 
 ### Values Reset After Refresh
@@ -125,8 +122,8 @@ If no engine works, please send me the model and the engine named in the status 
 
 **Solutions:**
 
-1. **Save as Preset**: Use "Save Preset" to persist values
-2. **Save Project**: Use "Save Project" to store to browser storage (IndexedDB)
+1. **Save a preset**: Press **+** under **Presets** to keep the values
+2. **Save the project**: Choose **File > Save**, or press `Ctrl+S`
 3. **Check browser storage**: Your browser may be clearing storage
 4. **Private/Incognito mode**: Storage doesn't persist in private mode
 
@@ -176,7 +173,7 @@ If no engine works, please send me the model and the engine named in the status 
 **Solutions:**
 
 1. **Close other tabs**: Free up browser memory
-2. **Use Draft quality**: Lower preview quality uses less resources
+2. **Lower the preview quality**: "Fast (lower resolution)" asks the least of your computer
 3. **Simplify model**: Reduce complexity if possible
 4. **Try Chrome**: Often faster than other browsers
 

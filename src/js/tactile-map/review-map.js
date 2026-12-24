@@ -46,6 +46,7 @@ import {
   toUnits,
 } from './osm-tiles.js';
 import { decodeTile } from './vector-tile.js';
+import { watchSideScroll } from '../side-scroll-cue.js';
 import {
   AREA_CLASSES,
   LINE_CLASSES,
@@ -355,6 +356,7 @@ export function createReviewMap({
   viewRow.appendChild(zoom);
   toolbar.appendChild(viewRow);
   root.appendChild(toolbar);
+  watchSideScroll(toolbar);
   // Held sideways the buttons are one row that scrolls: a button the focus
   // reaches comes wholly into the row, ring and all, as Chrome leaves one
   // that shows only a sliver where it is.

@@ -9,24 +9,24 @@ shape = "cylinder"; // [cylinder, cone, tube, tapered tube]
 // Bottom diameter
 bottom_diameter = 30; // [5:100]
 
-// Top diameter (for cones and tapered tubes)
+// Top diameter (for cones and tapered tubes) @depends(shape==cone || shape==tapered tube)
 top_diameter = 20; // [5:100]
 
 // Height
 height = 50; // [5:200]
 
 /* [Tube Settings] */
-// Wall thickness (for tubes)
+// Wall thickness (for tubes) @depends(shape==tube || shape==tapered tube)
 wall_thickness = 3; // [1:0.5:10]
 
 /* [Features] */
 // Add base plate
 add_base = "yes"; // [yes, no]
 
-// Base plate thickness
+// Thickness of the base plate and the top cap @depends(add_base==yes || add_cap==yes)
 base_thickness = 2; // [1:0.5:5]
 
-// Base plate diameter
+// Base plate diameter @depends(add_base==yes)
 base_diameter = 40; // [10:150]
 
 // Add top cap

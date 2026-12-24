@@ -49,6 +49,12 @@ const DEFAULTS = {
  * (whose loader coerces every value with `saved === 'true'`).
  */
 const EDGE_BUDGET_PREF = 'edgeBudget';
+/**
+ * A tactile map is told apart by its levels' colors, and its symbols are so
+ * small that their edge lines cover them. So Edges is a choice of its own on
+ * a map, off until it is turned on there.
+ */
+const MAP_EDGES_PREF = 'edgesOnMaps';
 const DEFAULT_EDGE_BUDGET = 75000;
 
 /**
@@ -219,6 +225,9 @@ export class DisplayOptionsController {
     /** @type {Record<DisplayOption, boolean>} */
     this.state = { ...DEFAULTS };
 
+    /** @type {boolean} Whether the model on show is a tactile map. */
+    this._onMap = false;
+
     /** @type {number} Max edge segments to draw; 0 means unlimited. */
     this._edgeBudget = DEFAULT_EDGE_BUDGET;
     /** @type {{ total: number, shown: number }} Last edge overlay build. */
@@ -232,8 +241,8 @@ export class DisplayOptionsController {
     this._axesOverlay = null;
     /** @type {Object|null} Three.js LineSegments for edges overlay */
     this._edgesOverlay = null;
-    /** @type {Object|null} Three.js Group for crosshair lines */
-    this._crosshairGroup = null;
+    /** @type {Object|null} The crosshairs' lines */
+    this._crosshairs = null;
     /** @type {{ group: Object, dispose: () => void }|null} Axis tick overlay */
     this._axisTickOverlay = null;
   }
@@ -292,6 +301,17 @@ export class DisplayOptionsController {
       this._apply('edges');
       this._updateEdgeBudgetStatus();
     }
+  }
+
+  /**
+   * The model on show is a tactile map, or is one no longer: Edges takes the
+   * choice made for that kind of model, said by no one.
+   * @param {boolean} onMap
+   */
+  setOnMap(onMap) {
+    if (this._onMap === Boolean(onMap)) return;
+    this._onMap = Boolean(onMap);
+    this.reloadForNamespace();
   }
 
   /**
@@ -406,6 +426,7 @@ export class DisplayOptionsController {
     if (!pm?.scene) return;
     const distance = this._cameraDistanceMm(pm);
     if (!distance) return;
+    this._placeCrosshairs(pm);
     // 0.5% is invisible at these sizes; anything larger re-derives the
     // whole overlay from the new distance, exactly as the desktop would.
     const stale = (built) =>
@@ -529,6 +550,7 @@ export class DisplayOptionsController {
       this._tearDownAxesOverlay();
       this._apply('axes');
     }
+    if (this.state.crosshairs) this._apply('crosshairs');
   }
 
   // ---------------------------------------------------------------------------
@@ -537,9 +559,9 @@ export class DisplayOptionsController {
 
   _loadPreferences() {
     for (const key of Object.keys(DEFAULTS)) {
-      const saved = readScopedPref(getAppPrefKey(PREF_PREFIX + key));
+      const saved = readScopedPref(this._prefKey(key));
       if (saved !== null) this.state[key] = saved === 'true';
-      else this.state[key] = DEFAULTS[key];
+      else this.state[key] = this._mapEdges(key) ? false : DEFAULTS[key];
     }
     const savedBudget = readScopedPref(
       getAppPrefKey(PREF_PREFIX + EDGE_BUDGET_PREF)
@@ -552,7 +574,19 @@ export class DisplayOptionsController {
 
   /** @param {string} key @param {boolean} val */
   _savePref(key, val) {
-    writeScopedPref(getAppPrefKey(PREF_PREFIX + key), String(val));
+    writeScopedPref(this._prefKey(key), String(val));
+  }
+
+  /** Whether an option is Edges on a map, which has its own choice. */
+  _mapEdges(key) {
+    return key === 'edges' && this._onMap;
+  }
+
+  /** @param {string} key */
+  _prefKey(key) {
+    return getAppPrefKey(
+      PREF_PREFIX + (this._mapEdges(key) ? MAP_EDGES_PREF : key)
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -827,37 +861,53 @@ export class DisplayOptionsController {
     this._edgesOverlay = null;
   }
 
+  /**
+   * Four short diagonals through the point the camera turns on, as the
+   * desktop draws them: an eighth of the camera's distance to each side.
+   * Lines a fixed meter long passed behind the camera, and none was drawn.
+   * @param {Object} pm
+   * @private
+   */
   _applyCrosshairs(pm) {
+    this._removeCrosshairs();
     const T = this.getThree();
-    if (this._crosshairGroup) {
-      pm.scene.remove(this._crosshairGroup);
-      this._crosshairGroup.traverse((child) => {
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) child.material.dispose();
-      });
-      this._crosshairGroup = null;
+    if (!this.state.crosshairs || !T) return;
+
+    const points = [];
+    for (const x of [-1, 1]) {
+      for (const y of [-1, 1]) points.push(-x, -y, -1, x, y, 1);
     }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3));
+    // Drawn over the model: the point is inside it as often as not.
+    const material = new T.LineBasicMaterial({
+      color: resolveAxisMarkColor(pm.currentTheme).hex,
+      depthTest: false,
+      transparent: true,
+    });
+    this._crosshairs = new T.LineSegments(geometry, material);
+    this._crosshairs.name = '__displayCrosshairs';
+    this._crosshairs.renderOrder = 10;
+    this._placeCrosshairs(pm);
+    pm.scene.add(this._crosshairs);
+  }
 
-    if (this.state.crosshairs && T) {
-      const size = 1000;
-      const color = pm.currentTheme === 'dark' ? 0x666666 : 0x999999;
-      const mat = new T.LineBasicMaterial({ color });
+  /** The cross follows the point the camera turns on, and the zoom. @private */
+  _placeCrosshairs(pm) {
+    if (!this._crosshairs) return;
+    const target = pm.controls?.target;
+    if (target) this._crosshairs.position.copy(target);
+    const reach = (this._cameraDistanceMm(pm) ?? 200) / 8;
+    this._crosshairs.scale.set(reach, reach, reach);
+  }
 
-      this._crosshairGroup = new T.Group();
-      this._crosshairGroup.name = '__displayCrosshairs';
-
-      const axes = [
-        [new T.Vector3(-size, 0, 0), new T.Vector3(size, 0, 0)],
-        [new T.Vector3(0, -size, 0), new T.Vector3(0, size, 0)],
-        [new T.Vector3(0, 0, -size), new T.Vector3(0, 0, size)],
-      ];
-
-      for (const [a, b] of axes) {
-        const geo = new T.BufferGeometry().setFromPoints([a, b]);
-        this._crosshairGroup.add(new T.LineSegments(geo, mat));
-      }
-      pm.scene.add(this._crosshairGroup);
-    }
+  /** @private */
+  _removeCrosshairs() {
+    if (!this._crosshairs) return;
+    this._crosshairs.parent?.remove(this._crosshairs);
+    this._crosshairs.geometry.dispose();
+    this._crosshairs.material.dispose();
+    this._crosshairs = null;
   }
 
   _applyWireframe(pm) {
@@ -882,16 +932,15 @@ export class DisplayOptionsController {
     this._connectedPm = null;
     if (pm?.scene) {
       if (this._axesOverlay) pm.scene.remove(this._axesOverlay.group);
-      if (this._crosshairGroup) pm.scene.remove(this._crosshairGroup);
     }
     if (typeof pm?.setAxisTriad === 'function') {
       pm.setAxisTriad({ visible: false });
     }
     this._removeEdgesOverlay();
+    this._removeCrosshairs();
     this._tearDownAxisTickOverlay();
     this._axesOverlay?.dispose?.();
     this._axesOverlay = null;
-    this._crosshairGroup = null;
     this._boundRefresh = null;
     this._boundThemeRefresh = null;
     this._boundZoomRefresh = null;

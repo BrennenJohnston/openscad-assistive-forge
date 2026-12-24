@@ -178,63 +178,27 @@ describe('RenderController', () => {
     clearTimeout(controller._cancelWatchdogHandle)
   })
   
-  it('handles memory warning callback', () => {
+  it('hands on every reading of the engine\'s memory', () => {
     const controller = new RenderController()
-    const onMemoryWarning = vi.fn()
-    controller.setMemoryWarningCallback(onMemoryWarning)
-    
-    // The warning is driven by absolute usedMB (>= 819) rather than
-    // a fictional percent-of-limit value.
-    const memoryInfo = {
-      used: 850 * 1024 * 1024,
-      usedMB: 850,
+    const onReading = vi.fn()
+    controller.setMemoryCallback(onReading)
+
+    for (const usedMB of [16, 850]) {
+      const reading = { used: usedMB * 1024 * 1024, usedMB, available: true }
+      controller.handleMessage({ type: 'MEMORY_USAGE', payload: reading })
+      expect(onReading).toHaveBeenLastCalledWith(reading)
     }
-    
-    controller.handleMessage({
-      type: 'MEMORY_USAGE',
-      payload: memoryInfo
-    })
-    
-    expect(onMemoryWarning).toHaveBeenCalledWith(memoryInfo)
-    expect(controller.memoryUsage).toEqual(memoryInfo)
-  })
-  
-  it('does not trigger memory warning below threshold', () => {
-    const controller = new RenderController()
-    const onMemoryWarning = vi.fn()
-    controller.setMemoryWarningCallback(onMemoryWarning)
-    
-    const memoryInfo = {
-      used: 200 * 1024 * 1024,
-      usedMB: 200,
-    }
-    
-    controller.handleMessage({
-      type: 'MEMORY_USAGE',
-      payload: memoryInfo
-    })
-    
-    expect(onMemoryWarning).not.toHaveBeenCalled()
-    expect(controller.memoryUsage).toEqual(memoryInfo)
   })
 
-  it('resolves pending memory request', () => {
+  it('hands on no reading from an engine that gives none', () => {
     const controller = new RenderController()
-    const memoryResolve = vi.fn()
-    controller.memoryResolve = memoryResolve
-    
-    const memoryInfo = {
-      used: 200 * 1024 * 1024,
-      usedMB: 200,
-    }
-    
+    const onReading = vi.fn()
+    controller.setMemoryCallback(onReading)
     controller.handleMessage({
       type: 'MEMORY_USAGE',
-      payload: memoryInfo
+      payload: { used: 0, usedMB: 0, available: false },
     })
-    
-    expect(memoryResolve).toHaveBeenCalledWith(memoryInfo)
-    expect(controller.memoryResolve).toBeNull()
+    expect(onReading).not.toHaveBeenCalled()
   })
 
   it('handles unknown message types', () => {
@@ -323,17 +287,6 @@ describe('RenderController', () => {
     const controller = new RenderController()
     controller.currentRequest = null
     expect(controller.isBusy()).toBe(false)
-  })
-
-  it('getMemoryUsage returns default when worker not ready', async () => {
-    const controller = new RenderController()
-    controller.worker = null
-    controller.ready = false
-    
-    const result = await controller.getMemoryUsage()
-    
-    expect(result.available).toBe(false)
-    expect(result.percent).toBe(0)
   })
 
   it('checkMemoryUsage does nothing when worker not ready', async () => {
@@ -510,9 +463,27 @@ describe('RenderController', () => {
       const generate = controller.renderFull('slow();').catch((e) => e)
       await vi.waitFor(() => expect(controller.restart).toHaveBeenCalled())
       controller.cancelAll()
-      started()
+      // At once: starting an engine takes seconds on a slow device.
       expect((await generate).code).toBe('RENDER_CANCELLED')
       expect(controller.isBusy()).toBe(false)
+
+      const next = controller.renderFull('cube(1);')
+      await Promise.resolve()
+      expect(controller.isBusy()).toBe(false)
+      controller.ready = true
+      started()
+      await vi.waitFor(() => expect(controller.isBusy()).toBe(true))
+      expect(controller.restart).toHaveBeenCalledTimes(1)
+      expect(renders(controller.worker)).toHaveLength(1)
+      controller.handleMessage({
+        type: 'COMPLETE',
+        payload: {
+          requestId: controller.currentRequest.id,
+          data: new ArrayBuffer(1),
+          stats: { triangles: 1 },
+        },
+      })
+      expect((await next).stats.triangles).toBe(1)
     })
   })
 

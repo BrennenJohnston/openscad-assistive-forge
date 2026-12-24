@@ -508,6 +508,18 @@ describe('the README says what the map is', () => {
     );
   });
 
+  it('writes a size to a hundredth of a millimeter: a map cut in three has no string of decimals', () => {
+    const readme = readmeText({
+      ...base,
+      about: { type: 'place' },
+      layout: { ...base.layout, plateW: 544 / 3, plateH: 198 },
+      size: { w: 544, h: 396.00000000000006 },
+    });
+    expect(readme).toContain('each 181.33 x 198 mm.');
+    expect(readme).toContain('a backing board of 544 x 396 mm.');
+    expect(readme).not.toMatch(/\d\.\d{4}/);
+  });
+
   it('says the plates are trimmed to the shapes, with the margin, when the trim is on', () => {
     const readme = readmeText({
       ...base,

@@ -18,6 +18,7 @@ import { THROUGH_DASH_MM, THROUGH_GAP_MM, leaderEnd } from './map-paper.js';
 import { LETTER_SPACING } from './key-layout.js';
 import { signRowWidthMm } from '../sign-letter-metrics.js';
 import { wedgeDots } from './identifiers.js';
+import { sizeMm } from './plate-tiling.js';
 
 /** The papers offered, sideways, the first the default. */
 export const PAPER_SIZES = Object.freeze([
@@ -311,7 +312,7 @@ export function mapPdf({
     M,
     sizeAt,
     BODY_PT,
-    `The whole map, ${whole.size.w} x ${whole.size.h} mm, in ${pieces === 1 ? 'one plate' : `${pieces} plates`}, ${scale >= 1 ? 'at full size' : `scaled to ${Math.round(scale * 100)} %`}`,
+    `The whole map, ${sizeMm(whole.size.w, whole.size.h)}, in ${pieces === 1 ? 'one plate' : `${pieces} plates`}, ${scale >= 1 ? 'at full size' : `scaled to ${Math.round(scale * 100)} %`}`,
     // In ink: the faint lead's color would carry on into it.
     { color: INK }
   );
@@ -333,7 +334,7 @@ export function mapPdf({
       M,
       7,
       BODY_PT,
-      `Plate ${plate.id}, ${plate.size.w} x ${plate.size.h} mm, ${how}${plate.blank ? ', no letters' : ''}`,
+      `Plate ${plate.id}, ${sizeMm(plate.size.w, plate.size.h)}, ${how}${plate.blank ? ', no letters' : ''}`,
       { bold: true }
     );
     drawPlate(w, plate, { x: M, y: M, scale: s, colors });

@@ -22,7 +22,7 @@ slot_style = "round"; // [round, square, teardrop]
 // Slot diameter (for round slots)
 slot_diameter = 8; // [3:15]
 
-// Slot width (for square slots)
+// Slot width (for square slots) @depends(slot_style==square)
 slot_width = 8; // [3:15]
 
 /* [Mounting] */
@@ -32,16 +32,10 @@ mount_type = "desk"; // [desk, adhesive, screw_holes]
 // Add screw holes
 add_screw_holes = "no"; // [yes, no]
 
-// Screw hole diameter
+// Screw hole diameter @depends(add_screw_holes==yes || mount_type==screw_holes)
 screw_diameter = 4; // [3:6]
 
 /* [Features] */
-// Add cable labels
-add_labels = "no"; // [yes, no]
-
-// Label depth (engraving)
-label_depth = 0.5; // [0.3:0.1:1.0]
-
 // Add grip texture
 add_texture = "no"; // [yes, no]
 

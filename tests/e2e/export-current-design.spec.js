@@ -224,7 +224,7 @@ test.describe('a file is made at the Export Quality chosen', () => {
       .locator('#fileMenuItems button')
       .filter({ has: page.getByText('Export Quality', { exact: true }) })
       .click();
-    await page.getByRole('menuitemradio', { name: label }).click();
+    await page.getByRole('menuitemradio', { name: label, exact: true }).click();
   }
 
   async function downloadSize(page) {
@@ -238,11 +238,11 @@ test.describe('a file is made at the Export Quality chosen', () => {
     page,
   }) => {
     await openBall(page);
-    await chooseQuality(page, 'Low (fast)');
+    await chooseQuality(page, 'Smoother');
     await generate(page);
     const low = await downloadSize(page);
 
-    await chooseQuality(page, 'High (smooth)');
+    await chooseQuality(page, 'Smoothest');
     await expect(primary(page)).toHaveAttribute('data-action', 'generate');
     await generate(page);
     expect(await downloadSize(page)).toBeGreaterThan(low * 2);
@@ -252,9 +252,9 @@ test.describe('a file is made at the Export Quality chosen', () => {
     page,
   }) => {
     await openBall(page);
-    await chooseQuality(page, 'Low (fast)');
+    await chooseQuality(page, 'Smoother');
     const low = await exportText(page, 'Export as OBJ…');
-    await chooseQuality(page, 'High (smooth)');
+    await chooseQuality(page, 'Smoothest');
     const high = await exportText(page, 'Export as OBJ…');
     expect(high.length).toBeGreaterThan(low.length * 2);
   });

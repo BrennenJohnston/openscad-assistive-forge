@@ -5,6 +5,7 @@ import {
   injectSwVersion,
   injectBuildStamp,
 } from './scripts/inject-sw-version.js';
+import { writeOfflineFiles } from './scripts/write-offline-files.js';
 
 const APP_VERSION_TOKEN = '__APP_VERSION__';
 const BUILD_TIME_TOKEN = '__BUILD_TIME__';
@@ -235,6 +236,8 @@ function injectSwCacheVersion() {
       // this file.
       const stamped = injectBuildStamp('dist', swVersion);
       console.log(`[capabilities] build stamp injected: ${stamped}`);
+      const kept = writeOfflineFiles('dist');
+      console.log(`[offline] ${kept.length} files listed for offline use`);
     },
   };
 }

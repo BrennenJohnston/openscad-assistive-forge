@@ -1042,8 +1042,10 @@ export class PreviewManager {
    * A function is asked again for every model, so the heights follow the
    * parameters; a color is a hex or a CSS custom property's name, read when
    * the faces are painted, so the theme's token is the one shown. A color
-   * the person chose wins over it, and a model's own colors are left alone.
-   * Only the preview's vertex colors change: nothing reaches an export.
+   * the person chose wins over it. A model with colors of its own (the engine
+   * gives every face one once anything is cut) is painted too, and gets its
+   * colors back when the heights are none. Only the preview's vertex colors
+   * change: nothing reaches an export.
    *
    * @param {(() => Array<{z: number, color: string}>)|Array<{z: number, color: string}>|null} bands
    */
@@ -1059,7 +1061,6 @@ export class PreviewManager {
     const geometry = this.mesh && !this.mesh.isGroup && this.mesh.geometry;
     const position = geometry?.attributes?.position;
     if (!position || geometry.index) return;
-    if (geometry.attributes.color && !geometry.userData.heightBanded) return;
     const asked =
       typeof this.heightBands === 'function'
         ? this.heightBands()
@@ -1079,12 +1080,18 @@ export class PreviewManager {
       .filter((band) => Number.isFinite(band.z) && band.color);
     if (bands.length === 0) {
       if (geometry.userData.heightBanded) {
-        geometry.deleteAttribute('color');
+        const own = geometry.userData.ownColors;
+        if (own) geometry.setAttribute('color', own);
+        else geometry.deleteAttribute('color');
+        geometry.userData.ownColors = null;
         geometry.userData.heightBanded = false;
         const flags = geometry.userData.innerFlags;
         if (flags) this._setInnerFlags(geometry, flags);
       }
       return;
+    }
+    if (!geometry.userData.heightBanded) {
+      geometry.userData.ownColors = geometry.attributes.color || null;
     }
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const floor = geometry.boundingBox.min.z;
@@ -2088,11 +2095,8 @@ export class PreviewManager {
       this.lastVertexCount = vertexCount;
       this.lastTriangleCount = triangleCount;
 
-      if (!hasColors) {
-        this._paintHeightBands();
-        if (this.mesh.geometry?.userData.heightBanded)
-          this._syncColorOverride();
-      }
+      this._paintHeightBands();
+      if (this.mesh.geometry?.userData.heightBanded) this._syncColorOverride();
       if (!hasColors && this.colorOverrideEnabled && this.colorOverride) {
         this.applyColorToMesh();
       }
@@ -2376,6 +2380,45 @@ export class PreviewManager {
     this.fitCameraToModel();
   }
 
+  /**
+   * How far off the camera stands, and how much height an orthographic view
+   * shows, for a model to be wholly in view from a direction. The height sets
+   * it, with room to spare; in a view narrower than it is tall (a phone held
+   * upright) the model's own width as seen from there can ask for more.
+   *
+   * @param {Box3} box - The model's bounds
+   * @param {Vector3} direction - Unit vector from the model to the camera
+   * @returns {{distance: number, height: number}}
+   * @private
+   */
+  _framing(box, direction) {
+    const size = box.getSize(new Vector3());
+    const center = box.getCenter(new Vector3());
+    const halfTan = Math.tan((this.camera.fov * (Math.PI / 180)) / 2);
+    const height = Math.max(size.x, size.y, size.z) * 1.8; // Padding
+    const framing = { distance: Math.abs(height / 2 / halfTan), height };
+
+    const right = new Vector3(...PreviewManager.WORLD_UP).cross(direction);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0); // straight down or up
+    right.normalize();
+    // Nine tenths of the width: a tenth stays free around the model.
+    const halfWidth = 0.9 * this.camera.aspect;
+    for (let i = 0; i < 8; i++) {
+      const corner = new Vector3(
+        i & 1 ? box.max.x : box.min.x,
+        i & 2 ? box.max.y : box.min.y,
+        i & 4 ? box.max.z : box.min.z
+      ).sub(center);
+      const aside = Math.abs(corner.dot(right));
+      framing.distance = Math.max(
+        framing.distance,
+        aside / (halfTan * halfWidth) + corner.dot(direction)
+      );
+      framing.height = Math.max(framing.height, (2 * aside) / halfWidth);
+    }
+    return framing;
+  }
+
   fitCameraToModel() {
     if (!this.mesh) return;
 
@@ -2384,28 +2427,23 @@ export class PreviewManager {
     const center = box.getCenter(new Vector3());
     const size = box.getSize(new Vector3());
 
-    const maxDim = Math.max(size.x, size.y, size.z);
-    const fov = this.camera.fov * (Math.PI / 180);
-    let cameraDistance = Math.abs(maxDim / 2 / Math.tan(fov / 2));
-    cameraDistance *= 1.8; // Padding
-
     // OpenSCAD default diagonal: $vpr = [55, 0, 25]
     // azimuth 25° from front, elevation 35° above XY plane
     const azimuth = 25 * (Math.PI / 180); // 25° - OpenSCAD default
     const elevation = 35 * (Math.PI / 180); // 35° (= 90° - 55°) above XY plane
 
-    const horizontalDist = cameraDistance * Math.cos(elevation);
-    const verticalDist = cameraDistance * Math.sin(elevation);
+    const direction = new Vector3(
+      Math.cos(elevation) * Math.sin(azimuth), // X: slightly right
+      -Math.cos(elevation) * Math.cos(azimuth), // Y: mostly front (negative Y)
+      Math.sin(elevation) // Z: above
+    );
+    const { distance: cameraDistance, height } = this._framing(box, direction);
 
     const camera = this.getActiveCamera();
 
     camera.up.set(...PreviewManager.WORLD_UP);
 
-    camera.position.set(
-      center.x + horizontalDist * Math.sin(azimuth), // X: slightly right
-      center.y - horizontalDist * Math.cos(azimuth), // Y: mostly front (negative Y)
-      center.z + verticalDist // Z: above
-    );
+    camera.position.copy(center).addScaledVector(direction, cameraDistance);
     camera.lookAt(center);
 
     // Update controls target
@@ -2413,14 +2451,7 @@ export class PreviewManager {
 
     // Update orthographic frustum to fit the model
     if (this.projectionMode === 'orthographic' && this.orthoCamera) {
-      const aspect = this.container.clientWidth / this.container.clientHeight;
-      const frustumHeight = maxDim * 1.8;
-      this.orthoCamera.left = (frustumHeight * aspect) / -2;
-      this.orthoCamera.right = (frustumHeight * aspect) / 2;
-      this.orthoCamera.top = frustumHeight / 2;
-      this.orthoCamera.bottom = frustumHeight / -2;
-      this.orthoCamera.zoom = 1;
-      this.orthoCamera.updateProjectionMatrix();
+      this._applyOrthoFrustum(height);
     }
 
     if (this.controls) this.controls.update();
@@ -2459,16 +2490,20 @@ export class PreviewManager {
   }
 
   /**
-   * Restore the startup camera pose, whatever is or is not loaded.
+   * Go back to the view a model opens with: OpenSCAD's default angle, the
+   * whole model in view. Without a model, to the startup pose.
    *
-   * This is View ▸ Reset View. It ignores the model on purpose: upstream's
-   * Reset View returns the camera to its default angle, distance and target,
-   * which is what separates it from View All (fit the model, keep the angle)
-   * and Center (keep the angle and distance, re-centre on the model). Called
-   * from the View menu, the `resetView` shortcut and the camera bar.
+   * This is View ▸ Reset View. The angle is what separates it from View All
+   * (fit the model, keep the angle) and Center (keep the angle and distance,
+   * re-centre on the model). Called from the View menu, the `resetView`
+   * shortcut and the camera bar.
    */
   resetCamera() {
     if (!this.camera) return;
+    if (this.mesh) {
+      this.fitCameraToModel();
+      return;
+    }
 
     const camera = this.getActiveCamera();
     const [x, y, z] = PreviewManager.DEFAULT_CAMERA_POSITION;
@@ -2489,7 +2524,7 @@ export class PreviewManager {
 
     if (this.controls) this.controls.update();
 
-    console.log('[Preview] Camera reset to default pose');
+    console.log('[Preview] Camera reset to the startup pose');
   }
 
   /**
@@ -2666,8 +2701,6 @@ export class PreviewManager {
 
     const box = new Box3().setFromObject(this.mesh);
     const center = box.getCenter(new Vector3());
-    const size = box.getSize(new Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z);
 
     const camera = this.getActiveCamera();
     const target = this.controls ? this.controls.target : new Vector3();
@@ -2680,15 +2713,14 @@ export class PreviewManager {
     }
     direction.normalize();
 
-    const fovRad = this.camera.fov * (Math.PI / 180);
-    const distance = Math.abs(maxDim / 2 / Math.tan(fovRad / 2)) * 1.8; // Padding
+    const { distance, height } = this._framing(box, direction);
 
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.lookAt(center);
     if (this.controls) this.controls.target.copy(center);
 
     if (this.projectionMode === 'orthographic' && this.orthoCamera) {
-      this._applyOrthoFrustum(maxDim * 1.8);
+      this._applyOrthoFrustum(height);
     }
 
     if (this.controls) this.controls.update();
@@ -2782,20 +2814,14 @@ export class PreviewManager {
     // Compute bounding box to get center and appropriate distance
     const box = new Box3().setFromObject(this.mesh);
     const center = box.getCenter(new Vector3());
-    const size = box.getSize(new Vector3());
-
-    const maxDim = Math.max(size.x, size.y, size.z);
-    // Always use the perspective camera FOV for distance calculation
-    const fov = this.camera.fov * (Math.PI / 180);
-    let cameraDistance = Math.abs(maxDim / 2 / Math.tan(fov / 2));
-    cameraDistance *= 1.8; // Padding
 
     // Use whichever camera is currently active
     const camera = this.getActiveCamera();
     const direction = new Vector3(...view.direction).normalize();
+    const { distance, height } = this._framing(box, direction);
 
     // Position camera along the direction vector from center
-    camera.position.copy(center).addScaledVector(direction, cameraDistance);
+    camera.position.copy(center).addScaledVector(direction, distance);
 
     // Z-up, always — see WORLD_UP. The pose itself carries the screen
     // orientation, so nothing here needs its own up.
@@ -2809,14 +2835,7 @@ export class PreviewManager {
 
     // Update orthographic frustum to fit the model at the new view
     if (this.projectionMode === 'orthographic' && this.orthoCamera) {
-      const aspect = this.container.clientWidth / this.container.clientHeight;
-      const frustumHeight = maxDim * 1.8;
-      this.orthoCamera.left = (frustumHeight * aspect) / -2;
-      this.orthoCamera.right = (frustumHeight * aspect) / 2;
-      this.orthoCamera.top = frustumHeight / 2;
-      this.orthoCamera.bottom = frustumHeight / -2;
-      this.orthoCamera.zoom = 1;
-      this.orthoCamera.updateProjectionMatrix();
+      this._applyOrthoFrustum(height);
     }
 
     if (this.controls) this.controls.update();
@@ -4419,6 +4438,11 @@ export class PreviewManager {
         opacity: opacity,
         depthWrite: false, // Prevent overlay from occluding other objects
         side: DoubleSide,
+        // The model's own offset, or a small view pushes a thin model's
+        // faces behind a picture that lies under it.
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       });
 
       this.referenceOverlay = new Mesh(geometry, material);

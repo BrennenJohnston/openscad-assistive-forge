@@ -1141,6 +1141,21 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
     return text || input.id.replace(/^param-/, '').replace(/_/g, ' ');
   }
 
+  /**
+   * The name to choose a file parameter by. Two parameters may carry the same
+   * label in different groups; then the group's name goes in front.
+   */
+  function fileParamChoiceName(input) {
+    const label = fileParamLabel(input);
+    const alone =
+      fileParamControls().filter((i) => fileParamLabel(i) === label).length < 2;
+    const group = input
+      .closest('.param-group')
+      ?.querySelector('.param-group-summary > span:not([aria-hidden])')
+      ?.textContent?.trim();
+    return alone || !group ? label : `${group}: ${label}`;
+  }
+
   function updateUseAsDesignRow() {
     if (!overlayUseRow || !overlayUseTargetSelect) return;
     const inputs = fileParamControls();
@@ -1154,7 +1169,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
     for (const input of inputs) {
       const option = document.createElement('option');
       option.value = input.id;
-      option.textContent = fileParamLabel(input);
+      option.textContent = fileParamChoiceName(input);
       overlayUseTargetSelect.appendChild(option);
     }
     if (inputs.some((i) => i.id === previous)) {
@@ -1209,7 +1224,7 @@ export function initOverlayGridController({ getPreviewManager, updateStatus }) {
       input.dataset.forgeStartConversion = '1';
       input.dispatchEvent(new Event('change', { bubbles: true }));
       announceImmediate(
-        `${rec.name} sent to ${fileParamLabel(input)}. Forge is preparing it.`
+        `${rec.name} sent to ${fileParamChoiceName(input)}. Forge is preparing it.`
       );
     } catch (error) {
       console.error('[Overlay] Could not use the image as a design:', error);

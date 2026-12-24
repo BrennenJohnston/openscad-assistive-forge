@@ -203,6 +203,11 @@ test.describe('Reference image placement', () => {
     await expect(target).toBeVisible();
     const options = await target.locator('option').allTextContents();
     expect(options.length).toBeGreaterThan(1);
+    // Both slots are labelled "Image file"; the group tells them apart.
+    expect(options).toEqual([
+      'Design: Image file',
+      'Design Layer 2: Image file',
+    ]);
 
     await page.locator('#overlayUseAsDesignBtn').click();
 

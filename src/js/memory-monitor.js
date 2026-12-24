@@ -327,7 +327,8 @@ export function getMemoryMonitor(options) {
 
 /**
  * Initialize memory monitoring
- * Sets up callbacks and starts polling if enabled
+ * Sets up callbacks; the readings come from the worker through
+ * updateFromWorker()
  * @param {Object} [callbacks] - State change callbacks
  */
 export function initMemoryMonitor(callbacks = {}) {
@@ -338,10 +339,8 @@ export function initMemoryMonitor(callbacks = {}) {
 
   const monitor = getMemoryMonitor(callbacks);
 
-  // Start polling in non-blocking way
-  // Actual memory updates come from worker messages
-  monitor.startPolling(10000); // Check every 10s as backup
-
+  // No polling here: the page cannot read the engine's memory, so a poll
+  // finds 0 MB and would take back a warning the worker's reading raised.
   console.log('[Memory] Monitor initialized');
   return monitor;
 }

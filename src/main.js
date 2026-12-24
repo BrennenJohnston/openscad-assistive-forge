@@ -21,6 +21,7 @@ import {
   setStarterParameters,
   setDraftRenderer,
   setDxfRenderProvider,
+  setModelFileReader,
   setDesignFitBoxMm,
 } from './js/ui-generator.js';
 import {
@@ -90,6 +91,7 @@ import {
 import {
   applyCompanionAliases,
   getOverlaySvgTarget,
+  resolveProjectFile,
 } from './js/zip-handler.js';
 import {
   fetchProjectBlob,
@@ -97,7 +99,10 @@ import {
   ManifestError,
   validateManifest,
 } from './js/manifest-loader.js';
-import { buildProjectManifest } from './js/publish-manifest.js';
+import {
+  buildProjectManifest,
+  readPublishAddress,
+} from './js/publish-manifest.js';
 import { buildProvenance, buildProjectZipEntries } from './js/project-zip.js';
 import { getConsolePanel } from './js/console-panel.js';
 import {
@@ -216,6 +221,7 @@ import {
   createGamepadNavigator,
 } from './js/gamepad-navigator.js';
 import {
+  askToKeepForOffline,
   requestSwUpdate,
   staleFileAction,
   staleShellAction,
@@ -333,6 +339,7 @@ import {
 } from './js/classic-layout-controller.js';
 import { tabIdFor, DOCK_PANELS } from './js/classic-dock-model.js';
 import { initFontListPanel } from './js/font-list-panel.js';
+import { fontNotes } from './js/font-notes.js';
 import { initViewportControlPanel } from './js/viewport-control-panel.js';
 import { initAnimatePanel, getAnimatePanel } from './js/animate-panel.js';
 import { initClassicStatusBar } from './js/classic-status-bar.js';
@@ -1204,6 +1211,25 @@ async function initApp() {
     window.history.replaceState({}, document.title, cleanUrl.toString());
   }
 
+  /** A closed notice had the focus: on to the next control, not the body. */
+  function focusNextAfter(notice) {
+    getFocusableElements(document.body)
+      .find(
+        (el) =>
+          !notice.contains(el) &&
+          notice.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      ?.focus();
+  }
+
+  function closeMemoryBanner() {
+    const banner = document.getElementById('memoryBanner');
+    if (!banner) return;
+    const hadFocus = banner.contains(document.activeElement);
+    banner.dataset.visible = 'false';
+    if (hadFocus) focusNextAfter(banner);
+  }
+
   // Memory Monitor: Track memory usage and graceful degradation
   // Will be connected to render controller after WASM init
   // Note: Monitor is initialized here and callbacks fire on state changes
@@ -1212,8 +1238,10 @@ async function initApp() {
    * Update memory UI elements based on current state
    * @param {string} state - Memory state (normal, warning, critical, emergency)
    * @param {Object} usage - Memory usage info
+   * @param {boolean} [previewTurnedOff] - this change turned automatic
+   *   preview off
    */
-  function updateMemoryUI(state, usage) {
+  function updateMemoryUI(state, usage, previewTurnedOff = false) {
     const badge = document.getElementById('memoryStatusBadge');
     const badgeText = document.getElementById('memoryStatusText');
     const banner = document.getElementById('memoryBanner');
@@ -1236,21 +1264,37 @@ async function initApp() {
 
     // Update banner for critical/emergency states
     if (state === 'critical' || state === 'emergency') {
+      // Nothing to turn off when automatic preview is off already.
+      const turnOff = document.getElementById('memoryBannerDisableAuto');
+      if (turnOff) turnOff.hidden = !autoPreviewEnabled;
       banner.dataset.state = state;
       banner.dataset.visible = 'true';
 
       if (bannerText) {
         if (state === 'emergency') {
-          bannerText.textContent =
-            'Critical memory usage! Auto-preview disabled. Please save your work immediately.';
+          bannerText.textContent = previewTurnedOff
+            ? 'Critical memory usage! Auto-preview disabled. Please save your work immediately.'
+            : 'Critical memory usage! Please save your work immediately.';
         } else {
           bannerText.textContent =
             'High memory usage detected. Consider reducing model complexity or saving your work.';
         }
       }
     } else {
-      banner.dataset.visible = 'false';
+      closeMemoryBanner();
     }
+  }
+
+  let memoryTurnedPreviewOff = false;
+
+  /**
+   * After a drawing that took much memory, with the preview quality on Auto:
+   * the previews of the next two minutes are drawn in Fast.
+   */
+  function drawFastForAWhile() {
+    if (previewQualityMode !== 'auto') return;
+    autoPreviewHints.forceFastUntil = Date.now() + AUTO_PREVIEW_FORCE_FAST_MS;
+    adaptivePreviewMemo = { key: null, info: null };
   }
 
   const _memoryMonitor = initMemoryMonitor({
@@ -1261,21 +1305,24 @@ async function initApp() {
     onCritical: (usage) => {
       console.log(`[Memory] Critical state: ${usage.heapMB}MB`);
       updateMemoryUI('critical', usage);
+      drawFastForAWhile();
     },
     onEmergency: (usage) => {
       console.log(`[Memory] Emergency state: ${usage.heapMB}MB`);
-      updateMemoryUI('emergency', usage);
-      _announceError(
-        `Memory emergency: usage at ${usage.heapMB} megabytes. Auto-preview has been disabled.`
-      );
-      // Disable auto-preview at emergency level
-      if (typeof autoPreviewUserEnabled !== 'undefined') {
+      // Once a visit: a person who turns automatic preview on again has
+      // decided. Their saved choice is not touched.
+      const turnOff = autoPreviewEnabled && !memoryTurnedPreviewOff;
+      if (turnOff) {
+        memoryTurnedPreviewOff = true;
         autoPreviewUserEnabled = false;
-        const autoPreviewToggle = document.getElementById('autoPreviewToggle');
-        if (autoPreviewToggle) {
-          autoPreviewToggle.checked = false;
-        }
+        autoPreviewEnabled = false;
+        autoPreviewController?.setEnabled(false, 'user');
+        const toggle = document.getElementById('autoPreviewToggle');
+        if (toggle) toggle.checked = false;
       }
+      // The banner is an alert: it speaks for itself, so nothing else does.
+      updateMemoryUI('emergency', usage, turnOff);
+      drawFastForAWhile();
     },
     onRecovery: (usage) => {
       console.log(`[Memory] Recovered to normal: ${usage.heapMB}MB`);
@@ -1289,10 +1336,7 @@ async function initApp() {
   // Memory banner action handlers
   document
     .getElementById('memoryBannerDismiss')
-    ?.addEventListener('click', () => {
-      const banner = document.getElementById('memoryBanner');
-      if (banner) banner.dataset.visible = 'false';
-    });
+    ?.addEventListener('click', closeMemoryBanner);
 
   document.getElementById('memoryBannerSave')?.addEventListener('click', () => {
     // This banner tells the user to save immediately, so the button has to
@@ -1404,9 +1448,6 @@ async function initApp() {
   let previewStatusBar = null;
   let previewStatusText = null;
   let previewStatusStats = null;
-
-  // CRITICAL: Declare memoryPollInterval early to avoid TDZ in startMemoryPolling()
-  let memoryPollInterval = null;
 
   // CRITICAL: Import validation constants early to avoid TDZ in handleFile()
   let FILE_SIZE_LIMITS = null;
@@ -3668,8 +3709,13 @@ async function initApp() {
     // After the unblock, so the mode switch's announcement is not silenced
     // by the aria-hidden #app subtree. The controller persists the choice
     // through its own preference storage.
+    // An earlier visit may have left Classic on, so the other choice is a
+    // switch as well.
+    const uiMode = getUIModeController();
     if (uiChoice === 'classic') {
-      getUIModeController().switchMode('classic');
+      uiMode.switchMode('classic');
+    } else if (uiMode.getMode() === 'classic') {
+      uiMode.toggleClassic();
     }
     if (firstVisitReadyResolvers.length > 0) {
       const resolvers = firstVisitReadyResolvers.splice(0);
@@ -4676,9 +4722,9 @@ async function initApp() {
               label: 'Export Quality',
               items: [
                 { label: 'Model default', value: 'model' },
-                { label: 'Low (fast)', value: 'low' },
-                { label: 'Medium (balanced)', value: 'medium' },
-                { label: 'High (smooth)', value: 'high' },
+                { label: 'Smoother', value: 'low' },
+                { label: 'Smoother still', value: 'medium' },
+                { label: 'Smoothest', value: 'high' },
               ].map((opt) => ({
                 type: 'radio',
                 label: opt.label,
@@ -4719,14 +4765,24 @@ async function initApp() {
     getPreviewManager: () => previewManager,
     getErrorLogPanel: () => errorLogPanel,
     onJumpToLine: (file, line) => {
+      // The editor holds the main file: a line of another one is not in it.
+      const { projectFiles, mainFilePath } = stateManager.getState();
+      const named = String(file || '').replace(/\\/g, '/');
+      const inAnother = [...(projectFiles?.keys() ?? [])].some(
+        (path) =>
+          path !== mainFilePath &&
+          (named === path || named.endsWith(`/${path}`))
+      );
+      if (inAnother) return false;
+
       const modeManager = getModeManager();
       const editor = modeManager?.getEditorInstance?.();
       if (editor && (modeManager.isExpertMode?.() || isEditorOnScreen())) {
-        if (editor.revealLineInCenter) editor.revealLineInCenter(line);
-        if (editor.setPosition)
-          editor.setPosition({ lineNumber: line, column: 1 });
-        if (editor.focus) editor.focus();
+        editor.setCursorPosition(line, 1);
+        editor.scrollToLine(line);
+        editor.focus();
       }
+      return true;
     },
     onFontSizeChange: (size) => {
       const modeManager = getModeManager();
@@ -5554,8 +5610,8 @@ async function initApp() {
         },
       },
       {
-        // No render needed: this one restores the default pose rather than
-        // framing anything, so it is the way back from a lost camera.
+        // No render needed: without a model it restores the startup pose, so
+        // it is the way back from a lost camera.
         type: 'action',
         label: 'Reset View',
         shortcutAction: 'resetView',
@@ -6227,6 +6283,13 @@ async function initApp() {
       : null
   );
 
+  setModelFileReader((path) => {
+    const { projectFiles } = stateManager.getState();
+    return projectFiles
+      ? resolveProjectFile(projectFiles, path)?.content
+      : null;
+  });
+
   setDraftRenderer((paramName, value, extra) => {
     if (!autoPreviewController) return;
     const state = stateManager.getState();
@@ -6341,8 +6404,9 @@ async function initApp() {
         designName,
         colourNames,
         onProgress: (done, total, label) => {
-          if (!label) return;
-          const line = EXPORT_STRINGS.step(done, total, label);
+          const line = label
+            ? EXPORT_STRINGS.step(done, total, label)
+            : EXPORT_STRINGS.packing;
           updateStatus(line);
           announceImmediate(line);
         },
@@ -6558,31 +6622,11 @@ async function initApp() {
         () => stateManager.getState().uploadedFile?.name || null
       );
 
-      // Set up memory warning callback
-      renderController.setMemoryWarningCallback((memoryInfo) => {
-        console.warn(
-          `[Memory] High usage: ${memoryInfo.usedMB} MB allocated to the OpenSCAD engine`
-        );
-        // Update memory indicator
-        updateMemoryIndicator(memoryInfo);
-        // Feed into MemoryMonitor for badge updates
-        const monitor = _getMemoryMonitor();
-        if (monitor) {
-          monitor.updateFromWorker(memoryInfo);
-        }
-        showMemoryWarning(memoryInfo);
-        if (previewQualityMode === 'auto') {
-          autoPreviewHints.forceFastUntil =
-            Date.now() + AUTO_PREVIEW_FORCE_FAST_MS;
-          adaptivePreviewMemo = { key: null, info: null };
-          if (autoPreviewController) {
-            autoPreviewController.clearPreviewCache();
-            const state = stateManager.getState();
-            if (state?.uploadedFile) {
-              autoPreviewController.onParameterChange(state.parameters);
-            }
-          }
-        }
+      // The engine's memory, read once after each render. The monitor says
+      // when a level is passed; the figure is written either way.
+      renderController.setMemoryCallback((memoryInfo) => {
+        const state = _memoryMonitor?.updateFromWorker(memoryInfo);
+        updateMemoryIndicator(memoryInfo, state);
       });
 
       // Handle capability detection - notify user about performance limitations
@@ -6649,8 +6693,16 @@ async function initApp() {
         // Expose WASM readiness as a DOM attribute so E2E tests
         // can wait for it without race-prone overlay checks.
         document.body.setAttribute('data-wasm-ready', 'true');
+        // Now that nothing waits for the network any more: the examples and
+        // the parts of the app not opened yet, for use without a connection.
+        if (import.meta.env.PROD) {
+          navigator.serviceWorker?.ready
+            .then(askToKeepForOffline)
+            .catch((error) => {
+              console.warn('[PWA] Files not kept for offline use yet:', error);
+            });
+        }
         // Start memory usage polling
-        startMemoryPolling();
         return true;
       } catch (error) {
         console.error('Failed to initialize OpenSCAD WASM:', error);
@@ -6773,185 +6825,28 @@ async function initApp() {
   }
 
   /**
-   * Show memory usage warning notification
-   * @param {Object} memoryInfo - Memory usage info from worker
+   * Write the engine's memory beside the preview's figures.
+   * @param {Object} memoryInfo - the worker's reading
+   * @param {string} [state] - the level it stands at
    */
-  function showMemoryWarning(memoryInfo) {
-    // Remove any existing warning
-    const existingWarning = document.getElementById('memoryWarning');
-    if (existingWarning) {
-      existingWarning.remove();
-    }
-
-    const warning = document.createElement('div');
-    warning.id = 'memoryWarning';
-    warning.className = 'memory-warning';
-    warning.setAttribute('role', 'alert');
-    warning.innerHTML = `
-      <div class="memory-warning-content">
-        <span class="memory-warning-icon">⚠️</span>
-        <div class="memory-warning-text">
-          <strong>High Memory Usage</strong>
-          <p>Memory allocated to the OpenSCAD engine: ${memoryInfo.usedMB} MB</p>
-          <p class="memory-warning-hint">
-            This warning is about the OpenSCAD engine’s allocated memory (it may stay high until the engine is restarted).
-            If you also see an error like “produces no geometry”, fix that first. Memory may not be the cause.
-          </p>
-          <div class="memory-warning-actions" role="group" aria-label="Memory warning actions">
-            <button type="button" class="btn btn-sm btn-outline" data-action="preview-fast">
-              Use Fast preview
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="export-low">
-              Set Export quality: Low
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="focus-resolution">
-              Find resolution setting
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" data-action="restart-engine">
-              Restart engine
-            </button>
-          </div>
-        </div>
-        <button class="btn btn-sm btn-outline memory-warning-dismiss" aria-label="Dismiss warning">×</button>
-      </div>
-    `;
-
-    document.body.appendChild(warning);
-
-    // Handle dismiss
-    warning
-      .querySelector('.memory-warning-dismiss')
-      .addEventListener('click', () => {
-        warning.remove();
-      });
-
-    // Action buttons
-    warning.addEventListener('click', async (e) => {
-      const btn = e.target?.closest?.('button[data-action]');
-      if (!btn) return;
-      const action = btn.dataset.action;
-
-      if (action === 'preview-fast') {
-        const select = document.getElementById('previewQualitySelect');
-        if (select) {
-          select.value = 'fast';
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          updateStatus('Preview quality set to Fast', 'success');
-        }
-      } else if (action === 'export-low') {
-        setExportQualityMode('low');
-        updateStatus('Export quality set to Low', 'success');
-      } else if (action === 'focus-resolution') {
-        const candidates = [
-          '$fn',
-          'smoothness_of_circles_and_arcs',
-          '$fa',
-          '$fs',
-        ];
-        let found = false;
-        for (const name of candidates) {
-          const res = focusParameter(name);
-          if (res.found) {
-            updateStatus(`Adjust "${name}" to reduce resolution`, 'info');
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
-          updateStatus(
-            'Try searching parameters for “$fn”, “smoothness”, “resolution”, or “quality”.',
-            'info'
-          );
-        }
-      } else if (action === 'restart-engine') {
-        try {
-          if (renderController) {
-            updateStatus('Restarting engine...', 'info');
-            await renderController.restart();
-            updateStatus('Engine restarted. Try generating again.', 'success');
-          }
-        } catch (err) {
-          console.error('Failed to restart engine:', err);
-          updateStatus(
-            'Could not restart engine. Try refreshing the page.',
-            'error'
-          );
-        }
-      }
-    });
-
-    // Auto-dismiss after 15 seconds
-    setTimeout(() => {
-      if (warning.parentElement) {
-        warning.remove();
-      }
-    }, 15000);
-  }
-
-  /**
-   * Provide actionable guidance for configuration-dependent “no geometry” errors.
-   * Returns true if it handled the error.
-   */
-  function updateMemoryIndicator(memoryInfo) {
+  function updateMemoryIndicator(memoryInfo, state = _MemoryState.NORMAL) {
     const indicator = document.getElementById('memoryIndicator');
     const text = document.getElementById('memoryText');
-
     if (!indicator || !memoryInfo) return;
 
-    // The indicator is a polite live region and NVDA says its tooltip
-    // whenever it is written, so a poll that finds the same value must leave
-    // the text, the classes and the tooltip untouched.
-    if (indicator.classList.contains('hidden')) {
-      indicator.classList.remove('hidden');
-    }
-
     const usedMB = memoryInfo.usedMB || 0;
-    const label = `${usedMB} MB`;
-    if (text && text.textContent !== label) {
-      text.textContent = label;
-    }
-
-    // No fictional percent. Warning state is driven by an absolute-MB
-    // threshold so the indicator turns "warning" only when the WASM heap
-    // buffer is genuinely large. The MemoryMonitor decides the badge
-    // separately via memoryInfo.usedMB.
-    indicator.classList.toggle('critical', usedMB >= 950);
-    indicator.classList.toggle('warning', usedMB >= 819 && usedMB < 950);
+    const high = state === _MemoryState.WARNING;
+    const veryHigh =
+      state === _MemoryState.CRITICAL || state === _MemoryState.EMERGENCY;
+    if (text) text.textContent = `${usedMB} MB`;
+    indicator.classList.remove('hidden');
+    indicator.classList.toggle('critical', veryHigh);
+    indicator.classList.toggle('warning', high);
 
     const tips = [`${usedMB} MB allocated to the OpenSCAD engine`];
-    if (usedMB >= 950) {
-      tips.unshift('Memory very high. Consider refreshing');
-    } else if (usedMB >= 819) {
-      tips.unshift('Memory usage elevated');
-    }
-    const tip = tips.join('\n');
-    if (indicator.title !== tip) {
-      indicator.title = tip;
-    }
-  }
-
-  // memoryPollInterval is declared at the top of initApp() to avoid TDZ
-  function startMemoryPolling() {
-    if (memoryPollInterval) return;
-
-    memoryPollInterval = setInterval(async () => {
-      if (renderController && renderController.ready) {
-        try {
-          const memoryInfo = await renderController.getMemoryUsage();
-          if (memoryInfo && memoryInfo.available !== false) {
-            updateMemoryIndicator(memoryInfo);
-            // Feed worker memory data into the MemoryMonitor so the
-            // badge reflects actual WASM heap, not main-thread JS heap.
-            const monitor = _getMemoryMonitor();
-            if (monitor) {
-              monitor.updateFromWorker(memoryInfo);
-            }
-          }
-        } catch (_e) {
-          // Silently ignore polling errors
-        }
-      }
-    }, 10000);
+    if (veryHigh) tips.unshift('Memory usage very high');
+    else if (high) tips.unshift('Memory usage elevated');
+    indicator.title = tips.join('\n');
   }
 
   function handleConfigDependencyError(error) {
@@ -7597,15 +7492,7 @@ async function initApp() {
     const closeRecoveryBanner = () => {
       const hadFocus = recoveryBanner.contains(document.activeElement);
       recoveryBanner.classList.add('hidden');
-      if (!hadFocus) return;
-      // On to the next control rather than the page body.
-      getFocusableElements(document.body)
-        .find(
-          (el) =>
-            recoveryBanner.compareDocumentPosition(el) &
-            Node.DOCUMENT_POSITION_FOLLOWING
-        )
-        ?.focus();
+      if (hadFocus) focusNextAfter(recoveryBanner);
     };
     document
       .getElementById('recoveryBannerAutoPreview')
@@ -7853,9 +7740,6 @@ async function initApp() {
   const modelColorPicker = document.getElementById('modelColorPicker');
   const modelColorReset = document.getElementById('modelColorReset');
   const modelColorEnabled = document.getElementById('modelColorEnabled');
-  const modelColorPickerWrapper = modelColorPicker?.closest(
-    '.model-color-picker'
-  );
 
   // Load saved state
   const savedModelColor = readScopedPref(STORAGE_KEY_MODEL_COLOR);
@@ -7867,8 +7751,8 @@ async function initApp() {
   }
 
   const updatePickerDisabledState = (enabled) => {
-    if (modelColorPickerWrapper) {
-      modelColorPickerWrapper.classList.toggle('disabled', !enabled);
+    for (const control of [modelColorPicker, modelColorReset]) {
+      if (control) control.disabled = !enabled;
     }
   };
 
@@ -7954,9 +7838,6 @@ async function initApp() {
   const modelAppearanceEnabled = document.getElementById(
     'modelAppearanceEnabled'
   );
-  const modelAppearanceSlidersWrapper = document.querySelector(
-    '.model-appearance-sliders'
-  );
 
   // Restore persisted values
   const savedOpacity = readScopedPref(STORAGE_KEY_MODEL_OPACITY);
@@ -7981,8 +7862,13 @@ async function initApp() {
   }
 
   const updateAppearanceSlidersDisabledState = (enabled) => {
-    if (modelAppearanceSlidersWrapper) {
-      modelAppearanceSlidersWrapper.classList.toggle('disabled', !enabled);
+    for (const control of [
+      modelOpacityInput,
+      brightnessInput,
+      contrastInput,
+      resetAppearanceBtn,
+    ]) {
+      if (control) control.disabled = !enabled;
     }
   };
 
@@ -11498,6 +11384,15 @@ if (rounded) {
       });
     }
 
+    // On a phone the code editor is a sheet; a drag sets its height, '' gives
+    // it back to the stylesheet.
+    const setSheetHeight = (height) => {
+      const paramPanel = expertModePanel.closest('.param-panel');
+      if (!paramPanel) return;
+      paramPanel.style.height = height;
+      paramPanel.style.maxHeight = height;
+    };
+
     // Mobile: collapse toggle for bottom-sheet expert panel
     const expertCollapseBtn = document.getElementById('expertModeCollapseBtn');
     if (expertCollapseBtn) {
@@ -11510,9 +11405,7 @@ if (rounded) {
           'aria-label',
           isCollapsed ? 'Expand code editor' : 'Collapse code editor'
         );
-        // Clear any inline height set by drag resize
-        const paramPanel = expertModePanel.closest('.param-panel');
-        if (paramPanel) paramPanel.style.maxHeight = '';
+        setSheetHeight('');
       });
     }
 
@@ -11549,7 +11442,7 @@ if (rounded) {
             maxH,
             Math.max(minH, dragStartHeight + deltaY)
           );
-          paramPanel.style.maxHeight = `${newHeight}px`;
+          setSheetHeight(`${newHeight}px`);
           // Auto-uncollapse when dragging past minimum
           if (
             newHeight > 80 &&
@@ -11576,7 +11469,7 @@ if (rounded) {
         // Snap to collapsed if dragged very small
         if (paramPanel.offsetHeight < 80) {
           expertModePanel.classList.add('expert-mode-collapsed');
-          paramPanel.style.maxHeight = '';
+          setSheetHeight('');
           if (expertCollapseBtn) {
             expertCollapseBtn.setAttribute('aria-expanded', 'false');
             expertCollapseBtn.setAttribute('aria-label', 'Expand code editor');
@@ -11589,8 +11482,7 @@ if (rounded) {
     modeManager.subscribe((newMode) => {
       if (newMode === 'standard') {
         expertModePanel.classList.remove('expert-mode-collapsed');
-        const paramPanel = expertModePanel.closest('.param-panel');
-        if (paramPanel) paramPanel.style.maxHeight = '';
+        setSheetHeight('');
         if (expertCollapseBtn) {
           expertCollapseBtn.setAttribute('aria-expanded', 'true');
           expertCollapseBtn.setAttribute('aria-label', 'Collapse code editor');
@@ -13598,10 +13490,14 @@ if (rounded) {
     'publishShareLinkContainer'
   );
   const publishShareLink = document.getElementById('publishShareLink');
+  const publishAddressNote = document.getElementById('publishAddressNote');
   const copyShareLinkBtn = document.getElementById('copyShareLinkBtn');
 
   /**
-   * Generate a forge-manifest.json from the current project state.
+   * Generate a forge-manifest.json from the current project state: the one the
+   * dialog shows and the one in the downloaded archive. It names the files one
+   * by one, also when the project came as a ZIP, because the dialog's steps
+   * host them that way.
    * @returns {Object} Manifest object
    */
   function generateManifestFromProject() {
@@ -13617,6 +13513,7 @@ if (rounded) {
         .getRegistry()
         .filter((p) => p.defaultHiddenInBasic)
         .map((p) => p.id),
+      asBundle: false,
     });
   }
 
@@ -13887,7 +13784,9 @@ if (rounded) {
     }
     if (publishRepoUrl) {
       publishRepoUrl.value = '';
+      publishRepoUrl.removeAttribute('aria-invalid');
     }
+    if (publishAddressNote) publishAddressNote.textContent = '';
     if (publishIncludeSettings) {
       publishIncludeSettings.checked = false;
     }
@@ -13934,18 +13833,13 @@ if (rounded) {
     // Generate shareable link when repo URL changes
     if (publishRepoUrl && publishShareLink && publishShareLinkContainer) {
       const composeShareLink = () => {
-        let baseUrl = publishRepoUrl.value.trim();
-        if (!baseUrl) {
+        const { base } = readPublishAddress(publishRepoUrl.value);
+        if (!base) {
           publishShareLinkContainer.classList.add('hidden');
           return;
         }
 
-        // Ensure trailing slash
-        if (!baseUrl.endsWith('/')) {
-          baseUrl += '/';
-        }
-
-        const manifestUrl = `${baseUrl}forge-manifest.json`;
+        const manifestUrl = `${base}forge-manifest.json`;
         const forgeBase = window.location.origin + window.location.pathname;
         // The same serializer the address bar uses, so a copied link and the
         // address bar can never mean different things.
@@ -13958,7 +13852,27 @@ if (rounded) {
         publishShareLinkContainer.classList.remove('hidden');
       };
 
-      publishRepoUrl.addEventListener('input', composeShareLink);
+      // The words about an address wait until typing pauses: half an address
+      // is wrong at every key.
+      let noteTimer = null;
+      const sayAddressNote = () => {
+        clearTimeout(noteTimer);
+        const { base, note } = readPublishAddress(publishRepoUrl.value);
+        if (publishAddressNote && publishAddressNote.textContent !== note) {
+          publishAddressNote.textContent = note;
+        }
+        if (note && !base) {
+          publishRepoUrl.setAttribute('aria-invalid', 'true');
+        } else {
+          publishRepoUrl.removeAttribute('aria-invalid');
+        }
+      };
+      publishRepoUrl.addEventListener('input', () => {
+        composeShareLink();
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(sayAddressNote, 700);
+      });
+      publishRepoUrl.addEventListener('change', sayAddressNote);
       if (publishIncludeSettings) {
         publishIncludeSettings.addEventListener('change', composeShareLink);
       }
@@ -13977,22 +13891,7 @@ if (rounded) {
         }
 
         try {
-          const uiModeController = getUIModeController();
-          // asBundle: false - the archive ships the project unpacked beside
-          // its manifest, so the manifest has to name loose files even when
-          // the project itself arrived as a ZIP.
-          const manifest = buildProjectManifest({
-            uploadName: state.uploadedFile?.name || 'design.scad',
-            mainFilePath: state.mainFilePath,
-            projectFiles: state.projectFiles,
-            presetName: state.currentPresetName,
-            uiModePrefs: uiModeController.getPreferencesForExport(),
-            registryHiddenDefaults: uiModeController
-              .getRegistry()
-              .filter((panel) => panel.defaultHiddenInBasic)
-              .map((panel) => panel.id),
-            asBundle: false,
-          });
+          const manifest = generateManifestFromProject();
 
           const provenance = buildProvenance({
             manifestUrl: state.manifestOrigin?.url || null,
@@ -16113,7 +16012,13 @@ if (rounded) {
    */
   function updateConsoleOutput(output, { append = false } = {}) {
     if (!output || output.trim() === '') return;
-    const normalizedOutput = normalizeOpenSCADConsoleOutput(output);
+    const { uploadedFile, parameters } = stateManager.getState();
+    const normalizedOutput = [
+      normalizeOpenSCADConsoleOutput(output),
+      ...(append ? [] : fontNotes(uploadedFile?.content, parameters)),
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     if (!append) {
       // Append-only log (desktop parity): mark a new render section instead
@@ -17536,6 +17441,10 @@ if (rounded) {
 
   startupDone = true;
   if (!firstVisitBlocking) restorePendingDraft();
+
+  // public/early-input.js held the last press or file made before now.
+  window.forgeEarlyInput?.listening();
+  waitForFirstVisitAcceptance().then(() => window.forgeEarlyInput?.release());
 }
 
 // Library UI Rendering

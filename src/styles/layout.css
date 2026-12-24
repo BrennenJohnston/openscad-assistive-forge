@@ -2103,17 +2103,16 @@ body[data-app-surface='welcome'] #uiModeToggle {
 /*
  * No memory bar: the WASM runtime does not expose a real memory limit, so
  * a percentage would be invented. The indicator shows an absolute MB value
- * only; the warning/critical classes color the text when the absolute heap
- * exceeds the threshold.
+ * only; the warning/critical classes color it at the memory monitor's levels.
  */
 
-/* Warning state (~819 MB+ allocated) */
+/* The monitor's warning level */
 .memory-indicator.warning .memory-mb,
 .memory-indicator.warning .memory-text {
   color: var(--color-warning, #ffc107);
 }
 
-/* Critical state (~950 MB+ allocated) */
+/* The monitor's critical level and above */
 .memory-indicator.critical .memory-mb,
 .memory-indicator.critical .memory-text {
   color: var(--color-error, #dc3545);
@@ -3705,9 +3704,11 @@ body[data-mobile-toolbar='relocated']
 
 /* Hide utility buttons in focus mode, except the focus mode toggle itself */
 /* Uses :has() selector - well supported in modern browsers */
+/* They keep their room: without it Full Screen slides aside, and a second
+   press in the same place lands on another button. */
 #app:has(.main-interface.focus-mode) .workflow-actions #featuresGuideBtn,
 #app:has(.main-interface.focus-mode) .header-content > #clearFileBtn {
-  display: none;
+  visibility: hidden;
 }
 
 /* Focus mode button state */
@@ -5241,6 +5242,12 @@ body[data-mobile-toolbar='relocated']
     width: calc(var(--size-touch-target) * 2 + var(--space-xs));
   }
 
+  /* Each at the touch size: a share of a row that wraps is all of it. */
+  :root .camera-drawer-views-grid .camera-drawer-btn {
+    width: var(--size-touch-target);
+    height: var(--size-touch-target);
+  }
+
   :root .ascii-drawer-body .hfm-slider-section {
     flex-direction: column;
     align-items: stretch;
@@ -5302,6 +5309,13 @@ body[data-mobile-toolbar='relocated']
 }
 
 @media (min-width: 768px) and (orientation: landscape) and (max-height: 500px) and ((pointer: coarse) or (max-width: 767px)) {
+  /* The preview's floor is taller than two rows of buttons leave here: the
+     foot of the model's picture would run on under the Generate bar. */
+  .preview-content .preview-container,
+  .preview-canvas-section {
+    min-height: 0;
+  }
+
   /* Open, the camera panel lies over the preview's right edge, see-through,
      and its closed strip's place is kept, so the preview keeps its width. */
   .main-interface {
@@ -5343,15 +5357,21 @@ body[data-mobile-toolbar='relocated']
    full viewport width.
    ============================================================================ */
 @media (max-width: 767px) {
-  /* The code editor's sheet, over the bottom bar */
+  /* The code editor's sheet, from the bottom bar up. Its height is set, not
+     only capped, or a short file would leave the code three lines high; and
+     the room the Customizer keeps under its parameters (drawer-controller.js)
+     is no use under code. */
   .param-panel:has(.expert-mode-panel.active) {
     top: auto;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--actions-bar-reserved, var(--actions-bar-collapsed-offset));
     width: 100%;
+    height: 40vh;
+    height: 40dvh;
     max-height: 40vh;
     max-height: 40dvh;
+    padding-bottom: 0 !important;
     transform: none;
     visibility: visible;
     border-right: none;
@@ -5360,7 +5380,17 @@ body[data-mobile-toolbar='relocated']
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
     z-index: calc(var(--z-index-modal-backdrop) + 10);
     overflow: hidden;
-    transition: max-height var(--motion-base) ease;
+    transition:
+      height var(--motion-base) ease,
+      max-height var(--motion-base) ease;
+  }
+
+  /* The Customizer's tint and grip belong to its panel; behind the code
+     editor they would only dim the preview. */
+  :root
+    .main-interface:has(.expert-mode-panel.active)
+    :is(.customizer-glass, .customizer-width-grip) {
+    display: none !important;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -5424,16 +5454,69 @@ body[data-mobile-toolbar='relocated']
   }
 }
 
-/* A phone held sideways, from 768 px wide, with the Customizer column open
-   beside the preview: the Preview Settings row is too narrow for its menus
-   and its buttons together, so it wraps, the menus on the first line and
-   the buttons on a line of their own, and the closed drawer grows to hold
-   both lines, so no menu lies under a button. With the column closed, on a
-   phone upright, and in the Alt View (whose row is set on its own) the row
-   stays one line as before. */
+/* Held sideways, a sheet across the bottom leaves the code one line: the
+   editor takes the Customizer's place, a column beside the preview from the
+   settings row down to the bar. */
+@media (max-width: 767px) and (orientation: landscape) and (max-height: 500px) {
+  .param-panel:has(.expert-mode-panel.active) {
+    top: var(--phone-drawer-top, 0px);
+    right: auto;
+    width: min(50vw, 360px);
+    height: auto !important;
+    max-height: none !important;
+    border-top: none;
+    border-right: 1px solid var(--color-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .param-panel:has(.expert-mode-panel.expert-mode-collapsed) {
+    bottom: auto;
+  }
+
+  .expert-mode-panel.active .expert-mode-drag-handle {
+    display: none;
+  }
+
+  .expert-mode-panel.active .expert-mode-header {
+    justify-content: flex-end;
+    padding: var(--space-xs) var(--space-sm);
+  }
+
+  .expert-mode-panel.active .expert-mode-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .main-interface:has(.expert-mode-panel.active) .preview-panel {
+    padding-bottom: var(
+      --actions-bar-reserved,
+      var(--actions-bar-collapsed-offset)
+    ) !important;
+  }
+
+  .main-interface:has(.expert-mode-panel.active:not(.expert-mode-collapsed))
+    .preview-canvas-section {
+    margin-left: min(50vw, 360px);
+  }
+}
+
+/* A phone held sideways, from 768 px wide, with the Customizer or the Camera
+   column open beside the preview: the Preview Settings row is too narrow for
+   its menus and its buttons together, so it wraps, the menus on the first
+   line and the buttons on a line of their own, and the closed drawer grows
+   to hold both lines, so no menu lies under a button. With both columns
+   closed, on a phone upright, and in the Alt View (whose row is set on its
+   own) the row stays one line as before. */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) {
   :root:not([data-ui-variant='mono'])
-    body[data-menu-bar='settings-row']:has(#paramPanel:not(.collapsed))
+    body[data-menu-bar='settings-row']:has(
+      :is(#paramPanel, #cameraPanel):not(.collapsed)
+    )
     .preview-drawer-header {
     flex-wrap: wrap;
     height: auto;
@@ -5441,10 +5524,292 @@ body[data-mobile-toolbar='relocated']
   }
 
   :root:not([data-ui-variant='mono'])
-    body[data-menu-bar='settings-row']:has(#paramPanel:not(.collapsed))
+    body[data-menu-bar='settings-row']:has(
+      :is(#paramPanel, #cameraPanel):not(.collapsed)
+    )
     .preview-info-section.preview-drawer-collapsed {
     height: auto;
     max-height: none;
     min-height: var(--drawer-header-height);
+  }
+}
+
+/* Beside the Camera column the row fits on one line once Full Screen and Help
+   are icons, as they are on a phone upright; their names stay the same. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) and (max-width: 940px) {
+  body[data-menu-bar='settings-row']:has(#cameraPanel:not(.collapsed))
+    .preview-drawer-header {
+    column-gap: var(--space-2xs);
+  }
+
+  body[data-menu-bar='settings-row']:has(#cameraPanel:not(.collapsed))
+    .preview-drawer-header
+    .workflow-actions
+    .btn-text {
+    display: none;
+  }
+}
+
+/* ============================================================================
+   A window as low as a few rows of buttons
+   ============================================================================
+   A page zoomed to 250 % and more (1280 x 720 at 400 % is 320 x 180) has no
+   room for rows that stay and boxes that scroll inside them: what was left
+   for the parameters or the model was one line high, or none. Here the app
+   is one page that scrolls: its rows wrap, and the Customizer, the preview
+   and the buttons stand one below the other at their full size.
+   ============================================================================ */
+@media (max-height: 300px) and (max-width: 767px),
+  (max-height: 480px) and (max-width: 480px) {
+  html {
+    scroll-padding: var(--space-md) 0;
+  }
+
+  body {
+    overflow-y: auto;
+  }
+
+  #app,
+  .app-main,
+  .main-interface,
+  .welcome-screen,
+  .preview-panel,
+  .preview-content {
+    overflow: visible;
+  }
+
+  #app {
+    height: auto;
+  }
+
+  .app-main,
+  .main-interface,
+  .welcome-screen,
+  .preview-panel,
+  .preview-content {
+    flex: none;
+    min-height: 0;
+  }
+
+  .main-interface {
+    flex-direction: column;
+  }
+
+  .header-content,
+  .header-controls,
+  .preview-drawer-header > #toolbarMenuBar {
+    flex-wrap: wrap;
+  }
+
+  :root .header-content {
+    gap: var(--space-sm);
+  }
+
+  .app-tagline {
+    display: none;
+  }
+
+  .workflow-progress,
+  :root .update-banner {
+    position: static;
+  }
+
+  :root .memory-banner {
+    max-height: 50vh;
+    max-height: 50svh;
+    overflow-y: auto;
+  }
+
+  :root body .preview-drawer-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--drawer-header-height);
+  }
+
+  :root .preview-info-section.preview-drawer-collapsed,
+  :root .preview-info-section.preview-drawer-expanded {
+    position: static;
+    flex: none;
+    height: auto !important;
+    max-height: none;
+  }
+
+  :root body #previewInfoContent {
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible;
+  }
+
+  :root body .param-panel {
+    position: static;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    transform: none;
+    border-right: none;
+  }
+
+  :root body .param-panel:not(.drawer-open, :has(.expert-mode-panel.active)) {
+    display: none;
+  }
+
+  :root .param-panel .panel-header {
+    position: static;
+  }
+
+  :root body .customizer-glass,
+  :root body .customizer-width-grip,
+  :root body .settings-height-grip {
+    display: none !important;
+  }
+
+  :root body .main-interface .preview-panel {
+    padding-bottom: 0 !important;
+  }
+
+  :root body .preview-panel .preview-canvas-section {
+    flex: none;
+    height: 80vh;
+    height: 80svh;
+    min-height: 180px;
+    margin-left: 0;
+  }
+
+  :root .preview-panel .preview-container {
+    min-height: 0;
+  }
+
+  :root .preview-panel .actions-bar {
+    position: static;
+    display: flex;
+    flex-flow: row wrap;
+  }
+
+  :root .actions-bar .camera-drawer {
+    flex: 1 1 0;
+    flex-direction: column;
+    width: auto;
+  }
+
+  :root .actions-bar .camera-drawer:not(.collapsed) {
+    flex-basis: 100%;
+  }
+
+  :root .camera-drawer:not(.collapsed) .camera-drawer-body {
+    position: static !important;
+    flex-flow: row wrap;
+    justify-content: center;
+    width: 100%;
+    max-height: none !important;
+    border-left: none;
+    box-shadow: none;
+    overflow: visible !important;
+  }
+
+  :root .camera-drawer-views-grid {
+    width: auto;
+  }
+
+  :root .actions-bar .actions-primary {
+    order: 1;
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  :root .expert-mode-header {
+    flex-wrap: wrap;
+  }
+
+  /* The code editor scrolls its own text, in a box that fits the window. */
+  :root .param-panel:has(.expert-mode-panel.active) {
+    width: 100%;
+    height: auto !important;
+    max-height: none !important;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  :root
+    .main-interface:has(.expert-mode-panel.active)
+    .preview-panel
+    .preview-canvas-section {
+    margin-left: 0;
+  }
+
+  :root .param-panel:has(.expert-mode-panel.active) .expert-mode-panel.active {
+    height: 90vh;
+    height: 90svh;
+    min-height: 240px;
+  }
+
+  :root
+    .param-panel:has(.expert-mode-panel.expert-mode-collapsed)
+    .expert-mode-panel.active {
+    height: auto;
+    min-height: 0;
+  }
+
+  :root .expert-mode-panel.active .expert-mode-drag-handle {
+    display: none;
+  }
+
+  /* A dialog scrolls as one: a title and buttons that stay would leave no
+     line for what is between them. */
+  :root :is(.modal, .preset-modal) {
+    padding: var(--space-xs);
+  }
+
+  :root :is(.modal-content, .preset-modal-content) {
+    display: block;
+    max-height: 100%;
+    padding: var(--space-md);
+    overflow-y: auto;
+  }
+
+  :root
+    :is(.modal-content, .preset-modal-content)
+    :is(.modal-body, .features-panel) {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  :root .first-visit-scroll-cue {
+    display: none;
+  }
+
+  /* The drawing editor scrolls past its buttons to a picture of a useful
+     height. */
+  :root .preview-canvas-section:has(#drawingEditorSurface:not([hidden])),
+  :root .preview-canvas-section:has(#mapReviewSurface:not([hidden])) {
+    height: 100vh;
+    height: 100svh;
+  }
+
+  :root .drawing-editor[data-short] .drawing-editor-toolbar-row--header {
+    flex-wrap: wrap;
+  }
+
+  :root .drawing-editor[data-short] .drawing-editor-toolbar-row--header .btn {
+    flex-shrink: 0;
+  }
+
+  :root
+    .drawing-editor[data-short]:not([data-view='charm'])
+    .drawing-editor-body {
+    flex: none;
+    height: 80vh;
+    height: 80svh;
+    min-height: 180px;
+  }
+}
+
+/* The camera's three groups side by side are 328 px wide with their usual
+   gaps, a little more than the narrowest window: the gaps give way. */
+@media (max-width: 340px) and (orientation: portrait) {
+  :root .camera-drawer:not(.collapsed) .camera-drawer-body {
+    gap: var(--space-2xs) 0;
+    padding-right: var(--space-2xs) !important;
+    padding-left: var(--space-2xs) !important;
   }
 }

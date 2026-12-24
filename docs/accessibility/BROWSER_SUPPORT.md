@@ -101,14 +101,16 @@ For the best experience with complex models, we recommend using a desktop browse
 
 ## Accessibility Support
 
-All supported browsers work with the following assistive technologies:
+The app is built for the screen readers below. What has been checked by
+listening, and what has not, is in the
+[Accessibility Guide](../guides/ACCESSIBILITY_GUIDE.md#configurations).
 
-| Screen Reader | Browser | Support Level |
-|---------------|---------|---------------|
-| NVDA | Chrome, Firefox, Edge | Full |
-| JAWS | Chrome, Edge | Full |
-| VoiceOver | Safari (macOS/iOS) | Full |
-| TalkBack | Chrome for Android | Partial |
+| Screen Reader | Browser |
+|---------------|---------|
+| NVDA | Chrome, Firefox, Edge |
+| JAWS | Chrome, Edge |
+| VoiceOver | Safari (macOS/iOS) |
+| TalkBack | Chrome for Android |
 
 ### Accessibility Fallback
 

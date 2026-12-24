@@ -586,14 +586,17 @@ test.describe('the three map types end to end', () => {
     // A picture this small converts by itself; a bigger one waits for Start.
     const start = page.locator('.trace-progress-start');
     const held = page.locator('#tactileMapDrawingHeld');
+    const waits = async () =>
+      (await start.isVisible()) &&
+      (await start.textContent()) === 'Start conversion';
     await expect
       .poll(
         async () =>
-          `${await start.textContent()} | ${await held.textContent()}`,
+          (await waits()) || /Your drawing: /.test(await held.textContent()),
         { timeout: 60000 }
       )
-      .toMatch(/Start conversion|Your drawing: /);
-    if ((await start.textContent()) === 'Start conversion') await start.click();
+      .toBe(true);
+    if (await waits()) await start.click();
     await expect(held).toHaveText(
       /^Your drawing: circuit\.svg, \d+ shapes?\.$/,
       { timeout: 60000 }
@@ -606,7 +609,8 @@ test.describe('the three map types end to end', () => {
     });
     expect(box).toBe('0 0 1200 960');
     await expect(page.locator('.ink-controls-summary').first()).toContainText(
-      /Enlarged to 1200 px wide first, so its lines stay smooth at [\d.]+ mm\./
+      /Enlarged to 1200 px wide first, so its lines stay smooth at [\d.]+ mm\./,
+      { timeout: 60000 }
     );
 
     // The door stands under the line that names the drawing; the drawing is

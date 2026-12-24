@@ -84,13 +84,13 @@ variables. `docs/guides/MANIFEST_SHARING_GUIDE.md` has the full recipe.
 
 Many keyguard designs need pixel coordinates from your tablet screenshot -- they tell the model where status bars, message bars, and command bars sit on your specific device.
 
-1. Open the **Image Measurement** panel in the preview settings area
-2. Click **Browse** or drag your screenshot onto the canvas
+1. Open **Image Measurement** near the top of the Customizer, or choose **Window > Image Measurement**
+2. Press **Browse** or drag your screenshot onto the canvas
 3. Check that the image dimensions match what you'd expect for your tablet
 4. Move the mouse (or use arrow keys) to position the crosshair on each boundary you need to measure
-5. Click **Copy Y** to grab the Y-coordinate, then click in the parameter field and paste
+5. Press **Copy Y** to copy the Y-coordinate, then go to the parameter's box and paste it
 
-**Keyboard shortcut**: Arrow keys move the crosshair 1 pixel at a time. Hold Shift for 10-pixel jumps. Press Enter to copy the Y coordinate.
+**Keyboard shortcut**: Arrow keys move the crosshair 1 pixel at a time. Hold Shift for 10-pixel jumps. Press Enter to pin the mark where it is.
 
 ### 3. Pixel vs. millimeter parameters
 
@@ -138,18 +138,18 @@ This gives you a full-colour comparison right in the browser -- no external vect
 
 ### 7. Generate and inspect
 
-Click **Generate STL** and wait for the preview (usually 10-30 seconds). Check:
+Press **Generate** and wait for the model (usually 10-30 seconds). Check:
 
 - Holes line up with the app's buttons
 - Rails are even around each opening
 - Status bar and message bar cutouts are positioned correctly
 - The overlay image (if enabled) matches up
 
-Use the **Snap Views** buttons (Top, Front, Side) for quick inspection angles.
+The **Top**, **Front** and **Right** buttons of the camera controls, or the same names in the **View** menu, turn the model to that side.
 
 ### 8. Save your work
 
-**Preset**: Click "Save Preset" in the Parameters panel. Use a descriptive name (e.g., "iPad10-TouchChat-8x6-ClientName").
+**Preset**: Press **+** (Add Preset) under **Presets** in the Customizer. Use a descriptive name (e.g., "iPad10-TouchChat-8x6-ClientName").
 
 **Share**: Copy Link in Presets gives a link that opens these settings; Import / Export in Presets saves your presets to a JSON file.
 
@@ -170,8 +170,8 @@ Typical print time: 2-6 hours depending on size.
 
 > This section is about exporting the keyguard you are customizing. If instead
 > you have a drawing FILE already - an SVG or DXF from another tool - and want
-> to tidy it up, that is the drawing editor, described under "Opening and
-> saving a DXF" in the Standard Mode Guide.
+> to tidy it up, that is the drawing editor; see
+> [Opening and saving a DXF](./STANDARD_MODE_GUIDE.md#opening-and-saving-a-dxf).
 
 
 Some keyguard projects support a **flat laser-cut version** as an alternative or
@@ -180,7 +180,7 @@ or plywood using a CNC laser cutter.
 
 **Step-by-step SVG/DXF export workflow:**
 
-1. **Set output format** -- In the Output Format dropdown (below the parameter panel),
+1. **Set output format** -- In the **Output** list at the foot of the Customizer,
    select **SVG** (for Inkscape / LightBurn) or **DXF** (for AutoCAD / LibreCAD).
    The app will show a "2D Export Workflow" guidance panel automatically.
 

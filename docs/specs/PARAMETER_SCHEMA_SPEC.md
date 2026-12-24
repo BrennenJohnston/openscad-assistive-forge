@@ -372,9 +372,14 @@ Some parameters should only be visible when other parameters have specific value
 **OpenSCAD Source (with comment hint):**
 ```scad
 utensil_handle_type = "circular";  // [rectangular, circular]
-// Only for circular handles:
+// Split the ring at its side @depends(utensil_handle_type==circular)
 add_split_in_side = "no";  // [yes, no]
 ```
+
+`!=` works as well, and `||` between conditions shows the parameter while one
+of them holds: `@depends(shape==cone || shape==tapered tube)`. The annotation
+is left out of the description. A group whose parameters are all hidden is
+hidden with them.
 
 **Schema Representation:**
 ```json

@@ -405,6 +405,28 @@ describe('the walks to choose from', () => {
       to: place(100, 0),
     });
     expect(options.map((o) => o.via)).toEqual(['Short Lane', 'Bow Lane']);
+    // A highway in a tunnel right under the first names no walk; a passage
+    // people walk through does.
+    const under = (tags) =>
+      walkOptions({
+        elements: [
+          ...paths.map((p) =>
+            p.id === 1 ? { ...p, tags: { highway: 'footway' } } : p
+          ),
+          way(
+            9,
+            { name: 'Under', tunnel: 'yes', ...tags },
+            line([
+              [0, 0.5],
+              [100, 0.5],
+            ])
+          ),
+        ],
+        from: place(0, 0),
+        to: place(100, 0),
+      }).map((o) => o.via);
+    expect(under({ highway: 'trunk' })).not.toContain('Under');
+    expect(under({ highway: 'footway' })).toContain('Under');
     expect(options[0].lengthM).toBeCloseTo(100, 0);
     expect(options[1].lengthM).toBeCloseTo(133.9, 0);
   });

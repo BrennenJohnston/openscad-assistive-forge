@@ -81,6 +81,23 @@ describe('feature names', () => {
     ]);
   });
 
+  it('never names a place by a street or railway in a tunnel under it', () => {
+    const [building, way, ...rest] = PLAN.features;
+    const stairs = PLAN.features.find((f) => f.class === 'stairs');
+    const tunnel = {
+      ...way,
+      id: 'tunnel',
+      name: 'State Route 99 Tunnel',
+      points: [stairs.at, [stairs.at[0] + 5, stairs.at[1]]],
+    };
+    const names = (buried) =>
+      featureNames([building, way, ...rest, { ...tunnel, buried }]);
+    expect(names(false)).toContain('Stairs near State Route 99 Tunnel');
+    expect(names(true)).toContain('Stairs near Husky Union Building');
+    // Its own row still says what it is.
+    expect(names(true)).toContain('State Route 99 Tunnel');
+  });
+
   it('gives the plain names, repeats uncounted, when asked', () => {
     expect(featureNames(PLAN.features, { counted: false })).toEqual([
       'Husky Union Building',
