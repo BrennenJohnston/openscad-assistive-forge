@@ -21,8 +21,6 @@ import {
   pathToString,
   shapeToPathArray,
   splitPath,
-  getPointAtLength,
-  getTotalLength,
   getPathBBox,
 } from 'svg-path-commander';
 import {
@@ -32,6 +30,8 @@ import {
   applyToPoint,
 } from 'transformation-matrix';
 import { offsetDrawing } from './flatten-rings.js';
+import { ringsToPathData, union } from './ring-geometry.js';
+import { strokeLoops } from './stroke-outline.js';
 import { LAYER_EMIT_CAP } from './svg-limits.js';
 import {
   polygonFromPathData,
@@ -262,97 +262,63 @@ function resolveColorToHex(fillValue) {
 }
 
 /**
- * Convert a stroked (unfilled) SVG path into a filled outline path.
+ * Points per curve of a drawn line: twice what a nesting bound needs. A line
+ * is often thinner than a curve's flat spots are deep, and it is printed.
+ */
+const LINE_CURVE_STEPS = 32;
+
+/**
+ * Turn a line of a drawing into the solid shape it covers.
  *
- * Samples points along the path, computes perpendicular offsets at
- * ±strokeWidth/2, and builds a closed polygon approximating the
- * stroke outline. Handles butt, round, and square line caps.
+ * Each piece of the path is outlined on its own, corner by corner, and the
+ * outlines are united, so a closed shape keeps its opening and all its
+ * corners, and a line that crosses itself stays solid there.
  *
  * @param {string} pathData - SVG path `d` attribute
- * @param {number} strokeWidth - Stroke width
+ * @param {number} strokeWidth - Stroke width, in the path's units
  * @param {string} [lineCap='butt'] - stroke-linecap value
- * @param {number} [sampleCount=64] - Number of sample points along the path
- * @returns {string} Filled outline path `d` string
+ * @param {object} [options]
+ * @param {string} [options.lineJoin='miter'] - stroke-linejoin value
+ * @param {number} [options.miterLimit=4] - stroke-miterlimit value
+ * @returns {string} The shape's path `d` string; '' for a line that covers
+ *   nothing (a dot with flat ends)
  */
 export function strokeToFill(
   pathData,
   strokeWidth,
   lineCap = 'butt',
-  sampleCount = 64
+  { lineJoin = 'miter', miterLimit = 4 } = {}
 ) {
-  const totalLen = getTotalLength(pathData);
-  if (totalLen === 0 || strokeWidth <= 0) return pathData;
+  if (!(strokeWidth > 0)) return pathData;
+  const pieces = splitSubpaths(pathData)
+    .map((piece) => polygonFromPathData(piece, LINE_CURVE_STEPS))
+    .filter(({ points }) => points.length > 0);
+  if (pieces.length === 0) return pathData;
+  const loops = pieces.flatMap(({ points, closed }) =>
+    strokeLoops(points, closed, strokeWidth, {
+      cap: lineCap,
+      join: lineJoin,
+      miterLimit,
+    })
+  );
+  return ringsToPathData(union(loops));
+}
 
-  const half = strokeWidth / 2;
-  const dt = totalLen * 0.0005;
-  const left = [];
-  const right = [];
-
-  for (let i = 0; i <= sampleCount; i++) {
-    const t = (i / sampleCount) * totalLen;
-    const pt = getPointAtLength(pathData, t);
-    const prev = getPointAtLength(pathData, Math.max(0, t - dt));
-    const next = getPointAtLength(pathData, Math.min(totalLen, t + dt));
-
-    let dx = next.x - prev.x;
-    let dy = next.y - prev.y;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    if (len === 0) continue;
-    dx /= len;
-    dy /= len;
-
-    left.push({ x: pt.x - dy * half, y: pt.y + dx * half });
-    right.push({ x: pt.x + dy * half, y: pt.y - dx * half });
-  }
-
-  if (left.length === 0) return pathData;
-
-  const r = (n) => Math.round(n * 1000) / 1000;
-  let d = `M${r(left[0].x)},${r(left[0].y)}`;
-  for (let i = 1; i < left.length; i++) {
-    d += ` L${r(left[i].x)},${r(left[i].y)}`;
-  }
-
-  if (lineCap === 'round') {
-    const endR = right[right.length - 1];
-    d += ` A${r(half)},${r(half)} 0 0,1 ${r(endR.x)},${r(endR.y)}`;
-  } else if (lineCap === 'square') {
-    const lastL = left[left.length - 1];
-    const lastR = right[right.length - 1];
-    const endPt = getPointAtLength(pathData, totalLen);
-    const prevPt = getPointAtLength(pathData, totalLen - dt);
-    let ex = endPt.x - prevPt.x;
-    let ey = endPt.y - prevPt.y;
-    const el = Math.sqrt(ex * ex + ey * ey) || 1;
-    ex /= el;
-    ey /= el;
-    d += ` L${r(lastL.x + ex * half)},${r(lastL.y + ey * half)}`;
-    d += ` L${r(lastR.x + ex * half)},${r(lastR.y + ey * half)}`;
-  }
-
-  for (let i = right.length - 1; i >= 0; i--) {
-    d += ` L${r(right[i].x)},${r(right[i].y)}`;
-  }
-
-  if (lineCap === 'round') {
-    const startL = left[0];
-    d += ` A${r(half)},${r(half)} 0 0,1 ${r(startL.x)},${r(startL.y)}`;
-  } else if (lineCap === 'square') {
-    const firstL = left[0];
-    const firstR = right[0];
-    const startPt = getPointAtLength(pathData, 0);
-    const nextPt = getPointAtLength(pathData, dt);
-    let sx = startPt.x - nextPt.x;
-    let sy = startPt.y - nextPt.y;
-    const sl = Math.sqrt(sx * sx + sy * sy) || 1;
-    sx /= sl;
-    sy /= sl;
-    d += ` L${r(firstR.x + sx * half)},${r(firstR.y + sy * half)}`;
-    d += ` L${r(firstL.x + sx * half)},${r(firstL.y + sy * half)}`;
-  }
-
-  d += ' Z';
-  return d;
+/**
+ * How a drawing's lines look at one element, the SVG defaults filled in.
+ *
+ * @param {object} el - A parsed element
+ * @returns {{width: number, cap: string, join: string, miterLimit: number}}
+ */
+function lineStyleOf(el) {
+  const read = (prop) => getEffectivePaint(el.element, prop);
+  const width = parseFloat(read('stroke-width')) || 1;
+  return {
+    width: width * (el.transformScale || 1),
+    cap: read('stroke-linecap') || 'butt',
+    join: read('stroke-linejoin') || 'miter',
+    miterLimit: parseFloat(read('stroke-miterlimit')) || 4,
+  };
 }
 
 /**
@@ -455,7 +421,9 @@ function collectAncestorTransformMatrix(element) {
  *
  * @param {Element} element - SVG DOM element the path came from
  * @param {string} pathData - Path `d` string in local coordinates
- * @returns {{pathData: string, baked: boolean, failed: boolean}}
+ * @returns {{pathData: string, baked: boolean, failed: boolean, scale?: number}}
+ *   `scale` is how much longer the transforms make a line, on average over
+ *   its directions: a line's width grows with it
  */
 export function bakeElementTransforms(element, pathData) {
   if (!pathData) return { pathData, baked: false, failed: false };
@@ -469,10 +437,17 @@ export function bakeElementTransforms(element, pathData) {
   if (!matrix) return { pathData, baked: false, failed: false };
 
   try {
-    const curve = pathToCurve(parsePathString(pathData));
+    // pathToCurve drops the Z of a closed piece, and a line drawn around it
+    // would then miss its last side, so each piece's Z is put back.
+    const pieces = splitPath(pathToAbsolute(parsePathString(pathData)));
+    const curve = pieces.flatMap((piece) => {
+      const closed = piece.some(([cmd]) => cmd === 'Z');
+      const curved = pathToCurve(piece).filter(([cmd]) => cmd !== 'Z');
+      return closed ? [...curved, ['Z']] : curved;
+    });
     const transformed = curve.map((seg) => {
       const [cmd, ...nums] = seg;
-      if (cmd === 'Z' || cmd === 'z') return [cmd];
+      if (cmd === 'Z') return [cmd];
       const out = [cmd];
       for (let i = 0; i + 1 < nums.length; i += 2) {
         const pt = applyToPoint(matrix, { x: nums[i], y: nums[i + 1] });
@@ -483,7 +458,12 @@ export function bakeElementTransforms(element, pathData) {
       }
       return out;
     });
-    return { pathData: pathToString(transformed), baked: true, failed: false };
+    return {
+      pathData: pathToString(transformed),
+      baked: true,
+      failed: false,
+      scale: Math.sqrt(Math.abs(matrix.a * matrix.d - matrix.b * matrix.c)),
+    };
   } catch {
     return { pathData, baked: false, failed: true };
   }
@@ -624,7 +604,9 @@ function stylesheetValueFor(element, prop) {
 export function getEffectivePaint(element, prop) {
   const styleRe = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i');
   let node = element;
-  while (node && node.tagName && node.tagName.toLowerCase() !== 'svg') {
+  // The drawing's own <svg> element is asked too: most outline icon sets
+  // write fill="none" and the line's look there, once for every shape.
+  while (node && node.tagName) {
     // style attribute wins over the presentation attribute at the same level
     const styleAttr = node.getAttribute && node.getAttribute('style');
     if (styleAttr) {
@@ -980,6 +962,7 @@ function pushParsedElement(result, element, parsed, holes) {
       stroke,
       luminance,
       transformBaked: baking.baked,
+      transformScale: baking.scale,
       transformBakeFailed: baking.failed,
     });
   } else if (parsed.needsHoleFlags) {
@@ -993,6 +976,7 @@ function pushParsedElement(result, element, parsed, holes) {
         subpathIndex: idx,
         ringHole: holes[idx] === true,
         transformBaked: baking.baked,
+        transformScale: baking.scale,
         transformBakeFailed: baking.failed,
       });
     });
@@ -1004,6 +988,7 @@ function pushParsedElement(result, element, parsed, holes) {
       stroke,
       luminance,
       transformBaked: baking.baked,
+      transformScale: baking.scale,
       transformBakeFailed: baking.failed,
     });
   }
@@ -1242,9 +1227,11 @@ export function classifyElements(elements, options = {}) {
 
     if (!hasFill && hasStroke) {
       if (strokeHandling === 'convert') {
-        const sw = parseFloat(el.element.getAttribute('stroke-width')) || 1;
-        const cap = el.element.getAttribute('stroke-linecap') || 'butt';
-        const expandedPath = strokeToFill(el.pathData, sw, cap);
+        const line = lineStyleOf(el);
+        const expandedPath = strokeToFill(el.pathData, line.width, line.cap, {
+          lineJoin: line.join,
+          miterLimit: line.miterLimit,
+        });
         const strokeColor = resolveColorToHex(el.stroke);
         const strokeLum =
           strokeColor !== null ? parseLuminance(strokeColor) : null;

@@ -3,9 +3,8 @@
  *
  * The fixture is the app's own logo: 139 stroke elements, all converted to
  * bands. A pairwise path-bool flatten does not merely corrupt this drawing
- * - it exhausts an 8 GB node heap and dies. The read-only reference (each
- * element interpreted even-odd on its own, all regions combined NonZero)
- * reads 1,280 rings covering 1,265 svg units squared, in seconds.
+ * - it exhausts an 8 GB node heap and dies. The browser's own drawing of the
+ * logo is the reference.
  *
  * @license GPL-3.0-or-later
  */
@@ -21,7 +20,7 @@ globalThis.XMLSerializer = dom.window.XMLSerializer
 globalThis.Node = dom.window.Node
 globalThis.document = dom.window.document
 
-const { analyzeSvg, classifyElements } = await import(
+const { parseSvgElements, classifyElements } = await import(
   '../../src/js/svg-preparer.js'
 )
 const { flattenWithRings } = await import(
@@ -38,7 +37,7 @@ const areaOfOutput = (svgString) => {
 }
 
 describe('the ring flatten', () => {
-  const els = classifyElements(analyzeSvg(LOGO).elements)
+  const els = classifyElements(parseSvgElements(LOGO))
 
   it(
     'the logo survives whole: 139 converted strokes, one bounded pass',
@@ -49,12 +48,11 @@ describe('the ring flatten', () => {
       const out = flattenWithRings(engine, els, {})
       expect(out).toBeTruthy()
       const area = areaOfOutput(out)
-      // Measured: the true union of the logo's 139 band regions covers 1,118.6
-      // svg units squared. (A one-shot NonZero union of all rings in a single
-      // list reads 1,265 - winding sums across regions overcount; the fold is
-      // the union of sets.) The band pins survival: neither gutted nor doubled.
-      expect(area).toBeGreaterThan(1000)
-      expect(area).toBeLessThan(1400)
+      // Drawn large, the browser inks 317 square units for the logo's lines,
+      // each 0.5 wide as its style says, a little of it counted twice where
+      // lines overlap. One hole lost in a merge adds 12.
+      expect(area).toBeGreaterThan(312)
+      expect(area).toBeLessThan(318)
     },
     45000
   )
@@ -66,7 +64,7 @@ describe('the ring flatten', () => {
       const b = areaOfOutput(flattenWithRings(engine, [...els].reverse(), {}))
       // The union of sets does not care about order; the integer scaling
       // inside clipper leaves a rounding whisper between fold orders, measured
-      // at 0.04 units squared in 1,118 (four parts in a hundred thousand). The
+      // at a few parts in a hundred thousand. The
       // pin holds the semantic equality with that whisper.
       expect(Math.abs(a - b)).toBeLessThan(a * 0.001)
     },
@@ -84,7 +82,7 @@ describe('the ring flatten', () => {
       join('tests', 'fixtures', 'svg-edit', 'bird-drawing.svg'),
       'utf8'
     )
-    const birdEls = classifyElements(analyzeSvg(bird).elements)
+    const birdEls = classifyElements(parseSvgElements(bird))
     expect(
       birdEls.filter((el) => el.role === 'foreground').length
     ).toBeGreaterThan(3)

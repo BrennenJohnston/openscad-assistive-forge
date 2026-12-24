@@ -165,14 +165,47 @@ export function evenOddUnion(rings) {
  * wound the way clipper writes them - solids one way, holes the other - which
  * is what `orientRegion` is for and what everything in this module hands back.
  *
+ * Two regions together cover at least the larger one and at most the sum of
+ * both. Where edges of the two nearly lie on each other, this port now and then
+ * loses a hole and answers with more: one of the 139 merges of this app's own
+ * logo filled the figure's leg. Moving `b` by one or two units of the integer
+ * grid takes the edges apart, so an answer outside those bounds is asked for
+ * again that way.
+ *
  * @param {Array<Array<{x: number, y: number}>>} a
  * @param {Array<Array<{x: number, y: number}>>} [b]
  * @returns {Array<Array<{x: number, y: number}>>}
  */
 export function union(a, b) {
-  return fromPaths64(
-    Clipper.Union(toPaths64(a), b ? toPaths64(b) : undefined, FillRule.NonZero)
-  );
+  const merge = (other) =>
+    fromPaths64(
+      Clipper.Union(
+        toPaths64(a),
+        other ? toPaths64(other) : undefined,
+        FillRule.NonZero
+      )
+    );
+  const merged = merge(b);
+  if (!b) return merged;
+
+  const areaA = regionArea(a);
+  const areaB = regionArea(b);
+  const slack = (areaA + areaB) * 1e-3;
+  const isPossible = (rings) => {
+    const area = regionArea(rings);
+    return (
+      area <= areaA + areaB + slack && area >= Math.max(areaA, areaB) - slack
+    );
+  };
+  if (isPossible(merged)) return merged;
+  for (const units of [1, -1, 2]) {
+    const step = units / SCALE;
+    const again = merge(
+      b.map((ring) => ring.map((p) => ({ x: p.x + step, y: p.y + step })))
+    );
+    if (isPossible(again)) return again;
+  }
+  return merged;
 }
 
 /**
