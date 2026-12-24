@@ -1068,6 +1068,64 @@ function refreshGroupVisibility() {
   });
 }
 
+function showControl(control) {
+  control.classList.remove('hidden');
+  control.setAttribute('aria-hidden', 'false');
+
+  // Re-enable inputs for accessibility
+  const inputs = control.querySelectorAll('input, select, textarea');
+  inputs.forEach((input) => input.removeAttribute('tabindex'));
+}
+
+function hideControl(control) {
+  control.classList.add('hidden');
+  control.setAttribute('aria-hidden', 'true');
+
+  // Move focus to a visible element if the hidden control was focused
+  if (control.contains(document.activeElement)) {
+    // Find next visible sibling or parent summary
+    const group = control.closest('.param-group');
+    const nextVisible = control.nextElementSibling?.matches(':not(.hidden)')
+      ? control.nextElementSibling
+      : group?.querySelector('summary');
+    if (nextVisible) {
+      const focusable =
+        nextVisible.querySelector('input, select, textarea, button') ||
+        nextVisible;
+      focusable.focus();
+    }
+  }
+
+  // Remove from tab order when hidden
+  const inputs = control.querySelectorAll('input, select, textarea');
+  inputs.forEach((input) => input.setAttribute('tabindex', '-1'));
+}
+
+// The settings a project's panel writes by itself.
+let panelWritten = new Set();
+
+/**
+ * Leave out of the Customizer what a project's panel writes: the panel has
+ * the controls for it, and what is typed here would be written over or stop
+ * the model. The values stay. An empty list shows the settings again.
+ * @param {string[]} names - Parameter names
+ */
+export function setPanelWritten(names) {
+  const before = panelWritten;
+  panelWritten = new Set(names);
+  for (const control of document.querySelectorAll('.param-control')) {
+    const name = control.dataset.paramName;
+    if (panelWritten.has(name)) {
+      hideControl(control);
+    } else if (before.has(name)) {
+      const dependency = controlDependencies.get(control);
+      if (!dependency || checkDependency(dependency, currentParameterValues))
+        showControl(control);
+    }
+  }
+  refreshGroupVisibility();
+}
+
 /**
  * Update visibility of dependent parameters
  * @param {string} changedParam - Name of the parameter that changed
@@ -1084,7 +1142,7 @@ export function updateDependentParameters(changedParam, newValue) {
 
   allControls.forEach((control) => {
     const dependency = controlDependencies.get(control);
-    if (!dependency) return;
+    if (!dependency || panelWritten.has(control.dataset.paramName)) return;
 
     if (conditionsOf(dependency).some((c) => c.parameter === changedParam)) {
       const shouldShow = checkDependency(dependency, currentParameterValues);
@@ -1094,39 +1152,10 @@ export function updateDependentParameters(changedParam, newValue) {
       const paramName = control.dataset.paramName;
 
       if (shouldShow) {
-        control.classList.remove('hidden');
-        control.setAttribute('aria-hidden', 'false');
-
-        // Re-enable inputs for accessibility
-        const inputs = control.querySelectorAll('input, select, textarea');
-        inputs.forEach((input) => input.removeAttribute('tabindex'));
-
+        showControl(control);
         shown.push(formatParamName(paramName));
       } else {
-        control.classList.add('hidden');
-        control.setAttribute('aria-hidden', 'true');
-
-        // Move focus to a visible element if the hidden control was focused
-        if (control.contains(document.activeElement)) {
-          // Find next visible sibling or parent summary
-          const group = control.closest('.param-group');
-          const nextVisible = control.nextElementSibling?.matches(
-            ':not(.hidden)'
-          )
-            ? control.nextElementSibling
-            : group?.querySelector('summary');
-          if (nextVisible) {
-            const focusable =
-              nextVisible.querySelector('input, select, textarea, button') ||
-              nextVisible;
-            focusable.focus();
-          }
-        }
-
-        // Remove from tab order when hidden
-        const inputs = control.querySelectorAll('input, select, textarea');
-        inputs.forEach((input) => input.setAttribute('tabindex', '-1'));
-
+        hideControl(control);
         hidden.push(formatParamName(paramName));
       }
     }
@@ -6131,6 +6160,7 @@ export function renderParameterUI(
 
       // Apply dependency attributes and initial visibility
       applyDependency(control, param, currentValues);
+      if (panelWritten.has(param.name)) hideControl(control);
 
       details.appendChild(control);
     });

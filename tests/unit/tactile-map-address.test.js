@@ -20,6 +20,7 @@ vi.mock('../../src/js/ui-generator.js', async () => {
     }),
     setDesignFitBoxMm: vi.fn(),
     setMapDrawingSizer: vi.fn(),
+    setPanelWritten: vi.fn(),
   };
 });
 

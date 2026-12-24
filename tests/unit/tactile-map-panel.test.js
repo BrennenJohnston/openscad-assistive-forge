@@ -41,6 +41,7 @@ vi.mock('../../src/js/ui-generator.js', async () => {
     }),
     setDesignFitBoxMm: vi.fn(),
     setMapDrawingSizer: vi.fn(),
+    setPanelWritten: vi.fn(),
   };
 });
 
@@ -67,6 +68,7 @@ import {
 import {
   setDesignFitBoxMm,
   setMapDrawingSizer,
+  setPanelWritten,
   setParameterValue,
 } from '../../src/js/ui-generator.js';
 import {
@@ -4444,6 +4446,20 @@ describe('the Alt View', () => {
     root.removeAttribute('data-ui-variant');
     await vi.waitFor(() => expect(panel.hidden).toBe(false));
     expect(announce.mock.calls.filter((c) => c[0] === SENTENCE).length).toBe(1);
+  });
+
+  it('leaves the settings it fills in out of the Customizer, only while it is there', async () => {
+    const kept = () => setPanelWritten.mock.calls.at(-1)[0];
+    mount();
+    expect(kept()).toContain('plate_id');
+    for (const own of ['map_file', 'map_width_mm', 'map_height_mm'])
+      expect(kept()).not.toContain(own);
+    root.setAttribute('data-ui-variant', 'mono');
+    await vi.waitFor(() => expect(kept()).toEqual([]));
+    root.removeAttribute('data-ui-variant');
+    await vi.waitFor(() => expect(kept()).toContain('plate_id'));
+    destroyMapPanel();
+    expect(kept()).toEqual([]);
   });
 
   it('mounts hidden when the Alt View is already on, and leaves no observer behind', async () => {
