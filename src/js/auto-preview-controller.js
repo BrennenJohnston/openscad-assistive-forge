@@ -355,8 +355,11 @@ export class AutoPreviewController {
   /**
    * Set the SCAD content (called when file is loaded)
    * @param {string} scadContent - OpenSCAD source code
+   * @param {{keepCamera?: boolean, sameModel?: boolean}} [options] -
+   *   sameModel: an edit of the model on screen, which stays there, outdated,
+   *   until the next preview
    */
-  setScadContent(scadContent, { keepCamera = false } = {}) {
+  setScadContent(scadContent, { keepCamera = false, sameModel = false } = {}) {
     // New file/content loaded: cancel any existing work and bump version so in-flight results are ignored.
     this.scadVersion += 1;
     this.renderInputsVersion += 1;
@@ -382,7 +385,18 @@ export class AutoPreviewController {
       this._autoColorEnabled = false;
     }
 
-    this.setState(PREVIEW_STATE.IDLE);
+    this.setState(sameModel ? this.restingState() : PREVIEW_STATE.IDLE);
+  }
+
+  /**
+   * The state while nothing is drawn and nothing will be: a model on screen
+   * is a preview, outdated now; "No preview" is for an empty viewport.
+   * @returns {string}
+   */
+  restingState() {
+    return this.previewCacheKey || this.previewManager?.mesh
+      ? PREVIEW_STATE.STALE
+      : PREVIEW_STATE.IDLE;
   }
 
   /**
@@ -553,13 +567,7 @@ export class AutoPreviewController {
         return;
       }
 
-      // A model on screen is a preview, outdated now; "No preview" is for
-      // an empty viewport.
-      this.setState(
-        this.previewCacheKey || this.previewManager?.mesh
-          ? PREVIEW_STATE.STALE
-          : PREVIEW_STATE.IDLE
-      );
+      this.setState(this.restingState());
       return;
     }
 
@@ -1275,6 +1283,11 @@ export class AutoPreviewController {
       // switches). Read the code: the engine's refusal to run twice also says
       // "canceled", and a stop at the time limit must reach the person.
       if (error?.code === 'RENDER_CANCELLED' || error?.code === 'CANCELLED') {
+        // Stopped, and nothing else is coming: the badge must not go on
+        // saying that it draws.
+        if (this.state === PREVIEW_STATE.RENDERING) {
+          this.setState(this.restingState());
+        }
         return;
       }
 

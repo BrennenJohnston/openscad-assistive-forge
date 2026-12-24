@@ -3194,7 +3194,9 @@ async function initApp() {
 
           if (autoPreviewController) {
             if (mainContent !== null) {
-              autoPreviewController.setScadContent(mainContent);
+              autoPreviewController.setScadContent(mainContent, {
+                sameModel: true,
+              });
             }
             autoPreviewController.setProjectFiles(
               nextProjectFiles,
@@ -10936,7 +10938,7 @@ if (rounded) {
 
     if (autoPreviewController) {
       const cameraSettled = autoPreviewController.initialPreviewDone;
-      autoPreviewController.setScadContent(code);
+      autoPreviewController.setScadContent(code, { sameModel: true });
       if (projectFiles) {
         autoPreviewController.setProjectFiles(projectFiles, mainFilePath);
       }
@@ -13443,7 +13445,7 @@ if (rounded) {
   cancelRenderBtn.addEventListener('click', () => {
     if (renderController) {
       generateCanceled = true;
-      renderController.cancel();
+      renderController.cancelAll();
       updateStatus('Generation canceled by user');
       primaryActionBtn.disabled = false;
       hideCancelRender();

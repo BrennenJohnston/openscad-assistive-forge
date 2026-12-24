@@ -63,6 +63,32 @@ describe('AutoPreviewController', () => {
     })
   })
 
+  describe('the badge after an edit and after a cancel', () => {
+    it('says outdated when the code of the model on screen was edited, and that there is none for another file', () => {
+      previewManager.mesh = {}
+      controller.setScadContent('cube(11);', { sameModel: true })
+      expect(controller.state).toBe(PREVIEW_STATE.STALE)
+      controller.setScadContent('sphere(4);')
+      expect(controller.state).toBe(PREVIEW_STATE.IDLE)
+      previewManager.mesh = null
+      controller.setScadContent('sphere(5);', { sameModel: true })
+      expect(controller.state).toBe(PREVIEW_STATE.IDLE)
+    })
+
+    it.each([
+      ['a model on screen', {}, PREVIEW_STATE.STALE],
+      ['nothing on screen', null, PREVIEW_STATE.IDLE],
+    ])('does not go on drawing after a cancel, with %s', async (_, mesh, state) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      previewManager.mesh = mesh
+      renderController.renderPreview.mockRejectedValue(
+        Object.assign(new Error('Render canceled'), { code: 'RENDER_CANCELLED' })
+      )
+      await controller.forcePreview({ size: 2 })
+      await vi.waitFor(() => expect(controller.state).toBe(state))
+    })
+  })
+
   describe('a reload of the same file', () => {
     it('keeps the camera where it is', () => {
       controller.initialPreviewDone = true
