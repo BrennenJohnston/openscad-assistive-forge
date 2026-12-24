@@ -1789,10 +1789,16 @@ describe('render every plate and download', () => {
       'All 4 plates are in tactile_map_plates.zip; your browser saves it. If nothing arrives, your browser may be asking to allow downloads from this site.',
       expect.anything()
     );
-    expect(announce).toHaveBeenCalledWith(
+    // The zip takes seconds to pack, and the last plate says so with itself.
+    const spoken = announce.mock.calls.map(([text]) => text);
+    expect(
+      spoken.filter((text) => /^Plate \d|^Packing/.test(text)).slice(-4)
+    ).toEqual([
       'Plate 1 of 4 rendered.',
-      expect.anything()
-    );
+      'Plate 2 of 4 rendered.',
+      'Plate 3 of 4 rendered.',
+      'Plate 4 of 4 rendered. Packing the zip.',
+    ]);
     expect(render.hidden).toBe(false);
     expect(document.getElementById('tactileMapRenderCancel').hidden).toBe(true);
   });
@@ -1873,6 +1879,10 @@ describe('render every plate and download', () => {
     expect(readme).toContain('Print one of each: A1, A2, B1, B2.');
     expect(readme).not.toContain('Stopped');
     expect(pending.length).toBe(2);
+    expect(announce).toHaveBeenCalledWith(
+      'Plate 2 of 4 rendered. Packing the zip.',
+      expect.anything()
+    );
     expect(status()).toBe(
       'Stopped after plate 2. The zip holds the plates finished so far; your browser saves it.'
     );

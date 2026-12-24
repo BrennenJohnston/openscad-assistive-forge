@@ -759,7 +759,7 @@ test.describe('View menu parity', () => {
     expect(shown['Show Crosshairs']).toBe('Ctrl+3')
     expect(shown['Center']).toBe('Ctrl+Shift+0')
 
-    // Reset View restores the default pose, so it never needs a render.
+    // Without a model Reset View restores the startup pose: it needs no render.
     expect(items.find((i) => i.label === 'Reset View').disabled).toBe(false)
   })
 
@@ -867,15 +867,19 @@ test.describe('View menu parity', () => {
     expect(distance(centered.target, modelCentre)).toBeLessThan(0.5)
     expect(radius(centered)).toBeCloseTo(radius(zoomed), 3)
 
-    // View All undoes the zoom by refitting; Reset View ignores the model and
-    // returns to the startup pose. They are separate commands.
+    // View All undoes the zoom by refitting and keeps the angle; Reset View
+    // goes back to the view the model opened with. They are separate commands.
+    await page.locator('.preview-panel canvas').first().focus()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+    const turned = await cameraPose(page)
+    expect(distance(turned.position, centered.position)).toBeGreaterThan(1)
     const fitted = await runViewItem('View All')
     expect(radius(fitted)).toBeCloseTo(fittedRadiusAtStart, 3)
     expect(radius(fitted) - radius(centered)).toBeGreaterThan(3 * ZOOM_STEP - 5)
 
     const reset = await runViewItem('Reset View')
-    expect(reset.target).toEqual([0, 0, 0])
-    expect(reset.position.map(Math.round)).toEqual([150, -150, 100])
+    expect(distance(reset.target, modelCentre)).toBeLessThan(0.01)
+    expect(distance(reset.position, start.position)).toBeLessThan(0.01)
     expect(distance(reset.position, fitted.position)).toBeGreaterThan(1)
   })
 
@@ -897,20 +901,37 @@ test.describe('View menu parity', () => {
     await expect(resetView).toBeVisible()
     await expect(viewAll.first()).toBeVisible()
 
-    const radius = (pose) =>
-      Math.hypot(...pose.position.map((v, i) => v - pose.target[i]))
-    // Each press is read once the view has moved, not after a fixed pause:
-    // a loaded runner moves it later.
-    await resetView.click()
-    await expect
-      .poll(async () => (await cameraPose(page)).position.map(Math.round))
-      .toEqual([150, -150, 100])
-    const reset = await cameraPose(page)
+    await expect(page.locator('.preview-state-indicator')).toHaveClass(
+      /state-current/,
+      { timeout: 60_000 }
+    )
+    const rounded = async () =>
+      (await cameraPose(page)).position.map(Math.round)
+    /** How far round the model the camera stands, in whole degrees. */
+    const bearing = async () => {
+      const { position, target } = await cameraPose(page)
+      return Math.round(
+        Math.atan2(position[0] - target[0], target[1] - position[1]) *
+          (180 / Math.PI)
+      )
+    }
+    expect(await bearing()).toBe(25)
 
+    // From another side: View All keeps it, Reset View goes back. Each press
+    // is read once the view has moved, not after a fixed pause: a loaded
+    // runner moves it later.
+    await page.locator('#cameraRotateLeft').click()
+    await expect.poll(bearing).not.toBe(25)
+    const turned = await bearing()
+    const before = await rounded()
+    await page.locator('#cameraZoomIn').click()
+    await expect.poll(rounded).not.toEqual(before)
+    const near = await rounded()
     await viewAll.first().click()
-    await expect
-      .poll(async () => radius(await cameraPose(page)))
-      .toBeLessThan(radius(reset) - 1)
+    await expect.poll(rounded).not.toEqual(near)
+    expect(await bearing()).toBe(turned)
+    await resetView.click()
+    await expect.poll(bearing).toBe(25)
   })
 })
 

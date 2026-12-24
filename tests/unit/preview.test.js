@@ -862,7 +862,24 @@ describe('PreviewManager', () => {
       return manager
     }
 
-    it('resetCamera restores the default pose and needs no model', () => {
+    it('resetCamera goes back to the view the model opened with', () => {
+      const manager = makeManager()
+      manager.fitCameraToModel()
+      const opened = manager.camera.position.clone()
+
+      manager.camera.position.set(0, 0, 400)
+      manager.controls.target.set(30, 40, 50)
+      manager.resetCamera()
+
+      expect(manager.camera.position.distanceTo(opened)).toBeLessThan(1e-6)
+      expect(manager.controls.target.distanceTo(MODEL_CENTER)).toBeLessThan(1e-6)
+      // $vpr = [55, 0, 25]: 25 degrees round from the front, 35 above the bed.
+      const from = manager.camera.position.clone().sub(manager.controls.target)
+      expect(Math.atan2(from.x, -from.y) * (180 / Math.PI)).toBeCloseTo(25, 6)
+      expect(Math.asin(from.z / from.length()) * (180 / Math.PI)).toBeCloseTo(35, 6)
+    })
+
+    it('resetCamera restores the startup pose when there is no model', () => {
       const manager = new PreviewManager(container)
       manager.camera = new PerspectiveCamera(45, 4 / 3, 0.1, 10000)
       manager.camera.position.set(1, 2, 3)
@@ -918,14 +935,16 @@ describe('PreviewManager', () => {
     })
 
     it('viewAllCamera and resetCamera leave the camera in different places', () => {
+      // From straight above: View All stays above, Reset View goes back round.
       const fitted = makeManager()
+      fitted.camera.position.set(0, 0, 400)
       fitted.viewAllCamera()
 
       const reset = makeManager()
+      reset.camera.position.set(0, 0, 400)
       reset.resetCamera()
 
       expect(fitted.camera.position.distanceTo(reset.camera.position)).toBeGreaterThan(1)
-      expect(fitted.controls.target.distanceTo(reset.controls.target)).toBeGreaterThan(1)
     })
 
     it('centerCamera and viewAllCamera report false with no model', () => {

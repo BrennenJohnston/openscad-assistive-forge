@@ -285,9 +285,7 @@ export function initCameraPanelController(options = {}) {
       }
     });
 
-    // Desktop reset view button. Restores the default pose rather than fitting
-    // the model, so its announcement is true and the control means the same
-    // thing as View ▸ Reset View everywhere.
+    // Desktop reset view button: the same command as View ▸ Reset View.
     document
       .getElementById('cameraResetView')
       ?.addEventListener('click', () => {
@@ -463,8 +461,7 @@ export function initCameraPanelController(options = {}) {
       });
 
     // View All beside Reset View, in the panel and the drawer: Reset View
-    // keeps the default pose, as desktop OpenSCAD does, and this one frames
-    // the model, as View ▸ View All does.
+    // goes back to the angle a model opens with, this one keeps the angle.
     const viewAll = () => {
       const pm = getPM();
       if (pm?.mesh && pm.viewAllCamera) {
