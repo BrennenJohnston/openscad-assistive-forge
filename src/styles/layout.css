@@ -3705,9 +3705,11 @@ body[data-mobile-toolbar='relocated']
 
 /* Hide utility buttons in focus mode, except the focus mode toggle itself */
 /* Uses :has() selector - well supported in modern browsers */
+/* They keep their room: without it Full Screen slides aside, and a second
+   press in the same place lands on another button. */
 #app:has(.main-interface.focus-mode) .workflow-actions #featuresGuideBtn,
 #app:has(.main-interface.focus-mode) .header-content > #clearFileBtn {
-  display: none;
+  visibility: hidden;
 }
 
 /* Focus mode button state */

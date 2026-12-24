@@ -7423,7 +7423,8 @@
             </ul>
             <h4>How to Use Libraries</h4>
             <p>Include library modules in your OpenSCAD code:</p>
-            <pre><code>use &lt;MCAD/boxes.scad&gt;;use &lt;BOSL2/std.scad&gt;;</code></pre>
+            <pre><code>use &lt;MCAD/boxes.scad&gt;;
+use &lt;BOSL2/std.scad&gt;;</code></pre>
             <p>
               The customizer automatically detects which libraries your model
               uses and marks them as "required". You can also manually enable
@@ -7476,7 +7477,12 @@
               <code>[color]</code> annotation in your OpenSCAD parameters.
             </p>
             <h4>Syntax</h4>
-            <pre><code>// Hex color with annotationbox_color = "FF6B35"; // [color]// RGB hex format (with or without #)primary_color = "#3498DB"; // [color]secondary_color = "E74C3C"; // [color]</code></pre>
+            <pre><code>// Hex color with annotation
+box_color = "FF6B35"; // [color]
+
+// RGB hex format (with or without #)
+primary_color = "#3498DB"; // [color]
+secondary_color = "E74C3C"; // [color]</code></pre>
             <h4>How It Works</h4>
             <p>
               When you add the <code>// [color]</code> annotation to a string

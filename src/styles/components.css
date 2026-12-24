@@ -3836,38 +3836,104 @@ dialog:modal {
   background-color: var(--color-accent-hover);
 }
 
-/* CodeMirror's own search panel ships 21 px buttons, 13 px checkboxes and a
-   10 px close; here every control is a touch target. */
-.cm-search button,
-.cm-search .cm-button,
-.cm-search input[type='text'],
-.cm-search .cm-textfield {
+/* The code editor's Find bar, dressed as the page is. CodeMirror brings its
+   own look for it (10 px text, a gradient, a close mark laid over the last
+   word), and `.cm-editor .cm-panels` outweighs that look. Every control is a
+   touch target; a check mark's target is its whole label. */
+.cm-editor .cm-panels.cm-panels-bottom {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  border-top: 1px solid var(--color-border);
+  container: find-bar / inline-size;
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  /* The side that belongs to the close button. */
+  padding-inline-end: calc(var(--size-touch-target) + var(--space-sm));
+}
+
+/* Wide enough for the first row's three buttons, the close button needs only
+   that row's corner. */
+@container find-bar (min-width: 24rem) {
+  .cm-editor .cm-panels .cm-panel.cm-search {
+    padding-inline-end: var(--space-xs);
+  }
+
+  .cm-editor .cm-panels .cm-panel.cm-search button[name='select'] {
+    margin-inline-end: calc(var(--size-touch-target) + var(--space-xs));
+  }
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search br {
+  display: none;
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield,
+.cm-editor .cm-panels .cm-panel.cm-search button {
   min-height: var(--size-touch-target);
-  padding-inline: var(--space-sm);
+  min-width: var(--size-touch-target);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  font: inherit;
+  font-family: var(--font-family-base);
   font-size: var(--font-size-sm);
 }
 
-.cm-search button,
-.cm-search .cm-button {
-  min-width: var(--size-touch-target);
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield {
+  /* The rest of a row its three buttons and the close button share, so the
+     check marks never end up under the close button. */
+  flex: 1 1 max(6rem, calc(100% - 17rem));
 }
 
-.cm-search input[type='checkbox'] {
-  width: var(--size-touch-target);
-  height: var(--size-touch-target);
-  margin: 0;
-  vertical-align: middle;
+/* Replace starts a row of its own, with room beside it for its two buttons. */
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield[name='replace'] {
+  flex-basis: max(6rem, calc(100% - 10rem));
 }
 
-.cm-search label {
+.cm-editor .cm-panels .cm-panel.cm-search .cm-textfield::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .cm-editor .cm-panels .cm-panel.cm-search button:hover {
+    background: var(--color-hover-bg-strong);
+  }
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search label {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
   min-height: var(--size-touch-target);
+  margin: 0;
+  padding-inline: var(--space-2xs);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-sm);
 }
 
-.cm-search button[name='close'] {
-  min-width: var(--size-touch-target);
+.cm-editor .cm-panels .cm-panel.cm-search input[type='checkbox'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.cm-editor .cm-panels .cm-panel.cm-search button[name='close'] {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  padding: 0;
+  font-size: var(--font-size-lg);
 }
 
 .param-tooltip {
@@ -5812,7 +5878,9 @@ body.first-visit-blocking #app {
   grid-auto-flow: column;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(2, auto);
-  gap: var(--space-xs) var(--space-lg);
+  /* The second column's bullets hang in the gap, so it is a bullet's room
+     wider than the space between the words. */
+  gap: var(--space-xs) calc(var(--space-lg) * 2);
   margin: 0;
   padding-left: var(--space-lg);
 }
@@ -10759,17 +10827,21 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   /* WCAG AA minimum contrast - text inherits from theme */
 }
 
+/* The card centers its text, so the list is centered as one block and read
+   from its own left edge: each arrow stands beside its words. */
 .role-path-tips {
   list-style: none;
+  width: fit-content;
   padding: 0;
-  margin: var(--space-sm) 0 0 0;
+  margin: var(--space-sm) auto 0;
+  text-align: start;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   flex: 1;
 }
 
 .role-path-tips li {
-  padding-left: var(--space-md);
+  padding-left: 1.5em;
   margin-bottom: var(--space-xs);
   position: relative;
   line-height: 1.5;
@@ -10928,6 +11000,7 @@ body:has(#featuresGuideModal:not(.hidden)) .tutorial-arrow {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
+  text-align: start;
   gap: var(--space-xs);
   transition:
     background-color var(--motion-base),
@@ -18375,6 +18448,29 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   .drawing-editor-regions-table th:nth-child(4),
   .drawing-editor-regions-table td:nth-child(4) {
     display: none;
+  }
+}
+
+/* What is left still has to fit: less room around the words, and the button
+   may break its two words over two lines. */
+@container panel (max-width: 360px) {
+  .drawing-editor-panel .drawing-editor-regions-table :is(th, td) {
+    padding-inline: var(--space-2xs);
+  }
+
+  /* Room for the button's focus ring inside the box that scrolls. */
+  .drawing-editor-panel .drawing-editor-regions-table tr > :last-child {
+    padding-inline-end: var(--space-xs);
+  }
+
+  .drawing-editor-panel .drawing-editor-region-remove {
+    padding-inline: var(--space-2xs);
+    white-space: normal;
+  }
+
+  .drawing-editor-panel .drawing-editor-colour-select {
+    min-width: 5em;
+    padding-inline: var(--space-2xs);
   }
 }
 
