@@ -115,6 +115,7 @@ import {
 } from './js/preset-manager.js';
 import { libraryManager, LIBRARY_DEFINITIONS } from './js/library-manager.js';
 import {
+  canTakeFocusBack,
   openModal,
   closeModal,
   initStaticModals,
@@ -1070,6 +1071,19 @@ function toggleCustomizerPanel() {
       ? 'Customizer shown'
       : 'Customizer hidden'
   );
+}
+
+/** Show the Customizer where it is hidden, on any layout; shown, it stays. */
+function showCustomizerPanel() {
+  const layout = getClassicLayoutController();
+  if (document.body.dataset.uiMode === 'classic' && layout) {
+    if (!layout.isCustomizerVisible()) layout.toggleCustomizer();
+    return;
+  }
+  const btn = document.getElementById(
+    isPhoneLayout() ? 'mobileDrawerToggle' : 'collapseParamPanelBtn'
+  );
+  if (btn?.getAttribute('aria-expanded') === 'false') btn.click();
 }
 
 /** Window ▸ Editor, Ctrl+Alt+3 and Ctrl+E are one command per host. */
@@ -10505,13 +10519,18 @@ if (rounded) {
 
   /**
    * Draw the Customizer for the open project, wired the way every redraw is:
-   * each change clears the preset selection and asks for a preview.
+   * each change clears the preset selection and asks for a preview. A person
+   * working in a control stays in it, though the control is a new one.
    * @param {Object|null} [values] - The values to show; null shows the state's
    */
   function renderCustomizer(values = null) {
+    const container = document.getElementById('parametersContainer');
+    const focusedId = container.contains(document.activeElement)
+      ? document.activeElement.id
+      : '';
     renderParameterUI(
       stateManager.getState().schema,
-      document.getElementById('parametersContainer'),
+      container,
       (changed) => {
         stateManager.setState({ parameters: changed });
         clearPresetSelection(changed);
@@ -10522,6 +10541,7 @@ if (rounded) {
       },
       values
     );
+    if (focusedId) document.getElementById(focusedId)?.focus();
   }
 
   /**
@@ -17138,7 +17158,12 @@ if (rounded) {
         if (firstCard) {
           firstCard.focus();
         } else {
-          savedProjectsList.focus();
+          // Nothing saved: the sentence that says so, seen and read.
+          const empty = document.getElementById('savedProjectsEmpty');
+          if (canTakeFocusBack(empty)) {
+            empty.tabIndex = -1;
+            empty.focus();
+          }
         }
       }
     }
@@ -17167,10 +17192,10 @@ if (rounded) {
   });
   keyboardConfig.on('searchParams', () => {
     const searchInput = document.getElementById('paramSearchInput');
-    if (searchInput) {
-      searchInput.scrollIntoView({ block: 'nearest' });
-      searchInput.focus();
-    }
+    if (!searchInput) return;
+    showCustomizerPanel();
+    searchInput.scrollIntoView({ block: 'nearest' });
+    searchInput.focus();
   });
   keyboardConfig.on('toggleTheme', () => {
     if (document.body.dataset.uiMode === 'classic') {

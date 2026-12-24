@@ -751,10 +751,15 @@ export class ToolbarMenuController {
         break;
       }
       case 'ArrowRight': {
-        // Move to the next menubar item and open its menu
         e.preventDefault();
         e.stopPropagation();
-        this._moveToAdjacentMenu(1);
+        // Into the item's own list when it has one, else to the next menu
+        const opensList =
+          current?.getAttribute('aria-haspopup') === 'menu' &&
+          current.getAttribute('aria-disabled') !== 'true' &&
+          current.getAttribute('aria-expanded') !== 'true';
+        if (opensList) current.click();
+        else this._moveToAdjacentMenu(1);
         break;
       }
       case 'ArrowLeft': {
@@ -1216,6 +1221,13 @@ export class ToolbarMenuController {
         e.preventDefault();
         e.stopPropagation();
         this._closeSubmenu(triggerBtn, submenuUl);
+        break;
+      }
+      case 'ArrowRight': {
+        // No list opens from in here, so on to the next menu
+        e.preventDefault();
+        e.stopPropagation();
+        this._moveToAdjacentMenu(1);
         break;
       }
       case 'Enter':

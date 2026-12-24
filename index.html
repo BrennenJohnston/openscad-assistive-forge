@@ -222,11 +222,12 @@
               >
               <span class="ui-mode-slider" aria-hidden="true"></span>
             </button>
-            <!-- Read as the Classic toggle's description while the viewport
-                 gate holds it aria-disabled (phones, portrait, narrow
-                 windows). Leaving Classic is never gated. Sits before the
-                 button, because the toggle is the header's last element. -->
-            <span id="classicModeToggleReason" class="sr-only"
+            <!-- What is said when Classic is asked for where it is not
+                 offered: phones, portrait, narrow windows. Hidden, because it
+                 is not true in a desktop window, where it was read with the
+                 header. Sits before the button, because the toggle is the
+                 header's last element. -->
+            <span id="classicModeToggleReason" hidden
               >Classic is for desktop windows. On phones and narrow windows, use
               the Assistive Forge interface.</span
             >

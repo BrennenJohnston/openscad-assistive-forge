@@ -846,8 +846,12 @@ describe('UI Generator', () => {
       // Slider aria-label contains parameter name
       expect(slider.getAttribute('aria-label')).toContain('width');
       expect(slider.getAttribute('aria-label')).toContain('slider');
-      // Current value is in aria-valuenow attribute
-      expect(slider.getAttribute('aria-valuenow')).toBe('50');
+      // The browser reports a slider's own value and range. An attribute
+      // would win over them and stay behind when the slider moves.
+      expect(slider.value).toBe('50');
+      for (const name of ['aria-valuenow', 'aria-valuemin', 'aria-valuemax']) {
+        expect(slider.hasAttribute(name), name).toBe(false);
+      }
     });
 
     it('includes help tooltips when descriptions are provided', () => {

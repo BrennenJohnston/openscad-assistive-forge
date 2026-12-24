@@ -529,10 +529,58 @@ function runsWhileTyping(action, event) {
     !/^F\d+$/.test(event.key) &&
     (event.altKey || !(event.ctrlKey || event.metaKey));
   if (writes) return false;
-  // On a phone the Customizer is a drawer, and so a dialog, of its own.
+  return isOutsideDialogs(event.target);
+}
+
+/** On a phone the Customizer is a drawer, and so a dialog, of its own. */
+function isOutsideDialogs(element) {
   return (
-    !event.target.closest?.('[aria-modal="true"], dialog[open]') ||
-    Boolean(event.target.closest('#paramPanel'))
+    !element.closest?.('[aria-modal="true"], dialog[open]') ||
+    Boolean(element.closest('#paramPanel'))
+  );
+}
+
+/** Kinds of input that nobody types text into. */
+const INPUTS_WITHOUT_TEXT = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
+/**
+ * Whether a control takes no typed text: a slider, a checkbox, a list.
+ * @param {HTMLElement} control
+ * @returns {boolean}
+ */
+function takesNoText(control) {
+  return (
+    control.tagName === 'SELECT' ||
+    (control.tagName === 'INPUT' && INPUTS_WITHOUT_TEXT.has(control.type))
+  );
+}
+
+/**
+ * Whether a shortcut runs from a control that takes no text. Its own keys
+ * (the arrows, Home, a letter in a list) stay its own, so only a key with
+ * Ctrl, Alt or the Command key, or a function key, runs from there.
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function runsOnControl(event) {
+  return (
+    takesNoText(event.target) &&
+    !event.defaultPrevented &&
+    (/^F\d+$/.test(event.key) ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey) &&
+    isOutsideDialogs(event.target)
   );
 }
 
@@ -542,7 +590,7 @@ function runsWhileTyping(action, event) {
  * @param {HTMLElement} field
  */
 function applyTypedValue(field) {
-  if (!field.matches('input, textarea')) return;
+  if (!field.matches('input, textarea') || takesNoText(field)) return;
   field.blur();
   field.focus({ preventScroll: true });
 }
@@ -965,7 +1013,11 @@ export class KeyboardConfig {
           // Only fire when focus is inside the code editor.
           // Skipping without preventDefault lets the browser handle the event.
           if (!isInCodeEditor) continue;
-        } else if (isInputField && !runsWhileTyping(action, event)) {
+        } else if (
+          isInputField &&
+          !runsWhileTyping(action, event) &&
+          !runsOnControl(event)
+        ) {
           // Skip the others in regular input fields (allow Escape).
           if (event.key !== 'Escape') continue;
         }
