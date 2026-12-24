@@ -40,6 +40,7 @@ import { stateManager } from '../state.js';
 import {
   setDesignFitBoxMm,
   setMapDrawingSizer,
+  setPanelWritten,
   setParameterValue,
 } from '../ui-generator.js';
 import {
@@ -5647,11 +5648,26 @@ class MapPanel {
       document.documentElement.getAttribute('data-ui-variant') === 'mono';
     if (off === this.altOff) return;
     this.altOff = off;
+    this.syncWritten();
     for (const el of this.sections()) el.hidden = off;
     this.syncFileControl();
     this.syncGenerateHold();
     this.syncReview();
     if (off) announce(ALT_VIEW_SENTENCE, { source: SOURCE });
+  }
+
+  /**
+   * The settings only this panel fills in stay out of the Customizer while
+   * it is there. The map's file and its size are the person's to set too.
+   */
+  syncWritten() {
+    const c = this.config;
+    const open = [c.mapFileParam, c.widthParam, c.heightParam];
+    setPanelWritten(
+      this.destroyed || this.altOff
+        ? []
+        : this.writtenNames().filter((name) => !open.includes(name))
+    );
   }
 
   /**
@@ -5712,6 +5728,7 @@ class MapPanel {
       surface.classList.add('hidden');
     }
     this.mapType = null;
+    this.syncWritten();
     this.syncFileControl();
     window.removeEventListener('forge:full-render-done', this.onFullRender);
     window.removeEventListener('forge:preview-current', this.onPreviewCurrent);
