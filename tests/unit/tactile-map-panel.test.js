@@ -313,7 +313,8 @@ describe('the map types and their steps', () => {
     expect(step(3).querySelector('#tactileMapGroups')).toBeTruthy();
     expect(step(3).querySelector('#tactileMapSteep')).toBeTruthy();
     expect(step(4).querySelector('#tactileMapMake')).toBeTruthy();
-    expect(step(4).querySelector('#tactileMapLoadFile')).toBeTruthy();
+    // A file does for a place, so its button stands beside the search too.
+    expect(step(1).querySelector('#tactileMapLoadFile')).toBeTruthy();
     expect(step(5).querySelector('#tactileMapBed')).toBeNull();
     // Only the bed moves: the plates' summary and the sheet's settings stay.
     expect(step(5).querySelector('#tactileMapSummary')).toBeTruthy();
@@ -330,7 +331,7 @@ describe('the map types and their steps', () => {
     // Next waits for a place on the first step.
     expect(next().disabled).toBe(true);
     expect(document.getElementById('tactileMapSteps-reason').textContent).toBe(
-      'Pick a place first.'
+      'Pick a place first, or use a file instead.'
     );
     // A place map shows the empty plate from the start.
     expect(getMapPlan().meta.waiting).toBe(true);
@@ -3185,18 +3186,88 @@ describe('the map data row', () => {
     expect(getMapData()).toBeNull();
   });
 
-  it('a file with no place picked centers on the middle of the file and says so', async () => {
+  it('a file with no place picked does for one: it centers on its own middle, says so under its button, and lets Next go on', async () => {
     mount({ type: 'place' });
+    const next = document.getElementById('tactileMapSteps-next');
+    const note = document.getElementById('tactileMapFileNote');
+    expect(next.disabled).toBe(true);
+    expect(
+      document.getElementById('tactileMapSteps-reason').textContent
+    ).toBe('Pick a place first, or use a file instead.');
+    expect(note.hidden).toBe(true);
     dropFile('export.osm', OSM);
-    await vi.waitFor(() =>
-      expect(addressStatus()).toBe(
-        'export.osm loaded; the map centers on the middle of the file. Pick an address first to center it there.'
-      )
-    );
+    const sentence =
+      'export.osm: 5 map features loaded. The map centers on the middle of the file. Pick a place to center it there and mark it with the cone.';
+    await vi.waitFor(() => expect(note.textContent).toBe(sentence));
+    expect(note.hidden).toBe(false);
+    expect(note.closest('section').id).toBe('tactileMapSteps-step-1');
+    expect(announce).toHaveBeenLastCalledWith(sentence, {
+      source: 'tactile-map',
+    });
+    expect(next.disabled).toBe(false);
     const osm = getMapData();
     expect(osm.center.lat).toBeCloseTo(47.6085, 4);
     expect(osm.center.lon).toBeCloseTo(-122.3355, 4);
     expect(osm.place).toBeNull();
+  });
+
+  it('makes a map of a file with no place picked: its walkways, no cone, no search and no pull', async () => {
+    const searchPlaces = vi.fn();
+    const pullArea = vi.fn();
+    mount({ type: 'place', searchPlaces, pullArea, getEditor: async () => editor });
+    dropFile('export.osm', OSM);
+    await vi.waitFor(() => expect(getMapData()).toBeTruthy());
+    make().click();
+    await vi.waitFor(() =>
+      expect(addressStatus()).toMatch(/^Draft map ready: /)
+    );
+    const { features } = getMapPlan();
+    expect(features.some((f) => f.class === 'walkway' && f.on)).toBe(true);
+    expect(features.find((f) => f.id === 'destination').on).toBe(false);
+    expect(searchPlaces).not.toHaveBeenCalled();
+    expect(pullArea).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file with nothing to map, and says that it holds nothing', async () => {
+    mount({ type: 'place' });
+    const sentence =
+      'empty.osm holds no streets, paths or buildings to map. Export an area that has some, or try another file.';
+    dropFile('empty.osm', '<osm version="0.6"></osm>');
+    await vi.waitFor(() =>
+      expect(document.getElementById('tactileMapFileNote').textContent).toBe(
+        sentence
+      )
+    );
+    expect(announceError).toHaveBeenLastCalledWith(sentence, {
+      source: 'tactile-map',
+    });
+    expect(getMapData()).toBeNull();
+    expect(document.getElementById('tactileMapSteps-next').disabled).toBe(true);
+  });
+
+  it('centers a file on the place picked after it, and lets the file go for a place beyond its ground', async () => {
+    const inside = { ...PLACE, name: 'Inside', lat: 47.608, lon: -122.335 };
+    const beyond = { ...PLACE, name: 'Beyond', lat: 47.7 };
+    mount({ type: 'place', searchPlaces: vi.fn(async () => [inside, beyond]) });
+    const note = document.getElementById('tactileMapFileNote');
+    dropFile('export.osm', OSM);
+    await vi.waitFor(() => expect(getMapData()).toBeTruthy());
+    document.getElementById('tactileMapAddress').value = 'Library';
+    document.getElementById('tactileMapSearch').click();
+    await vi.waitFor(() =>
+      expect(document.getElementById('tactileMapPlace2')).toBeTruthy()
+    );
+    document.getElementById('tactileMapPlace1').click();
+    expect(getMapData().center).toEqual({ lat: 47.608, lon: -122.335 });
+    expect(getMapData().place).toEqual(inside);
+    expect(note.textContent).toBe('export.osm: 5 map features loaded.');
+    document.getElementById('tactileMapPlace2').click();
+    expect(getMapData()).toBeNull();
+    const left =
+      'export.osm does not reach this place, so the map data comes from OpenStreetMap.';
+    expect(note.textContent).toBe(left);
+    expect(announce.mock.lastCall[0]).toMatch(/^Beyond picked\./);
+    expect(announce.mock.lastCall[0]).toContain(left);
   });
 });
 
@@ -3642,8 +3713,11 @@ describe('the map Make the map drafts', () => {
     expect(sheetOf()).toEqual(first);
   });
 
-  it('stands first in its step, the status box under it, then the file door and the credit', () => {
-    mount({ type: 'place' });
+  it('stands first in its step, the status box under it, then the file door and the credit', async () => {
+    await pullData();
+    for (let i = 0; i < 3; i += 1) {
+      document.getElementById('tactileMapSteps-next').click();
+    }
     expect(make().textContent).toBe('Make the map');
     const step = make().closest('section');
     expect([...step.children].map((n) => n.id)).toEqual([

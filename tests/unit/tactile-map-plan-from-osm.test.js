@@ -27,7 +27,11 @@ import {
 } from '../../src/js/tactile-map/scales.js';
 import { featureNames } from '../../src/js/tactile-map/feature-names.js';
 import { pullTiles, TILE_URL } from '../../src/js/tactile-map/osm-tiles.js';
-import { projectLatLon, toMm } from '../../src/js/tactile-map/osm-geometry.js';
+import {
+  projectLatLon,
+  toMm,
+  trimElement,
+} from '../../src/js/tactile-map/osm-geometry.js';
 import {
   MAP_CLASSES,
   ROAD_WIDTHS_M,
@@ -325,6 +329,32 @@ describe('draftPlan', () => {
       (a, b) => a - b
     );
     close(xs[1] - xs[0], 4 * K);
+  });
+
+  it('names no crossing by a street or railway in a tunnel, and keeps the tunnel in the list', () => {
+    const { plan } = draftPlan({
+      elements: [
+        trimElement(
+          way(81, { highway: 'trunk', name: 'The Tunnel', tunnel: 'yes' }, [
+            [-60, 1],
+            [60, 1],
+          ])
+        ),
+        trimElement(
+          way(82, { highway: 'residential', name: 'Pine Street' }, [
+            [-60, 30],
+            [60, 30],
+          ])
+        ),
+        node(83, { highway: 'crossing' }, [0, 0]),
+      ],
+      center: CENTER,
+      radiusM: 250,
+    });
+    const names = featureNames(plan.features);
+    expect(names).toContain('The Tunnel');
+    expect(names.filter((n) => / near The Tunnel/.test(n))).toEqual([]);
+    expect(names.some((n) => /^Crossing near Pine Street/.test(n))).toBe(true);
   });
 
   it("clips a line at the map's edge and drops what lies beyond", () => {

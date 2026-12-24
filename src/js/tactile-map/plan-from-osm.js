@@ -32,7 +32,7 @@
 
 import { emptyPlan } from './plan.js';
 import { MAP_CLASSES, ROAD_WIDTHS_M } from './map-classes.js';
-import { mmPerMeter, projectLatLon, toMm } from './osm-geometry.js';
+import { isBuried, mmPerMeter, projectLatLon, toMm } from './osm-geometry.js';
 import { intersect, simplify } from '../ring-geometry.js';
 import { pointInPolygon } from '../svg-nesting.js';
 import { mmPerMeterAt, sidewalksAsOneLine } from './scales.js';
@@ -336,6 +336,7 @@ export function placeTitle(name) {
  * @param {{w: number, h: number}} [args.size] - the map in mm
  * @param {{name?: string, lat?: number, lon?: number}|null} [args.place] -
  *   the place picked, for the title; its point is the address's spot
+ * @param {boolean} [args.noPlace] - a file's map with no place picked: no cone
  * @param {number} [args.symbolSizeMm] - the symbol set's size, for the spacing
  * @returns {{ plan: object, counts: {walkways: number, crossings: number, buildings: number, landmarks: number, total: number, on: number} }}
  */
@@ -347,6 +348,7 @@ export function draftPlan({
   landmarks = [],
   size = { w: 480, h: 360 },
   place = null,
+  noPlace = false,
   symbolSizeMm = DEFAULT_SETTINGS.symbolSizeMm,
 } = {}) {
   const w = size.w;
@@ -433,6 +435,8 @@ export function draftPlan({
     leftOut: 0,
   };
 
+  // Whether the way being read runs in a tunnel: it names nothing over it.
+  let buried = false;
   const addLine = (id, cls, points, on, name) => {
     for (const [i, piece] of clipLine(points, w, h).entries()) {
       const pts = simplifyLine(piece, SIMPLIFY_MM).map((p) => p.map(round3));
@@ -445,6 +449,7 @@ export function draftPlan({
         on,
       };
       if (name) f.name = name;
+      if (buried) f.buried = true;
       features.push(f);
     }
   };
@@ -489,6 +494,7 @@ export function draftPlan({
   for (const el of elements) {
     const t = el.tags || {};
     const name = typeof t.name === 'string' ? t.name : undefined;
+    buried = el.type === 'way' && isBuried(t);
     if (el.type === 'way') {
       const geometry = Array.isArray(el.geometry) ? el.geometry : [];
       if (geometry.length < 2) continue;
@@ -632,6 +638,8 @@ export function draftPlan({
     }
   }
 
+  buried = false;
+
   // A crossing mapped as a point is the thing a crossing way is: it draws
   // as a short ticked line across the road it stands on, as wide as the
   // road and a meter past each curb, so the key has one form for a
@@ -770,7 +778,19 @@ export function draftPlan({
     if (kept.ref && f.ref && f.ref !== kept.ref) delete kept.ref;
   }
 
-  for (const f of features) if (f.class === 'walkway') f.way = f.on;
+  // A file's map with no place picked has nothing to be near: with no
+  // walkway by its middle, the one nearest the middle starts on.
+  const walkways = features.filter((f) => f.class === 'walkway');
+  if (noPlace && walkways.length && !walkways.some((f) => f.on)) {
+    const away = (f) =>
+      Math.min(
+        ...f.points
+          .slice(1)
+          .map((p, i) => segmentDistance(middle, f.points[i], p))
+      );
+    walkways.reduce((a, b) => (away(b) < away(a) ? b : a)).on = true;
+  }
+  for (const f of walkways) f.way = f.on;
   // A crossing whose end lies on an on walkway's end starts on.
   const walkwayEnds = features
     .filter((f) => f.class === 'walkway' && f.on)
@@ -870,7 +890,8 @@ export function draftPlan({
   // it off, at the address, for the person to put where they stand in the
   // editor (Place You are here, or a drag); nothing prints until they do.
   // A place without the number typed is the street alone, so the cone waits
-  // off the same way until the person drags it onto the right building.
+  // off the same way until the person drags it onto the right building; so
+  // it does on a file's map with no place picked.
   features.push(
     {
       id: 'destination',
@@ -879,7 +900,7 @@ export function draftPlan({
       name: addressName(place),
       size: DESTINATION_CONE_MM,
       at: [...middle],
-      on: !place?.missingNumber,
+      on: !noPlace && !place?.missingNumber,
     },
     {
       id: 'you-are-here',

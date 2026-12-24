@@ -16,7 +16,7 @@
  *
  * @license GPL-3.0-or-later
  */
-import { projectLatLon } from './osm-geometry.js';
+import { isBuried, projectLatLon } from './osm-geometry.js';
 import { NEAR_M } from './plan-from-osm.js';
 
 /** Ways a person walks. */
@@ -513,7 +513,12 @@ function alongStreets(walk, elements) {
   const padLon = ALONG_M / (111320 * Math.cos((lat0 * Math.PI) / 180));
   const named = elements
     .filter(
-      (e) => e.type === 'way' && e.tags?.highway && e.tags?.name && e.geometry
+      (e) =>
+        e.type === 'way' &&
+        e.tags?.highway &&
+        e.tags?.name &&
+        !isBuried(e.tags) &&
+        e.geometry
     )
     .map((w) => {
       const lats = w.geometry.map((p) => p.lat);

@@ -100,13 +100,16 @@ export function distanceTo(f, p) {
 }
 
 /**
- * A finder of the named feature nearest a point, by its own name.
+ * A finder of the named feature nearest a point, by its own name. A street
+ * or railway in a tunnel (`buried`) names nothing over it.
  *
  * @param {object[]} features - a plan's features
  * @returns {(at: [number, number]) => string|null}
  */
 export function placeFinder(features = []) {
-  const places = features.filter((f) => f.name && !NOT_A_PLACE.has(f.class));
+  const places = features.filter(
+    (f) => f.name && !f.buried && !NOT_A_PLACE.has(f.class)
+  );
   return (at) => {
     let best = null;
     let bestD = Infinity;
