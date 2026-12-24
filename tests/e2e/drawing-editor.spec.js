@@ -1951,6 +1951,37 @@ test.describe('Crop first', () => {
   });
 });
 
+test("the header's Drawing editor button opens the drawing the model came with", async ({
+  page,
+}) => {
+  test.setTimeout(300000);
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+    localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+  });
+  await page.goto('/?example=logo-plate');
+  const door = page.locator('#editorDoorBtn');
+  await expect(door).toBeVisible({ timeout: 120000 });
+  await page
+    .getByRole('button', { name: 'Not now', exact: true })
+    .click({ timeout: 60000 });
+  const file = () =>
+    page.evaluate(
+      () => window.stateManager.getState().parameters.logo_file ?? null
+    );
+  const before = await file();
+  await door.click();
+  const editor = surface(page);
+  await expect(editor).toBeVisible({ timeout: 60000 });
+  await expect(editor.locator('.svg-prep-object').first()).toBeVisible({
+    timeout: 60000,
+  });
+  await editor.locator('.drawing-editor-close').click();
+  await expect(editor).toBeHidden({ timeout: 30000 });
+  await expect(door).toBeFocused();
+  expect(await file()).toEqual(before);
+});
+
 // ── The editor reopens where it was left ─────────────────────────────────────
 //
 // Reopening the editor after a long conversion and a simplification must

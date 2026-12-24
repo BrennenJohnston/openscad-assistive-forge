@@ -18501,11 +18501,27 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   cursor: grabbing;
 }
 
-/* A finger on the picture is the picture's, as on the map's canvas. */
+/* A finger on the picture is the picture's, as on the map's canvas.
+   The picture asks for no height of its own and takes what the pane has:
+   drawn at the full width, a square ran off the foot of a wide window, and
+   Fit, which fits a drawing to the picture's box, could not bring it back. */
 .drawing-editor-stage .svg-prep-source-pane svg,
 .drawing-editor-stage .svg-prep-result-pane svg {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
   max-height: none;
   touch-action: none;
+}
+
+/* With ink settings under it the stage scrolls, so there is no room to take:
+   the picture keeps its shape, up to a height that leaves all of it in view
+   with the first of the settings below. */
+.drawing-editor-stage:has(.ink-controls) .svg-prep-source-pane svg,
+.drawing-editor-stage:has(.ink-controls) .svg-prep-result-pane svg {
+  flex: 0 1 auto;
+  height: 100%;
+  max-height: 65dvh;
 }
 
 .drawing-editor-stage

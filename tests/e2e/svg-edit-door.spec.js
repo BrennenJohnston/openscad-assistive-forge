@@ -1090,6 +1090,49 @@ test.describe('the drawer starts shut on a phone', () => {
     await expect(page.locator('.svg-prep-object').first()).toBeVisible()
   })
 
+  for (const [width, height] of [
+    [1280, 720],
+    [1910, 935],
+    [412, 915],
+  ]) {
+    test(`the whole drawing is in view at ${width} x ${height}, on opening and after Fit`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await openApp(page)
+      await page.setInputFiles(
+        '#svgEditFileInput',
+        path.join(FIXTURES, 'nested-squares.svg')
+      )
+      const picture = page.locator('.svg-prep-result-pane svg').first()
+      await expect(page.locator('.svg-prep-hit-path').first()).toBeAttached({
+        timeout: 60000,
+      })
+      // Read whole each time: a combine that lands draws the picture anew.
+      const cutOff = () =>
+        page.evaluate(() => {
+          const svg = document.querySelector('.svg-prep-result-pane svg')
+          if (!svg) return null
+          const room = document
+            .querySelector('.drawing-editor-stage')
+            .getBoundingClientRect()
+          const box = svg.getBoundingClientRect()
+          return Math.round(
+            Math.max(room.top - box.top, box.bottom - room.bottom, 0)
+          )
+        })
+      await expect.poll(cutOff).toBe(0)
+      const tools = page.locator('.drawing-editor-zoom')
+      await tools.getByRole('button', { name: 'Zoom in' }).click()
+      await page
+        .locator('.drawing-editor')
+        .getByRole('button', { name: 'Fit', exact: true })
+        .click()
+      await expect.poll(cutOff).toBe(0)
+      expect((await picture.boundingBox()).height).toBeGreaterThan(300)
+    })
+  }
+
   test('a wide screen is untouched: the panel is beside the drawing, open', async ({
     page,
   }) => {
@@ -1285,6 +1328,34 @@ test.describe('on a phone the list is a sheet, not a cover', () => {
       c.seen / c.whole,
       `only ${Math.round((c.seen / c.whole) * 100)}% of the drawing is in view`
     ).toBeGreaterThan(0.9)
+  })
+
+  test('the drawing is drawn whole above the open list, and again once it shuts', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await page.setViewportSize({ width: 412, height: 915 })
+    await openApp(page)
+    await openEditorByKeyboard(page, BIRD_SVG)
+    // The part of the drawing its own view holds, whatever the box measures.
+    const drawnShare = () =>
+      page.evaluate(() => {
+        const svg = document.querySelector('.svg-prep-result-pane svg')
+        const box = svg.getBoundingClientRect()
+        const [art] = [...svg.querySelectorAll('path')]
+          .map((el) => el.getBoundingClientRect())
+          .sort((a, b) => b.width * b.height - a.width * a.height)
+        const seen =
+          Math.min(art.bottom, box.bottom) - Math.max(art.top, box.top)
+        return Math.round((100 * seen) / art.height)
+      })
+    await expect.poll(drawnShare).toBe(100)
+    await page.locator('.drawing-editor-panel-toggle').click()
+    await expect(page.locator('.drawing-editor-panel')).toBeVisible()
+    await expect.poll(drawnShare).toBe(100)
+    await page.locator('.drawing-editor-panel-toggle').click()
+    await expect(page.locator('.drawing-editor-panel')).toBeHidden()
+    await expect.poll(drawnShare).toBe(100)
   })
 
   test('a wide editor is untouched: the list stays beside the drawing', async ({

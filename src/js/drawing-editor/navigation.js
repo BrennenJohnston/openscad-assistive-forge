@@ -311,3 +311,49 @@ export function centerInScroller(row, scroller) {
   const b = scroller.getBoundingClientRect();
   scroller.scrollTop += a.top + a.height / 2 - (b.top + b.height / 2);
 }
+
+/**
+ * Whether a box shows the whole drawing under this view.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} view
+ * @param {{width: number, height: number}} box - The svg element's box
+ * @param {{x: number, y: number, w: number, h: number}} natural - The drawing
+ * @returns {boolean}
+ */
+export function showsWhole(view, box, natural) {
+  const seen = viewKeptAtTop(view, box, box);
+  const near = Math.max(natural.w, natural.h) * 1e-3;
+  return (
+    seen.x <= natural.x + near &&
+    seen.y <= natural.y + near &&
+    seen.x + seen.w >= natural.x + natural.w - near &&
+    seen.y + seen.h >= natural.y + natural.h - near
+  );
+}
+
+/**
+ * Remembers, while the editor lays itself out anew (its list opened or
+ * closed), that the whole drawing was in view.
+ *
+ * @returns {{ hold: (whole: boolean) => void, on: () => boolean }}
+ */
+export function createWholeHold() {
+  let held = 0;
+  return {
+    hold(whole) {
+      held += 1;
+      const mine = held;
+      if (!whole) {
+        held = 0;
+        return;
+      }
+      // The new layout and its resize notices are over by the second frame.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (held === mine) held = 0;
+        })
+      );
+    },
+    on: () => held > 0,
+  };
+}

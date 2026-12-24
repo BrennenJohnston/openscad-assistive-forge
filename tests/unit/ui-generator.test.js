@@ -12,6 +12,7 @@ import {
   setGalleryOptions,
   clearGalleryOptions,
   setEditorDoorExclusions,
+  setModelFileReader,
   appendUserSvgToGallery,
   getSvgPrepMetadata,
   setSvgPrepMetadata,
@@ -3210,5 +3211,66 @@ describe('the drawing editor door', () => {
     expect(container.querySelector('.svg-prep-door').hidden).toBe(true);
     options.onClose();
     expect(document.activeElement).toBe(headerDoor);
+  });
+
+  describe('on a model that brings its own drawing', () => {
+    const STAR = '<svg><path d="M0 0h2v2z"/></svg>';
+    const lastOpened = () => {
+      const { results } = vi.mocked(createSvgPrepWorkspace).mock;
+      return results
+        .flatMap((r) => r.value?.open?.mock.calls ?? [])
+        .at(-1)?.[0];
+    };
+    const schema = (...files) =>
+      buildParams({
+        params: files.map(([name, value]) => ({
+          name,
+          type: 'file',
+          default: value,
+          uiType: 'file',
+          acceptedExtensions: ['svg', 'png'],
+        })),
+      });
+
+    beforeEach(() => {
+      vi.mocked(analyzeSvg).mockReturnValue({
+        status: 'ready',
+        recommendation: 'pass_through',
+        elements: [{ type: 'path' }],
+        warnings: [],
+      });
+    });
+    afterEach(() => setModelFileReader(null));
+
+    it('opens on that drawing, and the design keeps its file', async () => {
+      const read = vi.fn((path) => (path === 'art/star.svg' ? STAR : null));
+      setModelFileReader(read);
+      const onChange = vi.fn();
+      renderParameterUI(
+        schema(['design_file', 'art/star.svg']),
+        container,
+        onChange,
+        {}
+      );
+      headerDoor.click();
+      await vi.waitFor(() => expect(lastOpened()).toBe(STAR), {
+        timeout: 8000,
+      });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('the header opens the control that holds a drawing, not the empty one before it', async () => {
+      setModelFileReader((path) => (path === 'star.svg' ? STAR : null));
+      renderParameterUI(
+        schema(['picture_file', ''], ['design_file', 'star.svg']),
+        container,
+        vi.fn(),
+        {}
+      );
+      headerDoor.click();
+      await vi.waitFor(() => expect(lastOpened()).toBe(STAR), {
+        timeout: 8000,
+      });
+    });
   });
 });

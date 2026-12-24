@@ -272,8 +272,9 @@ export function setGalleryOptions(paramName, options) {
 
 // ── The drawing editor's door in the Customizer's header ─────────────────
 // Every file control that takes a drawing registers the way into its editor,
-// and the header's button opens the first one, the model's main design, so
-// the door stands in the sticky header whatever is folded or scrolled away.
+// and the header's button opens the first one that holds a drawing (the first
+// of all when none does), so the door stands in the sticky header whatever is
+// folded or scrolled away.
 // A tile whose own panel carries the door (the map maker's Map file) is
 // left out by name.
 const editorDoors = new Map();
@@ -303,16 +304,16 @@ export function setMapDrawingSizer(fn) {
   mapDrawingSizer = fn;
 }
 
-/** The first registered door the header may open, if any. */
+/** The door the header may open, if any. */
 function headerDoorOpener() {
-  for (const [name, open] of editorDoors) {
-    if (!editorDoorExclusions.has(name)) return open;
-  }
-  return null;
+  const doors = [...editorDoors]
+    .filter(([name]) => !editorDoorExclusions.has(name))
+    .map(([, door]) => door);
+  return (doors.find((door) => door.holdsDrawing()) || doors[0])?.open || null;
 }
 
-function registerEditorDoor(paramName, open) {
-  editorDoors.set(paramName, open);
+function registerEditorDoor(paramName, door) {
+  editorDoors.set(paramName, door);
   syncHeaderDoor();
 }
 
@@ -412,6 +413,17 @@ export function setDraftRenderer(fn) {
 let dxfRenderProvider = null;
 export function setDxfRenderProvider(fn) {
   dxfRenderProvider = typeof fn === 'function' ? fn : null;
+}
+
+let modelFileReader = null;
+
+/**
+ * How a file control reads a file the model brought with it, so the design a
+ * model starts with opens in the editor like one a person chose.
+ * @param {((path: string) => string|null)|null} fn - The file's text, or null
+ */
+export function setModelFileReader(fn) {
+  modelFileReader = typeof fn === 'function' ? fn : null;
 }
 
 /**
@@ -3185,7 +3197,8 @@ function createFileControl(
   /**
    * Open the editor on whatever the control holds: the drawing read here; a
    * picture waiting to be converted (its crop view); a design the model shows
-   * from its own files, read now as the gallery would read it; or nothing,
+   * from its own files, read now, as the gallery would read it if it is one of
+   * the gallery's; or nothing,
    * when the empty editor asks for a picture.
    * @param {HTMLElement} [opener] - The button focus returns to on close
    * @returns {Promise<boolean>} whether an editor opened
@@ -3200,7 +3213,23 @@ function createFileControl(
       await read;
       return openEditor();
     }
+    const own = modelsOwnDrawing();
+    if (own) {
+      if (!(await getEditor())) return false;
+      currentFileName = name;
+      currentRawSvg = own;
+      currentSvgAnalysis = svgGeometry().preparer.analyzeSvg(own);
+      return openEditor();
+    }
     return openEmptyEditor();
+  }
+
+  /** The drawing the model brought for this control, as text, or null. */
+  function modelsOwnDrawing() {
+    const value = currentParameterValues[param.name];
+    const path = typeof value === 'string' && value ? value : defaultFileLabel;
+    if (fileExtensionOf(path) !== 'svg') return null;
+    return modelFileReader?.(path) || null;
   }
 
   async function openEmptyEditor() {
@@ -5198,7 +5227,11 @@ function createFileControl(
   fileContainer.appendChild(statusCard);
   if (door) {
     fileContainer.appendChild(door);
-    registerEditorDoor(param.name, openDoor);
+    registerEditorDoor(param.name, {
+      open: openDoor,
+      holdsDrawing: () =>
+        Boolean(currentRawSvg || inkSourceImageData || currentDesignName()),
+    });
   }
   fileContainer.appendChild(fileInput);
 
