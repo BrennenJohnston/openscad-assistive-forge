@@ -235,6 +235,46 @@ describe('the second address', () => {
   });
 });
 
+describe('the steps choice in the routes step', () => {
+  const choose = (value) => {
+    const radio = $(`tactileMapSteps-${value}`);
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const listed = () => $('tactileMapRoutes').textContent;
+
+  it('looks for the walks again at once, and says what it found', async () => {
+    mount();
+    await pickFrom();
+    await pickTo();
+    $('tactileMapSteps-next').click();
+    await vi.waitFor(
+      () => expect(listed()).toMatch(/1 flight of steps/),
+      SETTLE
+    );
+    announce.mockClear();
+    choose('avoid');
+    await vi.waitFor(
+      () => expect(listed()).not.toMatch(/[1-9]\d* flights? of steps/),
+      SETTLE
+    );
+    await vi.waitFor(
+      () =>
+        expect(announce).toHaveBeenCalledWith(
+          expect.stringMatching(/routes? on foot; .* goes .*no steps/),
+          expect.anything()
+        ),
+      SETTLE
+    );
+    // Allowed again: the walk with steps is back.
+    choose('allow');
+    await vi.waitFor(
+      () => expect(listed()).toMatch(/1 flight of steps/),
+      SETTLE
+    );
+  });
+});
+
 describe('Make a route map', () => {
   async function routeData() {
     mount();
