@@ -58,17 +58,17 @@ function load(initialCaches, { client = null, clients = null } = {}) {
       new Map(Object.entries(entries)),
     ])
   );
+  // A real cache keeps full addresses, also for a path it is given.
+  const full = (req) =>
+    new URL(typeof req === 'string' ? req : req.url, ORIGIN).href;
   const caches = {
     async open(name) {
       if (!stores.has(name)) stores.set(name, new Map());
       const store = stores.get(name);
       return {
-        match: async (req) =>
-          store.get(typeof req === 'string' ? req : req.url),
-        put: async (req, res) =>
-          store.set(typeof req === 'string' ? req : req.url, res),
-        delete: async (req) =>
-          store.delete(typeof req === 'string' ? req : req.url),
+        match: async (req) => store.get(full(req)),
+        put: async (req, res) => store.set(full(req), res),
+        delete: async (req) => store.delete(full(req)),
         keys: async () => [...store.keys()].map((url) => ({ url })),
         addAll: async () => {},
       };
@@ -102,6 +102,11 @@ function load(initialCaches, { client = null, clients = null } = {}) {
     caches,
     fetch,
     URL,
+    Request: class {
+      constructor(url) {
+        this.url = String(url);
+      }
+    },
     Promise,
     MessageChannel: StandInChannel,
     Date: globalThis.Date,
@@ -512,5 +517,87 @@ describe('the service worker after a deploy', () => {
       ])
     );
     expect(keys.filter((k) => k.includes('/sounds/')).length).toBeLessThan(420);
+  });
+});
+
+describe('keeping the files for offline use', () => {
+  const LIST = ['/examples/a.scad', '/examples/b.scad', '/assets/part-1.js'];
+  const ask = async (handlers) => {
+    let done;
+    handlers.message({
+      data: { type: 'KEEP_FOR_OFFLINE' },
+      waitUntil: (promise) => (done = promise),
+    });
+    await done;
+  };
+  const answers = (gone = []) => async (request) => {
+    const url = typeof request === 'string' ? request : request.url;
+    if (url === '/offline-files.json') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [...LIST],
+        clone() {
+          return this;
+        },
+      };
+    }
+    if (gone.some((part) => url.endsWith(part))) return fallbackHtml();
+    return realFile('text/plain');
+  };
+  const kept = (stores) =>
+    [...stores.values()]
+      .flatMap((store) => [...store.keys()])
+      .filter((key) => key !== `${ORIGIN}/offline-files.json`)
+      .sort();
+
+  it("the trim takes a library's files, not the ones kept for offline use", async () => {
+    const { handlers, stores, fetch } = load({});
+    fetch.mockImplementation(answers());
+    await ask(handlers);
+    const store = stores.get('openscad-forge-__SW_CACHE_VERSION__');
+    for (let i = 0; i < 420; i++)
+      store.set(`${ORIGIN}/libraries/big/file-${i}.scad`, { from: 'library' });
+    await dispatchFetch(handlers, `${ORIGIN}/wasm/potrace/potrace.wasm`);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const left = kept(stores);
+    expect(left).toEqual(
+      expect.arrayContaining(LIST.map((file) => ORIGIN + file))
+    );
+    expect(left.filter((key) => key.includes('/libraries/')).length).toBeLessThan(420);
+  });
+
+  it('keeps every file of the list, and asks for none it has', async () => {
+    const { handlers, stores, fetch } = load({
+      'openscad-forge-__SW_CACHE_VERSION__': {
+        [`${ORIGIN}/examples/a.scad`]: { from: 'before' },
+      },
+    });
+    fetch.mockImplementation(answers());
+    await ask(handlers);
+    expect(kept(stores)).toEqual(LIST.map((file) => ORIGIN + file).sort());
+    const asked = fetch.mock.calls.map(([request]) => request.url ?? request);
+    expect(asked).not.toContain(`${ORIGIN}/examples/a.scad`);
+  });
+
+  it("does not keep the host's page in place of a file it no longer has", async () => {
+    const { handlers, stores, fetch } = load({});
+    fetch.mockImplementation(answers(['part-1.js']));
+    await ask(handlers);
+    expect(kept(stores)).not.toContain(`${ORIGIN}/assets/part-1.js`);
+    expect(kept(stores)).toContain(`${ORIGIN}/examples/b.scad`);
+  });
+
+  it('leaves what a lost connection cut off for the next visit', async () => {
+    const { handlers, stores, fetch } = load({});
+    const online = answers();
+    fetch.mockImplementation(async (request) => {
+      if (request.url?.endsWith('b.scad')) throw new TypeError('Failed to fetch');
+      return online(request);
+    });
+    await ask(handlers);
+    fetch.mockImplementation(online);
+    await ask(handlers);
+    expect(kept(stores)).toEqual(LIST.map((file) => ORIGIN + file).sort());
   });
 });
