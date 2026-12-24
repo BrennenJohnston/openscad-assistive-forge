@@ -30,6 +30,7 @@ describe('ConsolePanel.clear — project switch regression', () => {
       textContent: '',
       classList: {
         add: vi.fn(),
+        toggle: vi.fn(),
         remove: vi.fn(),
       },
     };

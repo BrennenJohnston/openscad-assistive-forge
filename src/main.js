@@ -7816,9 +7816,6 @@ async function initApp() {
   const modelColorPicker = document.getElementById('modelColorPicker');
   const modelColorReset = document.getElementById('modelColorReset');
   const modelColorEnabled = document.getElementById('modelColorEnabled');
-  const modelColorPickerWrapper = modelColorPicker?.closest(
-    '.model-color-picker'
-  );
 
   // Load saved state
   const savedModelColor = readScopedPref(STORAGE_KEY_MODEL_COLOR);
@@ -7830,8 +7827,8 @@ async function initApp() {
   }
 
   const updatePickerDisabledState = (enabled) => {
-    if (modelColorPickerWrapper) {
-      modelColorPickerWrapper.classList.toggle('disabled', !enabled);
+    for (const control of [modelColorPicker, modelColorReset]) {
+      if (control) control.disabled = !enabled;
     }
   };
 
@@ -7917,9 +7914,6 @@ async function initApp() {
   const modelAppearanceEnabled = document.getElementById(
     'modelAppearanceEnabled'
   );
-  const modelAppearanceSlidersWrapper = document.querySelector(
-    '.model-appearance-sliders'
-  );
 
   // Restore persisted values
   const savedOpacity = readScopedPref(STORAGE_KEY_MODEL_OPACITY);
@@ -7944,8 +7938,13 @@ async function initApp() {
   }
 
   const updateAppearanceSlidersDisabledState = (enabled) => {
-    if (modelAppearanceSlidersWrapper) {
-      modelAppearanceSlidersWrapper.classList.toggle('disabled', !enabled);
+    for (const control of [
+      modelOpacityInput,
+      brightnessInput,
+      contrastInput,
+      resetAppearanceBtn,
+    ]) {
+      if (control) control.disabled = !enabled;
     }
   };
 

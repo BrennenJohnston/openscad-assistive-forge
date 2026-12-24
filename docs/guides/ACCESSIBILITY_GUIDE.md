@@ -81,7 +81,7 @@ Design menu) it is the whole screen.
 | `Tab` / `Shift+Tab` | Move between the toolbar, the picture's controls, the rows and their buttons |
 | `Arrow keys` | Switch between On / Cut out / Off within a row's role group (On / Off where the drawing is one compound path) |
 | `Ctrl+A` (`Cmd+A`) | Choose every shape, with the list focused |
-| `Delete` / `Backspace` | Remove the chosen shapes |
+| `Delete` / `Backspace` | Turn the chosen shapes off |
 | `Ctrl`-click / `Cmd`-click, `Shift`-click | Add a row or a shape to the choice, or take a range |
 | `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes set to Off.") |
 | `+` / `-` | Zoom the picture in and out; **Fit**, **+** and **-** under the picture do the same |
@@ -99,8 +99,8 @@ when the view opens and returns to **Crop** when it closes.
 - A row's **More** button says which row it belongs to, and Escape shuts the
   menu without leaving the editor
 - Choosing rows is said as a sentence, once per change ("3 of 7 shapes
-  selected.", "All 7 shapes selected.", "Nothing selected."), and **Delete
-  selected** carries the count in its own name
+  selected.", "All 7 shapes selected.", "Nothing selected."), and **Remove
+  from list** carries the count in its own name
 - The result combines by itself after a change; the sentence under the
   picture says how many shapes and about how long ("Combining 146 shapes,
   about 2 seconds. Apply is ready when they are combined."), and "Preview

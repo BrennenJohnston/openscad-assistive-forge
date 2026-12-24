@@ -507,6 +507,7 @@ export class ConsolePanel {
       (e) => e.type !== CONSOLE_ENTRY_TYPE.SEPARATOR
     ).length;
 
+    this.badge.classList.toggle('has-errors', this.counts.error > 0);
     if (issueCount > 0) {
       this.badge.textContent = importantCount;
       this.badge.classList.add('has-warnings');
