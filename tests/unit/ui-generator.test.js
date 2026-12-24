@@ -579,7 +579,7 @@ describe('UI Generator', () => {
 
       const fileInput = container.querySelector('input[type="file"]');
       expect(fileInput).toBeTruthy();
-      expect(fileInput.accept).toBe('.png,.jpg');
+      expect(fileInput.accept).toBe('.png,.jpg,.jpeg');
     });
 
     // A rebuilt file control whose default is a file object (the shape a
@@ -846,8 +846,12 @@ describe('UI Generator', () => {
       // Slider aria-label contains parameter name
       expect(slider.getAttribute('aria-label')).toContain('width');
       expect(slider.getAttribute('aria-label')).toContain('slider');
-      // Current value is in aria-valuenow attribute
-      expect(slider.getAttribute('aria-valuenow')).toBe('50');
+      // The browser reports a slider's own value and range. An attribute
+      // would win over them and stay behind when the slider moves.
+      expect(slider.value).toBe('50');
+      for (const name of ['aria-valuenow', 'aria-valuemin', 'aria-valuemax']) {
+        expect(slider.hasAttribute(name), name).toBe(false);
+      }
     });
 
     it('includes help tooltips when descriptions are provided', () => {
@@ -1497,6 +1501,118 @@ describe('UI Generator', () => {
 
       const userOptions = userListboxes[0].querySelectorAll('[role="option"]');
       expect(userOptions.length).toBe(3);
+    });
+
+    describe('the mark on the design the model shows', () => {
+      const DRAWING = '<svg><path d="M0 0h9v9z"/></svg>';
+      const chosen = () =>
+        [...container.querySelectorAll('[role="option"][aria-selected="true"]')]
+          .map((option) => option.title);
+      const giveFile = (name) => {
+        const input = container.querySelector('input[type="file"]');
+        Object.defineProperty(input, 'files', {
+          value: [new File([DRAWING], name, { type: 'image/svg+xml' })],
+          configurable: true,
+        });
+        input.dispatchEvent(new Event('change'));
+      };
+      const taken = (onChange, name) =>
+        vi.waitFor(
+          () =>
+            expect(onChange.mock.calls.at(-1)?.[0].design_file?.name).toBe(name),
+          { timeout: 5000 }
+        );
+      let onChange;
+
+      const render = (values = {}) => {
+        onChange = vi.fn();
+        renderParameterUI(
+          buildParams({
+            params: [
+              {
+                name: 'design_file',
+                type: 'file',
+                default: 'heart.svg',
+                uiType: 'file',
+                acceptedExtensions: ['svg', 'jpg'],
+              },
+            ],
+          }),
+          container,
+          onChange,
+          values
+        );
+      };
+
+      beforeEach(() => {
+        setGalleryOptions('design_file', [
+          { file: 'svg-library/heart.svg', label: 'Heart', url: '/heart.svg' },
+          { file: 'svg-library/star.svg', label: 'Star', url: '/star.svg' },
+        ]);
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => ({ ok: true, text: async () => DRAWING }))
+        );
+      });
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        clearGalleryOptions();
+      });
+
+      it("leaves the gallery when the person's own file is used", async () => {
+        render();
+        expect(chosen()).toEqual(['Heart']);
+        giveFile('mine.svg');
+        await taken(onChange, 'mine.svg');
+        expect(chosen()).toEqual([]);
+        const list = container.querySelector('[role="listbox"]');
+        expect(list.hasAttribute('aria-activedescendant')).toBe(false);
+      });
+
+      it("leaves the gallery's Heart for a file of the same name", async () => {
+        render();
+        giveFile('heart.svg');
+        await taken(onChange, 'heart.svg');
+        expect(chosen()).toEqual([]);
+      });
+
+      it('goes to the upload once the file is among them, and back to a pick', async () => {
+        render();
+        giveFile('mine.svg');
+        await taken(onChange, 'mine.svg');
+        appendUserSvgToGallery('design_file', {
+          file: 'mine.svg',
+          label: 'mine',
+          url: '/mine.svg',
+          userUpload: true,
+        });
+        expect(chosen()).toEqual(['mine']);
+        container.querySelector('[title="Star"]').click();
+        await taken(onChange, 'star.svg');
+        expect(chosen()).toEqual(['Star']);
+      });
+
+      it('goes back to the design the model starts with when the file is cleared', async () => {
+        render();
+        container.querySelector('[title="Star"]').click();
+        await taken(onChange, 'star.svg');
+        container.querySelector('.file-clear-button').click();
+        expect(chosen()).toEqual(['Heart']);
+      });
+
+      it('follows the design in use when the controls are built again', () => {
+        render({ design_file: { name: 'star.svg', data: 'data:,', size: 1 } });
+        expect(chosen()).toEqual(['Star']);
+        render({ design_file: { name: 'mine.svg', data: 'data:,', size: 1 } });
+        expect(chosen()).toEqual([]);
+      });
+
+      it('the file window shows photos under both of their endings', () => {
+        render();
+        expect(container.querySelector('input[type="file"]').accept).toBe(
+          '.svg,.jpg,.jpeg'
+        );
+      });
     });
 
     it('appendUserSvgToGallery deduplicates by file name and userUpload flag', () => {

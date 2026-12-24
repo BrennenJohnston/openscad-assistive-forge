@@ -222,11 +222,12 @@
               >
               <span class="ui-mode-slider" aria-hidden="true"></span>
             </button>
-            <!-- Read as the Classic toggle's description while the viewport
-                 gate holds it aria-disabled (phones, portrait, narrow
-                 windows). Leaving Classic is never gated. Sits before the
-                 button, because the toggle is the header's last element. -->
-            <span id="classicModeToggleReason" class="sr-only"
+            <!-- What is said when Classic is asked for where it is not
+                 offered: phones, portrait, narrow windows. Hidden, because it
+                 is not true in a desktop window, where it was read with the
+                 header. Sits before the button, because the toggle is the
+                 header's last element. -->
+            <span id="classicModeToggleReason" hidden
               >Classic is for desktop windows. On phones and narrow windows, use
               the Assistive Forge interface.</span
             >
@@ -7571,7 +7572,7 @@
             <h4>Sort Presets</h4>
             <ul class="features-list">
               <li>
-                <strong>Sort</strong>, beside the presets, orders them by name
+                <strong>Sort</strong>, above the presets, orders them by name
                 (A&#x2013;Z or Z&#x2013;A) or by date created or modified.
               </li>
               <li>Sort preference is saved per browser session.</li>
@@ -7594,19 +7595,16 @@
             <h4>Export Naming</h4>
             <ul class="features-list">
               <li>
-                Single-design exports use the design name as the filename (e.g.
+                Single-preset exports use the preset name as the filename (e.g.
                 <code>iPad Pro 11 LAMP layout.json</code>).
               </li>
             </ul>
-            <h4>Compatibility Analysis</h4>
+            <h4>Presets of Another Model</h4>
             <ul class="features-list">
               <li>
-                When loading a design, the app compares its parameters against
-                the current model&#x2019;s schema.
-              </li>
-              <li>
-                Hidden parameters are excluded from this check: no false
-                &#x201C;new&#x201D; or &#x201C;obsolete&#x201D; warnings.
+                After an import, and when you load a preset, the app says how
+                many of its settings fit the open model. Hidden settings are not
+                counted.
               </li>
             </ul>
           </div>

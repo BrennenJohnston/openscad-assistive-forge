@@ -112,9 +112,12 @@ import {
   migrateFromLegacyStorage,
   dismissMigrationOffer,
   coercePresetValues,
+  describePresetImport,
+  readPresetFile,
 } from './js/preset-manager.js';
 import { libraryManager, LIBRARY_DEFINITIONS } from './js/library-manager.js';
 import {
+  canTakeFocusBack,
   openModal,
   closeModal,
   initStaticModals,
@@ -153,6 +156,7 @@ import {
   findMissingLibrary,
   showErrorModal,
   showErrorToast,
+  showToast,
 } from './js/error-translator.js';
 import {
   NOT_DONE,
@@ -1072,6 +1076,19 @@ function toggleCustomizerPanel() {
       ? 'Customizer shown'
       : 'Customizer hidden'
   );
+}
+
+/** Show the Customizer where it is hidden, on any layout; shown, it stays. */
+function showCustomizerPanel() {
+  const layout = getClassicLayoutController();
+  if (document.body.dataset.uiMode === 'classic' && layout) {
+    if (!layout.isCustomizerVisible()) layout.toggleCustomizer();
+    return;
+  }
+  const btn = document.getElementById(
+    isPhoneLayout() ? 'mobileDrawerToggle' : 'collapseParamPanelBtn'
+  );
+  if (btn?.getAttribute('aria-expanded') === 'false') btn.click();
 }
 
 /** Window ▸ Editor, Ctrl+Alt+3 and Ctrl+E are one command per host. */
@@ -9092,16 +9109,9 @@ async function initApp() {
           return;
         }
         try {
-          const fileText = await selection.files[0].text();
           // Merge without overwriting: duplicates by name are skipped, so
-          // a stray drop can never clobber existing designs.
-          const result = presetManager.importAndMergePresets(
-            [fileText],
-            currentState.uploadedFile?.name || null,
-            currentState.schema?.parameters || {},
-            'keep'
-          );
-          _handleImportResult(result, currentState.uploadedFile?.name || null);
+          // a stray drop can never clobber existing presets.
+          await importPresetFiles([selection.files[0]], 'keep');
         } catch (error) {
           showErrorToast({ title: 'Import Failed', message: error.message });
         }
@@ -9589,6 +9599,41 @@ if (rounded) {
   // opens on the result. With nothing else in the link, the standalone
   // editor opens on it instead.
   const drawingParam = initUrlParams.get('drawing');
+  const drawingLinkHref = window.location.href;
+
+  // For showLinkFailureNotice() below, which an example's link can need first.
+  const LINK_FAILURE_HEADING = 'The shared project could not be opened.';
+  let linkFailureRetryUrl = null;
+
+  /**
+   * Say that the drawing did not arrive, where the person is, until they
+   * dismiss it: the status line gives way to the preview's own words.
+   * @param {string} reason
+   * @param {boolean} door - No design in the link: the Main Page is showing
+   */
+  async function showLinkedDrawingNotice(reason, door) {
+    updateStatus(
+      `Couldn't load the drawing from the link. ${reason}`,
+      'error',
+      {
+        announce: false,
+      }
+    );
+    if (door) {
+      await showLinkFailureNotice({
+        heading: 'The drawing in this link could not be opened.',
+        reason,
+        retryUrl: drawingLinkHref,
+      });
+      return;
+    }
+    const { createParameterNotices, describeLinkedDrawing } =
+      await import('./js/parameter-notices.js');
+    createParameterNotices(document.getElementById('parameterNotices'), {
+      announce: (text) => announceImmediate(text),
+    }).add(describeLinkedDrawing(reason));
+  }
+
   async function applyLinkedDrawing({ door = false } = {}) {
     if (!drawingParam) return;
     initUrlParams.delete('drawing');
@@ -9631,9 +9676,10 @@ if (rounded) {
       }
       const target = await waitForDrawingTarget(link.ext);
       if (!target) {
-        const message = `This design has no picture setting that takes a .${link.ext} file, so ${link.name} was not loaded.`;
-        updateStatus(message, 'error');
-        announceImmediate(message);
+        await showLinkedDrawingNotice(
+          `This design has no picture setting that takes a .${link.ext} file, so ${link.name} was left out.`,
+          door
+        );
         return;
       }
       // The example's own "Save this file for quick access?" comes up right
@@ -9644,9 +9690,7 @@ if (rounded) {
       announceImmediate(`${link.name} from the link is being loaded.`);
     } catch (error) {
       console.error('[DeepLink] Failed to load the drawing:', error);
-      const message = `Couldn't load the drawing from the link. ${error.message}`;
-      updateStatus(message, 'error');
-      announceImmediate(message);
+      await showLinkedDrawingNotice(error.message, door);
     }
   }
 
@@ -9655,6 +9699,8 @@ if (rounded) {
     initUrlParams.get('example') || initUrlParams.get('load');
 
   if (exampleParam) {
+    // Kept before the handler strips the query, for the notice's Try again.
+    const exampleLinkHref = window.location.href;
     console.log(`[DeepLink] Loading example from URL: ${exampleParam}`);
 
     // Check if example exists
@@ -9688,7 +9734,14 @@ if (rounded) {
           await applyLinkedDrawing();
         } catch (error) {
           console.error('[DeepLink] Failed to load example:', error);
-          updateStatus(`Failed to load example: ${exampleParam}`);
+          updateStatus(`Failed to load example: ${exampleParam}`, 'error', {
+            announce: false,
+          });
+          await showLinkFailureNotice({
+            heading: 'The example in this link could not be opened.',
+            reason: error.message,
+            retryUrl: exampleLinkHref,
+          });
         }
       }, 500);
     } else {
@@ -9697,7 +9750,17 @@ if (rounded) {
         '[DeepLink] Available examples:',
         Object.keys(EXAMPLE_DEFINITIONS)
       );
-      updateStatus(`Unknown example: ${exampleParam}`);
+      updateStatus(`Unknown example: ${exampleParam}`, 'error', {
+        announce: false,
+      });
+      initUrlParams.delete('example');
+      initUrlParams.delete('load');
+      history.replaceState(null, '', cleanUrlKeepingFragment());
+      // The same link would end the same way: no Try again.
+      void showLinkFailureNotice({
+        heading: 'The example in this link does not exist.',
+        reason: `There is no example named "${exampleParam}". You can choose one from the examples on this page.`,
+      });
     }
   }
 
@@ -10027,10 +10090,17 @@ if (rounded) {
   // project" until dismissed, gives the loader's own reason, and offers the
   // same link again.
   // =========================================
-  const LINK_FAILURE_HEADING = 'The shared project could not be opened.';
-  let linkFailureRetryUrl = null;
-
-  async function showLinkFailureNotice({ reason, retryUrl }) {
+  /**
+   * @param {Object} failure
+   * @param {string} failure.reason
+   * @param {string} [failure.heading]
+   * @param {string|null} [failure.retryUrl] - Without one there is no Try again
+   */
+  async function showLinkFailureNotice({
+    reason,
+    retryUrl = null,
+    heading: title = LINK_FAILURE_HEADING,
+  }) {
     const notice = document.getElementById('linkFailureNotice');
     const message = document.getElementById('linkFailureNoticeMessage');
     if (!notice || !message) {
@@ -10044,6 +10114,9 @@ if (rounded) {
     // the dialog is answered.
     await waitForFirstVisitAcceptance();
     linkFailureRetryUrl = retryUrl;
+    document
+      .getElementById('linkFailureRetry')
+      ?.classList.toggle('hidden', !retryUrl);
     message.replaceChildren();
     notice.hidden = false;
     // Filled once the region is in the accessibility tree, so the alert is
@@ -10052,7 +10125,7 @@ if (rounded) {
     setTimeout(() => {
       const heading = document.createElement('h4');
       heading.className = 'link-failure-notice-title';
-      heading.textContent = LINK_FAILURE_HEADING;
+      heading.textContent = title;
       const why = document.createElement('p');
       why.className = 'link-failure-notice-reason';
       why.textContent = reason;
@@ -10536,13 +10609,18 @@ if (rounded) {
 
   /**
    * Draw the Customizer for the open project, wired the way every redraw is:
-   * each change clears the preset selection and asks for a preview.
+   * each change clears the preset selection and asks for a preview. A person
+   * working in a control stays in it, though the control is a new one.
    * @param {Object|null} [values] - The values to show; null shows the state's
    */
   function renderCustomizer(values = null) {
+    const container = document.getElementById('parametersContainer');
+    const focusedId = container.contains(document.activeElement)
+      ? document.activeElement.id
+      : '';
     renderParameterUI(
       stateManager.getState().schema,
-      document.getElementById('parametersContainer'),
+      container,
       (changed) => {
         stateManager.setState({ parameters: changed });
         clearPresetSelection(changed);
@@ -10553,6 +10631,7 @@ if (rounded) {
       },
       values
     );
+    if (focusedId) document.getElementById(focusedId)?.focus();
   }
 
   /**
@@ -14372,15 +14451,12 @@ if (rounded) {
 
     isLoadingPreset = false;
 
-    const applied = Object.keys(visiblePresetParams).length;
-    const total = Object.keys(preset.parameters).length;
-    if (applied < total) {
-      updateStatus(
-        `Loaded preset: ${preset.name} (${applied} of ${total} parameters applied)`
-      );
-    } else {
-      updateStatus(`Loaded preset: ${preset.name}`);
-    }
+    const { compatibleCount, totalPresetParams } = presetFit(preset);
+    updateStatus(
+      compatibleCount < totalPresetParams
+        ? `Loaded preset: ${preset.name} (${compatibleCount} of ${totalPresetParams} settings fit this model)`
+        : `Loaded preset: ${preset.name}`
+    );
   }
 
   function setCurrentPresetSelection(preset) {
@@ -14763,43 +14839,57 @@ if (rounded) {
     });
   }
 
-  // Handle the result from importAndMergePresets and refresh the UI
-  function _handleImportResult(result, _modelName) {
-    if (result.imported > 0 || result.skipped > 0) {
-      let message = `Imported ${result.imported} design${result.imported !== 1 ? 's' : ''}`;
-      if (result.skipped > 0) {
-        message += ` (${result.skipped} skipped: duplicate names)`;
-      }
-      if (result.errors?.length > 0) {
-        message += `\n\nErrors:\n${result.errors.join('\n')}`;
-      }
-      showErrorToast({ title: 'Import Complete', message });
-      updatePresetDropdown();
-      if (result.presets?.length > 0) {
-        const last = result.presets[result.presets.length - 1];
-        if (last?.id) setCurrentPresetSelection(last);
-      }
-      // Close and reopen the manage modal to reflect new list
-      const existingModal = document.querySelector('.preset-modal');
-      if (existingModal) {
-        closeModal(existingModal);
-        document.body.removeChild(existingModal);
-      }
-      showManagePresetsModal();
-    } else {
-      const errorMsg = result.errors?.length
-        ? `Import failed: ${result.errors.join('; ')}`
-        : 'No valid designs found in the selected file(s).';
-      showErrorToast({ title: 'Import Failed', message: errorMsg });
-    }
+  /** How many settings of a preset the open model has; hidden ones aside. */
+  function presetFit(preset) {
+    const { schema } = stateManager.getState();
+    return presetManager.analyzePresetCompatibility(
+      preset.parameters,
+      schema?.parameters || {},
+      Object.keys(schema?.hiddenParameters || {})
+    );
   }
 
   /**
-   * Show the Import / Export designs dialog.
+   * Import preset files, say what came of it and refresh the list.
+   * @param {File[]} files
+   * @param {string} conflictStrategy - As importAndMergePresets() takes it
+   */
+  async function importPresetFiles(files, conflictStrategy) {
+    const texts = await Promise.all(files.map((file) => file.text()));
+    const state = stateManager.getState();
+    const result = presetManager.importAndMergePresets(
+      texts,
+      presetModelKey(state) || null,
+      state.schema?.parameters || {},
+      conflictStrategy,
+      files.map((file) => file.name)
+    );
+    const notice = describePresetImport(result, result.presets.map(presetFit));
+    showToast({
+      ...notice,
+      // Counts to read, and maybe a file to look for: more time for those.
+      duration: notice.kind === 'error' ? 20000 : 8000,
+    });
+    if (result.imported === 0) return;
+
+    updatePresetDropdown();
+    // Close and reopen the manage modal to reflect new list
+    const existingModal = document.querySelector('.preset-modal');
+    if (existingModal) {
+      closeModal(existingModal);
+      document.body.removeChild(existingModal);
+    }
+    showManagePresetsModal({ afterImport: true });
+  }
+
+  /**
+   * Show the Import / Export Presets dialog.
    * @param {Object} [options]
    * @param {number} [options.afterDeleteIndex] - Where a preset was just
    *   deleted from the list: the list opens unfolded, focus on the row now in
    *   its place, so someone clearing out presets keeps their place.
+   * @param {boolean} [options.afterImport] - Opened again by an import: focus
+   *   is back on the Import button, clear of the notice in the corner.
    */
   function showManagePresetsModal(options = {}) {
     const state = stateManager.getState();
@@ -15107,89 +15197,47 @@ if (rounded) {
           if (!files || files.length === 0) return;
 
           try {
-            const currentState = stateManager.getState();
-            const currentModelName = currentState.uploadedFile?.name || null;
-            const paramSchema = currentState.schema?.parameters || {};
-
-            if (!currentModelName) {
-              const proceed = await showConfirmDialog(
-                'No model is currently loaded. Presets will be saved as "Unknown Model" and may not appear in the dropdown until you load a matching model.\n\nContinue with import?',
-                'Import Presets',
-                'Import',
-                'Cancel'
-              );
-              if (!proceed) return;
-            }
+            const chosen = Array.from(files);
 
             // Replace mode: confirm and clear existing presets first
-            if (importMode === 'replace' && currentModelName) {
-              const existing =
-                presetManager.getPresetsForModel(currentModelName) || [];
-              const realCount = existing.filter(
-                (p) => p.id !== 'design-defaults'
-              ).length;
-
-              // Reject if import files are empty to avoid silent data loss
-              const fileTexts = await Promise.all(
-                Array.from(files).map((f) => f.text())
-              );
-              const hasValidContent = fileTexts.some((t) => {
-                try {
-                  return !!JSON.parse(t);
-                } catch {
-                  return false;
-                }
-              });
-              if (!hasValidContent) {
+            if (importMode === 'replace') {
+              const texts = await Promise.all(chosen.map((f) => f.text()));
+              if (!texts.some((t) => readPresetFile(t).presets.length > 0)) {
                 showErrorToast({
-                  title: 'Invalid Import Data',
+                  title: 'No Presets Imported',
                   message:
-                    'The selected file(s) contain no valid preset data. Import canceled to protect your existing presets.',
+                    'There are no presets in what you chose. Your presets are kept.',
                 });
                 return;
               }
 
+              const modelKey = presetModelKey(stateManager.getState());
+              const realCount = presetManager
+                .getPresetsForModel(modelKey)
+                .filter((p) => p.id !== 'design-defaults').length;
               if (realCount > 0) {
                 const confirmed = await showConfirmDialog(
-                  `Replace all presets? This will permanently delete ${realCount} existing preset${realCount !== 1 ? 's' : ''} for "${currentModelName}". This cannot be undone.\n\nContinue?`,
+                  `Replace all presets? This will permanently delete ${realCount} existing preset${realCount !== 1 ? 's' : ''} for "${modelKey}". This cannot be undone.\n\nContinue?`,
                   'Replace All Presets',
                   'Replace all',
                   'Cancel',
                   { destructive: true }
                 );
                 if (!confirmed) return;
-                presetManager.clearPresetsForModel(currentModelName, {
+                presetManager.clearPresetsForModel(modelKey, {
                   preserveDefaults: true,
                 });
               }
-
-              // After clearing, import with overwrite strategy
-              const result = presetManager.importAndMergePresets(
-                fileTexts,
-                currentModelName,
-                paramSchema,
-                'overwrite'
-              );
-              _handleImportResult(result, currentModelName);
+              await importPresetFiles(chosen, 'overwrite');
               return;
             }
 
-            // Map UI modes to importAndMergePresets conflictStrategy
             // merge → 'keep' (skip duplicates by name)
             // copies → 'rename' (append (2), (3) suffix)
-            const conflictStrategy =
-              importMode === 'copies' ? 'rename' : 'keep';
-
-            const fileTexts = await Promise.all(
-              Array.from(files).map((f) => f.text())
+            await importPresetFiles(
+              chosen,
+              importMode === 'copies' ? 'rename' : 'keep'
             );
-            const result = presetManager.importAndMergePresets(
-              fileTexts,
-              currentModelName,
-              paramSchema,
-              conflictStrategy
-            );
-            _handleImportResult(result, currentModelName);
           } catch (error) {
             showErrorToast({ title: 'Import Failed', message: error.message });
           }
@@ -15205,7 +15253,9 @@ if (rounded) {
       }
     });
 
-    let focusTarget = modal.querySelector('.preset-modal-close');
+    let focusTarget = modal.querySelector(
+      options?.afterImport ? '[data-action="import"]' : '.preset-modal-close'
+    );
     const afterDelete = options?.afterDeleteIndex;
     if (Number.isInteger(afterDelete) && afterDelete >= 0) {
       const list = modal.querySelector('.preset-list-details');
@@ -15760,26 +15810,6 @@ if (rounded) {
     const preset = presetManager.loadPreset(presetModelKey(state), presetId);
 
     if (preset) {
-      // Log compatibility info (desktop OpenSCAD parity: silently skip extras)
-      const hiddenParamNames = new Set(
-        Object.keys(state.schema?.hiddenParameters || {})
-      );
-      const compatibility = presetManager.analyzePresetCompatibility(
-        preset.parameters,
-        state.schema?.parameters || state.schema,
-        [...hiddenParamNames]
-      );
-      if (
-        compatibility.extraParams.length > 0 ||
-        compatibility.missingParams.length > 0
-      ) {
-        console.info(
-          `[Preset] "${preset.name}": ${compatibility.compatibleCount} params applied, ` +
-            `${compatibility.extraParams.length} skipped (not in current file), ` +
-            `${compatibility.missingParams.length} kept at defaults (not in preset)`
-        );
-      }
-
       applyPresetParametersAndCompanions(preset);
       // Keep showing the preset name in dropdown (don't reset)
       // The dropdown will reset when parameters change (handled in onChange callback)
@@ -17169,7 +17199,12 @@ if (rounded) {
         if (firstCard) {
           firstCard.focus();
         } else {
-          savedProjectsList.focus();
+          // Nothing saved: the sentence that says so, seen and read.
+          const empty = document.getElementById('savedProjectsEmpty');
+          if (canTakeFocusBack(empty)) {
+            empty.tabIndex = -1;
+            empty.focus();
+          }
         }
       }
     }
@@ -17198,10 +17233,10 @@ if (rounded) {
   });
   keyboardConfig.on('searchParams', () => {
     const searchInput = document.getElementById('paramSearchInput');
-    if (searchInput) {
-      searchInput.scrollIntoView({ block: 'nearest' });
-      searchInput.focus();
-    }
+    if (!searchInput) return;
+    showCustomizerPanel();
+    searchInput.scrollIntoView({ block: 'nearest' });
+    searchInput.focus();
   });
   keyboardConfig.on('toggleTheme', () => {
     if (document.body.dataset.uiMode === 'classic') {

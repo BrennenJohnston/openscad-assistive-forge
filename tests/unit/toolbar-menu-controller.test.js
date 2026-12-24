@@ -154,3 +154,51 @@ describe('where focus goes when a menu closes', () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 });
+
+// The mark at the end of a row with a list points right, and Right opens it.
+describe('a list inside a menu, by the arrow keys', () => {
+  let ran;
+  const shown = (id) =>
+    !document.getElementById(`${id}MenuModal`).classList.contains('hidden');
+  beforeEach(() => {
+    const { controller } = setUp();
+    ran = 0;
+    controller.registerMenuBuilder('file', () => [
+      {
+        type: 'submenu',
+        label: 'Export',
+        items: [{ type: 'action', label: 'STL', handler: () => (ran += 1) }],
+      },
+      { type: 'submenu', label: 'Recent', enabled: false, items: [] },
+      { type: 'action', label: 'Close', handler: () => {} },
+    ]);
+    controller.openMenu('file');
+    expect(focusedLabel()).toBe('Export');
+  });
+
+  it('Right opens it on its first item, and Left closes it again', () => {
+    press('ArrowRight');
+    expect(focusedLabel()).toBe('STL');
+    press('ArrowLeft');
+    expect(focusedLabel()).toBe('Export');
+    expect(document.activeElement.getAttribute('aria-expanded')).toBe('false');
+    expect(shown('file')).toBe(true);
+    expect(ran).toBe(0);
+  });
+
+  it('Right inside the list goes on to the next menu', () => {
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(shown('file')).toBe(false);
+    expect(document.getElementById('editMenuBtn').tabIndex).toBe(0);
+  });
+
+  it.each([
+    ['a row whose list is off', 1],
+    ['a row without a list', 2],
+  ])('Right on %s goes to the next menu', (_row, downs) => {
+    for (let i = 0; i < downs; i += 1) press('ArrowDown');
+    press('ArrowRight');
+    expect(shown('file')).toBe(false);
+  });
+});

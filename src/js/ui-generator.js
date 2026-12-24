@@ -474,6 +474,40 @@ export function getDesignFitBoxMm() {
   return designFitBoxMm;
 }
 
+/** The base name of a design: a path, or the file object a choice travels in. */
+const designNameOf = (value) =>
+  String(value?.name ?? value ?? '')
+    .split('/')
+    .pop();
+
+function setOptionChosen(option, isChosen) {
+  option.classList.toggle('svg-gallery-option--active', isChosen);
+  option.setAttribute('aria-selected', String(isChosen));
+}
+
+/**
+ * Mark the design the model shows, in the gallery and among the person's own
+ * uploads, or none when it is neither.
+ * @param {string} paramName
+ * @param {string|object|null} value - The parameter's value; null is its default
+ * @param {{own?: boolean}} [options] - own: a file the person chose, which is
+ *   not the gallery's even when it has the same name
+ */
+function markShownDesign(paramName, value, { own = false } = {}) {
+  const ref = galleryListboxRefs[paramName];
+  if (!ref) return;
+  const name = designNameOf(value ?? ref.paramDef.default);
+  const uploads = [
+    ...(ref.userListbox?.querySelectorAll('[role="option"]') ?? []),
+  ];
+  const upload =
+    value && typeof value === 'object'
+      ? uploads.find((option) => option.dataset.file === name)
+      : null;
+  uploads.forEach((option) => setOptionChosen(option, option === upload));
+  ref.markFile(upload || own ? null : name);
+}
+
 /**
  * Dynamically append a user-uploaded SVG option to a live gallery.
  * If the gallery DOM is not rendered, the option is only added to the options map
@@ -519,6 +553,7 @@ export function appendUserSvgToGallery(paramName, svgOpt) {
   option.setAttribute('role', 'option');
   option.setAttribute('aria-selected', 'false');
   option.id = `gallery-user-${paramDef.name}-${userCount}`;
+  option.dataset.file = svgOpt.file;
   option.title = svgOpt.label;
 
   const thumb = document.createElement('img');
@@ -562,6 +597,10 @@ export function appendUserSvgToGallery(paramName, svgOpt) {
   });
 
   targetListbox.appendChild(option);
+  const shown = currentParameterValues[paramName];
+  if (shown && designNameOf(shown) === svgOpt.file) {
+    markShownDesign(paramName, shown);
+  }
 }
 
 // Store current parameter values for dependency checking
@@ -1437,9 +1476,9 @@ function createSliderControl(param, onChange) {
     : param.maximum;
   input.step = param.step || 1;
   input.value = param.default;
-  input.setAttribute('aria-valuemin', param.minimum);
-  input.setAttribute('aria-valuemax', param.maximum);
-  input.setAttribute('aria-valuenow', param.default);
+  // No aria-value* here: they win over the value and range the browser reports
+  // for a slider by itself, and a screen reader then hears the first ones for
+  // good.
   input.setAttribute('aria-label', `${formatParamName(param)} slider`);
 
   // Create editable spinbox for precise value entry
@@ -1495,7 +1534,6 @@ function createSliderControl(param, onChange) {
     // Update both controls bidirectionally
     if (source !== 'slider') {
       input.value = parsedValue;
-      input.setAttribute('aria-valuenow', parsedValue);
     }
     if (source !== 'spinbox') {
       spinbox.value = parsedValue;
@@ -2083,11 +2121,8 @@ function createSvgGallery(options, param, onSelect) {
 
   function setActiveOption(index) {
     const items = listbox.querySelectorAll('[role="option"]');
-    items.forEach((item, i) => {
-      const isActive = i === index;
-      item.classList.toggle('svg-gallery-option--active', isActive);
-      item.setAttribute('aria-selected', String(isActive));
-    });
+    items.forEach((item, i) => setOptionChosen(item, i === index));
+    listbox.removeAttribute('aria-activedescendant');
     if (items[index]) {
       listbox.setAttribute('aria-activedescendant', items[index].id);
       if (typeof items[index].scrollIntoView === 'function') {
@@ -2131,24 +2166,22 @@ function createSvgGallery(options, param, onSelect) {
     );
   }
 
-  // Pre-select the option matching the parameter's current default so
-  // users can see which design is loaded.
-  const defaultBasename = String(param.default || '')
-    .split('/')
-    .pop();
+  // The option the model shows as the gallery is built is marked. A file the
+  // person chose is an upload when there is one of its name.
+  const shown = currentParameterValues[param.name] ?? param.default;
+  const matches = options
+    .map((opt, i) => (designNameOf(opt.file) === designNameOf(shown) ? i : -1))
+    .filter((i) => i >= 0);
+  const shownIndex =
+    (typeof shown === 'object' ? matches.at(-1) : matches[0]) ?? -1;
 
   options.forEach((opt, index) => {
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'svg-gallery-option';
     option.setAttribute('role', 'option');
-    const isDefault =
-      defaultBasename !== '' && opt.file.split('/').pop() === defaultBasename;
-    if (isDefault) {
-      option.classList.add('svg-gallery-option--active');
-      activeIndex = index;
-    }
-    option.setAttribute('aria-selected', String(isDefault));
+    setOptionChosen(option, index === shownIndex);
+    if (index === shownIndex) activeIndex = index;
     option.id = `gallery-${param.name}-${index}`;
     option.title = opt.label;
 
@@ -2221,6 +2254,10 @@ function createSvgGallery(options, param, onSelect) {
     listbox,
     onSelectFn: onSelect,
     paramDef: param,
+    markFile: (name) =>
+      setActiveOption(
+        name ? options.findIndex((opt) => designNameOf(opt.file) === name) : -1
+      ),
   };
 
   return gallery;
@@ -2608,9 +2645,13 @@ function createFileControl(
     `Upload file for ${formatParamName(param)}`
   );
 
-  // Set accepted file types if specified
+  // Set accepted file types if specified. Phones and programs save one kind of
+  // photo under two endings, and a file window hides the one not named.
   if (param.acceptedExtensions && param.acceptedExtensions.length > 0) {
-    fileInput.accept = param.acceptedExtensions
+    const extensions = param.acceptedExtensions.flatMap((ext) =>
+      ext === 'jpg' || ext === 'jpeg' ? ['jpg', 'jpeg'] : ext
+    );
+    fileInput.accept = [...new Set(extensions)]
       .map((ext) => `.${ext}`)
       .join(',');
   }
@@ -3116,6 +3157,9 @@ function createFileControl(
     return extra;
   }
 
+  /** Whether the design is a file the person chose, not one of the gallery's. */
+  let isOwnFile = false;
+
   function emitFileValue(
     value,
     assignments = null,
@@ -3124,6 +3168,7 @@ function createFileControl(
   ) {
     const extra = buildEmissionExtra(value, assignments, ringEngine, choices);
     onChange(param.name, value, extra);
+    markShownDesign(param.name, value, { own: isOwnFile });
   }
 
   // ── SVG analysis status card ───────────────────────────────────────────
@@ -4892,6 +4937,7 @@ function createFileControl(
       return;
     }
     const run = ++fileRuns;
+    isOwnFile = true;
     let file = chosen;
     if (!fromHost) {
       container.dataset.picture =
@@ -5168,6 +5214,7 @@ function createFileControl(
     currentFileName = null;
     currentSvgAnalysis = null;
     currentPlan = null;
+    isOwnFile = false;
     preview.style.display = 'none';
     preview.alt = '';
     emitFileValue(null);
@@ -5177,6 +5224,7 @@ function createFileControl(
   const galleryOptions = galleryOptionsMap[param.name];
   if (galleryOptions && galleryOptions.length > 0) {
     const gallery = createSvgGallery(galleryOptions, param, (name, fileObj) => {
+      isOwnFile = false;
       forgetPicture();
       if (fileObj._rawSvg) {
         const rawSvg = fileObj._rawSvg;

@@ -97,10 +97,13 @@ test('the full console takes focus, and Escape and Close go back to View Full Co
     // Not every load raises the save prompt
   }
   const opener = page.locator('#echoViewConsoleBtn')
-  await page.evaluate(() =>
-    document.getElementById('echoDrawer')?.classList.remove('collapsed')
-  )
-  await expect(opener).toBeVisible({ timeout: 60_000 })
+  // A drawing that starts folds the bar again, so open it until it stays open.
+  await expect(async () => {
+    await page.evaluate(() =>
+      document.getElementById('echoDrawer')?.classList.remove('collapsed')
+    )
+    await expect(opener).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 60_000 })
 
   const dialog = page.locator('#consoleOutputModal')
   const mark = await announcementMark(page)

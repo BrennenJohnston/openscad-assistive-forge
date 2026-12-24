@@ -36,3 +36,38 @@ describe('a choice from a list', () => {
     })
   })
 })
+
+describe('a value of another kind than the setting takes', () => {
+  const box = extractParameters(
+    [
+      'depth = 30; // [10:100]',
+      'holes = 4;',
+      'lid = true;',
+      'size = [10, 20];',
+      'name = "Box";',
+    ].join('\n')
+  )
+
+  it.each([
+    ['letters for a number in a range', { depth: 'abc' }],
+    ['nothing for a number', { holes: '' }],
+    ['a list for a number', { holes: [1, 2] }],
+    ['a word for on or off', { lid: 'maybe' }],
+    ['a number for a list', { size: 5 }],
+  ])('is left out and named: %s', (_what, values) => {
+    const { sanitized, adjustments } = sanitizeUrlParams(box, values)
+    expect(sanitized).toEqual({})
+    const [name] = Object.keys(values)
+    expect(adjustments[name]).toMatchObject({ reason: 'type', value: values[name] })
+  })
+
+  it('counts numbers and true or false written as text, and still holds the range', () => {
+    expect(
+      sanitizeUrlParams(box, { depth: '45', holes: '6', lid: 'false', size: [1, 2], name: 'A' })
+    ).toEqual({
+      sanitized: { depth: 45, holes: 6, lid: false, size: [1, 2], name: 'A' },
+      adjustments: {},
+    })
+    expect(sanitizeUrlParams(box, { depth: '900' }).sanitized.depth).toBe(100)
+  })
+})

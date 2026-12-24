@@ -32,6 +32,37 @@ export function isRasterImageFile(fileName) {
 }
 
 /**
+ * A value as the kind its setting takes, or undefined when it is of another
+ * kind: letters for a number, say, which would leave the box blank and reach
+ * the model as they are. Numbers and true or false written as text count.
+ * @param {Object} schema - The setting, from extractParameters()
+ * @param {*} value
+ * @returns {*}
+ */
+function asKindOf(schema, value) {
+  switch (schema.type) {
+    case 'number':
+    case 'integer': {
+      const number =
+        typeof value === 'string' && value.trim() !== ''
+          ? Number(value)
+          : value;
+      return Number.isFinite(number) ? number : undefined;
+    }
+    case 'boolean':
+      if (typeof value === 'boolean') return value;
+      return { true: true, false: false }[value];
+    case 'vector':
+      // One of vectors within vectors is edited as text.
+      return Array.isArray(value) || schema.uiType === 'raw'
+        ? value
+        : undefined;
+    default:
+      return value;
+  }
+}
+
+/**
  * Sanitize URL parameters against extracted schema.
  * @param {Object|null} extracted - Parsed schema from extractParameters()
  * @param {Object} urlParams - Raw URL parameter values
@@ -41,7 +72,8 @@ export function sanitizeUrlParams(extracted, urlParams) {
   const sanitized = {};
   const adjustments = {};
 
-  for (const [key, value] of Object.entries(urlParams || {})) {
+  for (const [key, given] of Object.entries(urlParams || {})) {
+    let value = given;
     const schema = extracted?.parameters?.[key];
     if (!schema) {
       adjustments[key] = { reason: 'unknown-param', value };
@@ -58,6 +90,12 @@ export function sanitizeUrlParams(extracted, urlParams) {
         continue;
       }
       sanitized[key] = value;
+      continue;
+    }
+
+    value = asKindOf(schema, given);
+    if (value === undefined) {
+      adjustments[key] = { reason: 'type', value: given, type: schema.type };
       continue;
     }
 

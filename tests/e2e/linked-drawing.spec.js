@@ -180,6 +180,54 @@ test.describe('A drawing sent by a link', () => {
       .toMatch(/example\.com is not a host Forge may fetch from/);
     // Nothing was loaded into the design.
     expect(await logoName(page)).not.toBe('cat.svg');
+
+    await dismissSavePrompt(page);
+    // The preview's own words take the status line; the reason stays.
+    await expect(page.locator('.preview-state-indicator')).toContainText('Preview ready', {
+      timeout: 120000,
+    });
+    const notice = page.locator('.parameter-notice', {
+      hasText: 'The drawing in this link was not loaded',
+    });
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('example.com is not a host Forge may fetch from');
+    await expect(notice).toContainText('What you see is the design without it.');
+    await notice.getByRole('button', { name: 'Dismiss the notice about the drawing' }).click();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test('on a phone, with the Customizer closed, a refused drawing is said over the preview', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto(
+      `/?example=logo-plate&drawing=${encodeURIComponent('https://example.com/cat.svg')}`
+    );
+    const over = page.locator('.error-toast', {
+      hasText: 'The drawing in this link was not loaded',
+    });
+    await expect(over).toBeVisible({ timeout: 60000 });
+    await dismissSavePrompt(page);
+    await expect(page.locator('.preview-state-indicator')).toContainText('Preview ready', {
+      timeout: 120000,
+    });
+    await expect(over).toBeVisible();
+    const close = over.getByRole('button', { name: 'Dismiss notification' });
+    const size = await close.boundingBox();
+    expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(over).toHaveCount(0);
+  });
+
+  test('a refused drawing with no design in the link says so on the Main Page', async ({
+    page,
+  }) => {
+    await page.goto(`/?drawing=${encodeURIComponent('https://example.com/cat.svg')}`);
+    const alert = page.locator('#linkFailureNotice');
+    await expect(alert).toBeVisible({ timeout: 60000 });
+    await expect(alert).toContainText('The drawing in this link could not be opened.');
+    await expect(alert).toContainText('example.com is not a host Forge may fetch from');
+    await expect(page.locator('#linkFailureRetry')).toBeVisible();
   });
 
   test('with nothing else in the link, the standalone editor opens on the drawing', async ({

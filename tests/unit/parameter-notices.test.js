@@ -52,6 +52,36 @@ describe('adjustmentSentence', () => {
   })
 })
 
+describe('a notice whose place is hidden', () => {
+  it.each([
+    ['is said over the preview until dismissed when the Customizer is closed', false, 1, 0],
+    ['stands in its place alone when that is seen', true, 0, 1],
+  ])('%s', (_what, seen, toasts, spoken) => {
+    document.body.innerHTML = '<div id="place"></div>'
+    const place = document.getElementById('place')
+    place.checkVisibility = () => seen
+    const announce = vi.fn()
+    createParameterNotices(place, { announce }).add({ title: 'Not loaded', lines: ['Why.', 'What now.'] })
+
+    expect(place.querySelectorAll('.parameter-notice')).toHaveLength(1)
+    const over = document.querySelectorAll('.error-toast[role="alert"]')
+    expect(over).toHaveLength(toasts)
+    if (toasts) expect(over[0].textContent).toContain('Not loadedWhy. What now.')
+    expect(announce).toHaveBeenCalledTimes(spoken)
+    document.body.innerHTML = ''
+  })
+})
+
+describe('a value of the wrong kind', () => {
+  it.each([
+    ['number', 'abc', 'depth was set to "abc", which is not a number, so the design\'s own value was kept.'],
+    ['boolean', 5, 'depth was set to 5, which is not on or off, so the design\'s own value was kept.'],
+    ['vector', 3, 'depth was set to 3, which is not a list of numbers, so the design\'s own value was kept.'],
+  ])('is named with what was asked for: %s', (type, value, sentence) => {
+    expect(adjustmentSentence('depth', { reason: 'type', type, value })).toBe(sentence)
+  })
+})
+
 describe('describeAdjustments', () => {
   it('says nothing at all when nothing was adjusted', () => {
     expect(describeAdjustments({})).toBeNull()

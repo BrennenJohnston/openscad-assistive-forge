@@ -8497,7 +8497,7 @@ button.file-nav-folder-row {
 
 .svg-gallery-listbox {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
   gap: var(--space-xs);
   padding: var(--space-xs);
   border: 1px solid var(--color-border);
@@ -8558,9 +8558,7 @@ button.file-nav-folder-row {
   font-size: var(--font-size-xs, 0.7rem);
   text-align: center;
   line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   max-width: 100%;
 }
 
@@ -8620,7 +8618,6 @@ button.file-nav-folder-row {
   }
 
   .svg-gallery-listbox {
-    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
     max-height: 160px;
   }
 }
@@ -12799,6 +12796,29 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
   line-height: 1.4;
 }
 
+/* News that is not an error: the same notice, its own mark and color. */
+.error-toast.toast-success {
+  border-color: var(--color-success);
+}
+
+.toast-success .error-toast-icon,
+.toast-success .error-toast-title {
+  color: var(--color-success-text);
+}
+
+.error-toast.toast-info {
+  border-color: var(--color-info);
+}
+
+.toast-info .error-toast-icon,
+.toast-info .error-toast-title {
+  color: var(--color-info-text);
+}
+
+.toast-info .error-toast-icon {
+  font-weight: 700;
+}
+
 .error-toast-message {
   display: block;
   font-size: var(--font-size-sm);
@@ -12809,6 +12829,10 @@ body[data-ui-mode='classic'] .preview-failure.preview-failure,
 
 .error-toast-dismiss {
   flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin: calc(-1 * var(--space-sm)) calc(-1 * var(--space-md))
+    calc(-1 * var(--space-sm)) 0;
   background: transparent;
   border: none;
   font-size: var(--font-size-lg);

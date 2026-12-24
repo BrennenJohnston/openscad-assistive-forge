@@ -6,6 +6,11 @@
  */
 
 import { test, expect } from '@playwright/test';
+import {
+  announcementMark,
+  announcementsSince,
+  recordAnnouncements,
+} from './helpers/invariants.js';
 
 test.describe('Undo goes back by what a person did', () => {
   test.setTimeout(240_000);
@@ -18,6 +23,7 @@ test.describe('Undo goes back by what a person did', () => {
       localStorage.setItem('openscad-forge-first-visit-seen', 'true');
       localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
     });
+    await recordAnnouncements(page);
     await page.goto('/?example=simple-box');
     await expect(page.locator('.preview-state-indicator')).toHaveClass(
       /state-current/,
@@ -98,4 +104,57 @@ test.describe('Undo goes back by what a person did', () => {
     await undo.click();
     await expect(width).toHaveValue(first);
   });
+
+  test('Ctrl+Z works from the slider itself, says what it brought back, and focus stays', async ({
+    page,
+  }) => {
+    await width.focus();
+    for (let press = 0; press < 3; press++) {
+      await page.keyboard.press('ArrowRight');
+      // Past the time in which presses count as one held key.
+      await page.waitForTimeout(900);
+    }
+    await expect(width).toHaveValue('53');
+    const mark = await announcementMark(page);
+    await page.keyboard.press('Control+z');
+    await expect(width).toHaveValue('52');
+    await expect(width).toBeFocused();
+    await expect
+      .poll(async () => (await announcementsSince(page, mark)).map((a) => a.text))
+      .toContain('Undid: width → 52');
+  });
+});
+
+test('a screen reader is given the value a slider has now', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'reads the tree through DevTools');
+  test.setTimeout(240_000);
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+  });
+  await page.goto('/?example=simple-box');
+  const width = page.locator('#param-width');
+  await expect(width).toBeAttached({ timeout: 120_000 });
+  await page
+    .locator('.param-group[data-group-id="Dimensions"]')
+    .evaluate((group) => {
+      group.open = true;
+    });
+  await width.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(width).toHaveValue('52');
+
+  const devtools = await page.context().newCDPSession(page);
+  const { result } = await devtools.send('Runtime.evaluate', {
+    expression: "document.getElementById('param-width')",
+  });
+  const { nodes } = await devtools.send('Accessibility.getPartialAXTree', {
+    objectId: result.objectId,
+    fetchRelatives: false,
+  });
+  expect(nodes[0].role.value).toBe('slider');
+  expect(Number(nodes[0].value.value)).toBe(52);
 });

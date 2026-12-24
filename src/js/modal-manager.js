@@ -124,6 +124,9 @@ export function closeModal(modal, options = {}) {
     // WCAG 4.1.2 and the APG modal dialog pattern.
     state.focusTrap.deactivate();
     target?.focus();
+    // Focus brings a tall field's first line into view, and no more.
+    if (target?.matches('input, select, textarea'))
+      target.scrollIntoView?.({ block: 'nearest' });
   }
 
   modal.classList.add('hidden');
