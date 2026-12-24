@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { boxOf, readPixels } from './helpers/pixels.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // A contrast theme of the system (Windows contrast themes, emulated here)
 // replaces the app's colors. What is chosen, pressed or switched on must still
@@ -39,8 +40,7 @@ async function openProject(page, example) {
   await page
     .locator('.preview-state-indicator.state-current')
     .waitFor({ state: 'attached', timeout: WASM_READY_TIMEOUT });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible()) await notNow.click();
+  await dismissSaveQuestion(page);
 }
 
 for (const look of ['dark', 'light']) {

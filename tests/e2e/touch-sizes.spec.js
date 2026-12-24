@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // Where a finger is the main pointer, every control is at least 44 px in both
 // directions (docs/specs/UI_STANDARDS.md). Each screen is opened with all of
@@ -95,11 +96,10 @@ async function openProject(page, example, { standard = true } = {}) {
   await page
     .locator('.preview-state-indicator.state-current')
     .waitFor({ state: 'attached', timeout: WASM_READY_TIMEOUT });
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible()) {
-    await expectFingerSized(page, '.save-project-modal', 'the save question');
-    await notNow.click();
-  }
+  await dismissSaveQuestion(page, {
+    whenAsked: () =>
+      expectFingerSized(page, '.save-project-modal', 'the save question'),
+  });
   if (standard && !(await page.locator('#helpMenuBtn').isVisible())) {
     await page.locator('#uiModeToggle').click();
     await expect(page.locator('#helpMenuBtn')).toBeVisible();

@@ -9,9 +9,14 @@
  * Wait for the question and answer "Not now", or go on once it is clear that
  * none comes: the drawing has ended and nothing followed it.
  * @param {import('@playwright/test').Page} page
+ * @param {{timeout?: number, whenAsked?: () => Promise<void>}} [options] -
+ *   whenAsked: a look at the question before it is answered
  * @returns {Promise<boolean>} Whether it was asked
  */
-export async function dismissSaveQuestion(page, { timeout = 60_000 } = {}) {
+export async function dismissSaveQuestion(
+  page,
+  { timeout = 60_000, whenAsked } = {}
+) {
   const notNow = page.locator('#saveProjectNotNow')
   const ended = page.locator(
     '.preview-state-indicator.state-current, .preview-state-indicator.state-error'
@@ -20,6 +25,7 @@ export async function dismissSaveQuestion(page, { timeout = 60_000 } = {}) {
   let endedAt = 0
   while (Date.now() < until) {
     if (await notNow.isVisible()) {
+      await whenAsked?.()
       await notNow.click()
       await notNow.waitFor({ state: 'detached' })
       return true

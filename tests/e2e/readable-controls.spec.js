@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { boxOf, readPixels } from './helpers/pixels.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 // What a control says must be readable, and a control that does nothing must
 // be unavailable to everybody: to a mouse, to a keyboard and to a screen
@@ -37,8 +38,7 @@ async function openProject(page, example, { theme, highContrast = false }) {
       'true'
     );
   }
-  const notNow = page.locator('#saveProjectNotNow');
-  if (await notNow.isVisible()) await notNow.click();
+  await dismissSaveQuestion(page);
   await page.locator('#uiModeToggle').click();
 }
 
