@@ -208,7 +208,10 @@ test.describe('Tactile Map tile', () => {
     page,
   }) => {
     test.setTimeout(240_000);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    // The stored choice, since Firefox does not pass an emulated one on.
+    await page.addInitScript(() =>
+      localStorage.setItem('openscad-forge-theme', 'dark')
+    );
     await page.setViewportSize({ width: 844, height: 390 });
     await openTactileMap(page);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
