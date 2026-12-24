@@ -683,8 +683,36 @@ export function holdTypedNumber(param, typed, previous) {
   };
 }
 
+/** How long a screen reader may still be reading the box somebody left. */
+const NOTE_TIE_MS = 1000;
+
 /**
- * Put the note under a number box, tie it to the box and say it; an empty
+ * Make the line under a number box part of what is read with the box. Tied
+ * while the box is in use, it was read as a change of the box on top of the
+ * announcement: the same sentence twice.
+ * @param {HTMLInputElement} box
+ * @param {HTMLElement} line
+ */
+function tieNoteOnceLeft(box, line) {
+  // Always after a while: a change that Tab brings about is told when the box
+  // has already let go of the focus, and a screen reader is not that far yet.
+  const later = () => setTimeout(tie, NOTE_TIE_MS);
+  const tie = () => {
+    if (!line.isConnected) return;
+    if (document.activeElement === box) {
+      box.addEventListener('blur', later, { once: true });
+      return;
+    }
+    const ids = (box.getAttribute('aria-describedby') || '')
+      .split(' ')
+      .filter((token) => token && token !== line.id);
+    box.setAttribute('aria-describedby', [...ids, line.id].join(' '));
+  };
+  later();
+}
+
+/**
+ * Put the note under a number box, say it and tie it to the box; an empty
  * note takes the last one away.
  * @param {HTMLElement} place - What the line goes at the end of
  * @param {HTMLInputElement} box
@@ -705,7 +733,6 @@ function showLimitNote(place, box, name, note) {
       place.appendChild(line);
     }
     line.textContent = note;
-    described.push(id);
     announceImmediate(`${name}: ${note}`, { source: 'limits' });
   } else {
     line?.remove();
@@ -715,6 +742,7 @@ function showLimitNote(place, box, name, note) {
   } else {
     box.removeAttribute('aria-describedby');
   }
+  if (note) tieNoteOnceLeft(box, line);
 }
 
 /**
