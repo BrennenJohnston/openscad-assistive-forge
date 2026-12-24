@@ -411,3 +411,41 @@ describe('a walk to or from a stop', () => {
     expect(end.name.length).toBeGreaterThan(0);
   });
 });
+
+describe('a cut between plates through the end of the walk', () => {
+  const draft = (cuts) =>
+    draftRoutePlan({
+      elements: ELEMENTS,
+      from: HUB,
+      to: GATES,
+      size: { w: 400, h: 360 },
+      keepSize: true,
+      cuts,
+    }).plan;
+  const at = (plan, id) => plan.features.find((f) => f.id === id).at;
+
+  it('moves the walk on its map until the cone is clear of it, start and all, at the same scale', () => {
+    const plain = draft(null);
+    const [x] = at(plain, 'destination');
+    const moved = draft({ seams: { x: [x - 1], y: [] }, clearMm: 5 });
+    expect(at(moved, 'destination')[0]).toBeCloseTo(x + 4, 2);
+    expect(at(moved, 'you-are-here')[0]).toBeCloseTo(
+      at(plain, 'you-are-here')[0] + 4,
+      2
+    );
+    expect(at(moved, 'destination')[1]).toBeCloseTo(
+      at(plain, 'destination')[1],
+      2
+    );
+    expect(moved.size).toEqual(plain.size);
+    expect(moved.meta.geo.mmPerM).toBe(plain.meta.geo.mmPerM);
+  });
+
+  it('leaves the walk where it is when the cut is clear of the cone', () => {
+    const plain = draft(null);
+    const [x] = at(plain, 'destination');
+    expect(
+      at(draft({ seams: { x: [x - 40], y: [] }, clearMm: 5 }), 'destination')
+    ).toEqual(at(plain, 'destination'));
+  });
+});

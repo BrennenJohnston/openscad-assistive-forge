@@ -23,10 +23,10 @@
  */
 import { ALONG_M, wantsArea, wantsPoint } from './detail-levels.js';
 import { draftPlan, placeTitle } from './plan-from-osm.js';
-import { projectLatLon, toMm } from './osm-geometry.js';
+import { centerWith, projectLatLon, toMm } from './osm-geometry.js';
 import { pointKey, walkBetween } from './walk-graph.js';
 import { DEFAULT_SETTINGS } from './levels-svg.js';
-import { PLATE_MIN_MM } from './plate-tiling.js';
+import { PLATE_MIN_MM, clearOfCuts } from './plate-tiling.js';
 import { DESTINATION_CONE_MM } from './symbol-library.js';
 
 /** The least gap between the route and anything else that is on, in mm. */
@@ -199,11 +199,15 @@ const shortName = (place, fallback) =>
  * that fits them, the side they do not fill shrunk to them, never below the
  * smallest map the model takes.
  *
- * @param {{ elements: object[], walk: { points: Array<{lat: number, lon: number}>, from: {buildingId: number|string|null}, to: {buildingId: number|string|null} }, size: { w: number, h: number } }} args
+ * With `cuts`, the walk's end stands clear of the cuts between the plates of
+ * a face of exactly this size: the walk moves on the face by no more than the
+ * room beside it.
+ *
+ * @param {{ elements: object[], walk: { points: Array<{lat: number, lon: number}>, from: {buildingId: number|string|null}, to: {buildingId: number|string|null} }, size: { w: number, h: number }, cuts?: { seams: {x: number[], y: number[]}, clearMm: number }|null }} args
  * @returns {{ center: {lat: number, lon: number}, k: number, fitted: { w: number, h: number } }}
  *   k: millimeters a meter
  */
-export function fitRoute({ elements = [], walk, size }) {
+export function fitRoute({ elements = [], walk, size, cuts = null }) {
   const wayById = new Map(
     elements.filter((e) => e?.type === 'way').map((e) => [e.id, e])
   );
@@ -215,7 +219,7 @@ export function fitRoute({ elements = [], walk, size }) {
   ];
   const lats = all.map((p) => p.lat);
   const lons = all.map((p) => p.lon);
-  const center = {
+  let center = {
     lat: (Math.min(...lats) + Math.max(...lats)) / 2,
     lon: (Math.min(...lons) + Math.max(...lons)) / 2,
   };
@@ -227,6 +231,22 @@ export function fitRoute({ elements = [], walk, size }) {
   const spanE = 2 * Math.abs(east) + 2 * MARGIN_M;
   const spanN = 2 * Math.abs(north) + 2 * MARGIN_M;
   const k = Math.min(size.w / spanE, size.h / spanN);
+  if (cuts) {
+    const end = walk.points[walk.points.length - 1];
+    const at = toMm(projectLatLon(end.lat, end.lon, center), size, k);
+    const room = (v, sideMm, spanM) => {
+      const beside =
+        (sideMm - spanM * k) / 2 + Math.max(0, MARGIN_M * k - cuts.clearMm);
+      return [v - beside, v + beside];
+    };
+    const [x, y] = clearOfCuts(at, {
+      ...cuts,
+      room: { x: room(at[0], size.w, spanE), y: room(at[1], size.h, spanN) },
+    });
+    if (x !== at[0] || y !== at[1]) {
+      center = centerWith(end, (x - size.w / 2) / k, (size.h / 2 - y) / k);
+    }
+  }
   return {
     center,
     k,
@@ -260,6 +280,8 @@ export function fitRoute({ elements = [], walk, size }) {
  * @param {boolean} [args.keepSize] - the face is the size given, the walk at
  *   its fitted scale in the middle and the ground beyond its corridor left
  *   off; without it, the side the walk does not fill shrinks to it
+ * @param {{ seams: {x: number[], y: number[]}, clearMm: number }|null} [args.cuts] -
+ *   where the plates are cut, for the walk's end to stand clear of (fitRoute)
  * @returns {{ plan: object|null, walk: object|null, counts: object|null }}
  */
 export function draftRoutePlan({
@@ -275,13 +297,14 @@ export function draftRoutePlan({
   symbolSizeMm = DEFAULT_SETTINGS.symbolSizeMm,
   walk: chosen = null,
   keepSize = false,
+  cuts = null,
 } = {}) {
   const walk = chosen ?? walkBetween({ elements, from, to, avoidSteps });
   if (!walk || walk.points.length < 2) {
     return { plan: null, walk: null, counts: null };
   }
 
-  const { center, k, fitted } = fitRoute({ elements, walk, size });
+  const { center, k, fitted } = fitRoute({ elements, walk, size, cuts });
   const plate = keepSize ? { w: size.w, h: size.h } : fitted;
   const wayById = new Map(
     elements.filter((e) => e?.type === 'way').map((e) => [e.id, e])

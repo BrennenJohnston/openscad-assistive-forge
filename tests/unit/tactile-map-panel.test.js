@@ -19,7 +19,10 @@ import {
 import { pullTiles } from '../../src/js/tactile-map/osm-tiles.js';
 import { groundBox } from '../../src/js/tactile-map/scales.js';
 import { numberNamed } from '../../src/js/tactile-map/map-numbers.js';
-import { crossesSeam } from '../../src/js/tactile-map/identifiers.js';
+import {
+  CONE_CUT_SENTENCE,
+  crossesSeam,
+} from '../../src/js/tactile-map/identifiers.js';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -881,6 +884,29 @@ describe('the map panel', () => {
       SETTLE
     );
     expect(params().cone_marks).toBe('1100:2700');
+  });
+
+  it('says when a cut between plates runs through the cone of a drawing', async () => {
+    const plan = trimPlan();
+    // The sheet is 500 x 380 mm with the face 10 mm in: its cut across is at
+    // 250 on the sheet, 240 on the face.
+    plan.features[1].at = [240, 100];
+    mount({ plan });
+    await vi.waitFor(
+      () => expect(summary()).toBe('4 plates of 250 x 190 mm, A1 to B2.'),
+      SETTLE
+    );
+    const said = () =>
+      [...document.querySelectorAll('#tactileMapPanel li')].map(
+        (li) => li.textContent
+      );
+    expect(said()).toContain(CONE_CUT_SENTENCE('3600 Ferry Pl NE'));
+    mount({ plan: trimPlan() });
+    await vi.waitFor(
+      () => expect(summary()).toBe('4 plates of 250 x 190 mm, A1 to B2.'),
+      SETTLE
+    );
+    expect(said()).not.toContain(CONE_CUT_SENTENCE('3600 Ferry Pl NE'));
   });
 
   // A draft with two named places, so the map has labels: the translator
@@ -2672,9 +2698,12 @@ describe('the map data row', () => {
       '280 m across on this plate. A 10 mm symbol stands for 10 m. Sidewalks and crossings draw.'
     );
     // The ground framed around the address, cut where the four plates of
-    // 150 x 190 mm meet.
-    expect(panel.coverNow()).toEqual({
-      center: { lat: PLACE.lat, lon: PLACE.lon },
+    // 150 x 190 mm meet: the frame stands off so the cone is on one of them.
+    const { center, ...cover } = panel.coverNow();
+    const [east, north] = projectLatLon(PLACE.lat, PLACE.lon, center);
+    expect(east).toBeCloseTo(DESTINATION_CONE_MM / 2 + 3, 6);
+    expect(north).toBeCloseTo(-(DESTINATION_CONE_MM / 2 + 3), 6);
+    expect(cover).toEqual({
       widthM: 280,
       heightM: 360,
       seams: { x: [140], y: [180] },
@@ -2745,7 +2774,11 @@ describe('the map data row', () => {
       make().click();
       await vi.waitFor(() => expect(getMapData()).not.toBeNull());
       expect(pullArea.mock.calls[0][0].box).toEqual(
-        groundBox(center, 1000, { w: 280, h: 360 })
+        // Wider by the little a draft may move the frame for the cone.
+        groundBox(center, 1000, {
+          w: 280 + DESTINATION_CONE_MM + 6,
+          h: 360 + DESTINATION_CONE_MM + 6,
+        })
       );
       expect(getMapData().center).toEqual(center);
       expect(getMapData().place).toEqual(PLACE);
@@ -2811,10 +2844,76 @@ describe('the map data row', () => {
       document.querySelector('#tactileMapResults input[type="radio"]').click();
       expect(panel.place).toEqual(PLACE);
       expect(panel.frameSpot).toEqual({ fx: 0.5, fy: 0.5 });
-      expect(panel.coverNow().center).toEqual({
-        lat: PLACE.lat,
-        lon: PLACE.lon,
-      });
+      expect(panel.frameMiddle()).toEqual({ lat: PLACE.lat, lon: PLACE.lon });
+    });
+
+    /** How far the cone's middle stands from the nearest cut on the sheet. */
+    const fromCuts = (panel) => {
+      const { labeled, sheet } = panel.clearedPlan(panel.labeled());
+      const { x, y } = panel.seamsOf(sheet);
+      const [cx, cy] = labeled.plan.features.find(
+        (f) => f.id === 'destination'
+      ).at;
+      return Math.min(
+        ...x.map((v) => Math.abs(v - cx)),
+        ...y.map((v) => Math.abs(v - cy))
+      );
+    };
+
+    it('drafts an address in the middle with its cone whole on one plate, the size and the ground under the cone as they were', async () => {
+      const panel = await framedAt300({ pullArea: answered() });
+      make().click();
+      await vi.waitFor(() => expect(panel.draft).toBeTruthy(), SETTLE);
+      expect(fromCuts(panel)).toBeGreaterThan(DESTINATION_CONE_MM / 2 + 2.98);
+      expect(panel.sheetSize().w).toBe(300);
+      const cone = panel.plan.features.find((f) => f.id === 'destination');
+      const { center, mmPerM } = panel.plan.meta.geo;
+      const [east, north] = projectLatLon(PLACE.lat, PLACE.lon, center);
+      expect(cone.at[0]).toBeCloseTo(
+        panel.plan.size.w / 2 + east * mmPerM,
+        2
+      );
+      expect(cone.at[1]).toBeCloseTo(
+        panel.plan.size.h / 2 - north * mmPerM,
+        2
+      );
+      expect(
+        panel.clearedPlan(panel.labeled()).labeled.warnings.map((w) => w.code)
+      ).not.toContain('cone-across-cut');
+    });
+
+    it('does the same at the size the draft fits, and opens that draft again when nothing changed', async () => {
+      await pickPlace({ pullArea: answered() });
+      const panel = document.getElementById('tactileMapPanel').__forgeMapPanel;
+      make().click();
+      await vi.waitFor(() => expect(panel.draft).toBeTruthy(), SETTLE);
+      expect(panel.typedSize).toBeNull();
+      expect(fromCuts(panel)).toBeGreaterThan(DESTINATION_CONE_MM / 2 + 2.98);
+      expect(panel.draftKeyOf(getMapData())).toBe(panel.draftKey);
+      expect(panel.address.dataFits()).toBe(true);
+    });
+
+    it('drafts again for another bed, whose cuts fall elsewhere, and stands the cone clear of those', async () => {
+      const panel = await framedAt300({ pullArea: answered() });
+      const bed = document.getElementById('tactileMapBed');
+      const change = (key) => {
+        bed.value = key;
+        bed.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      change('xl');
+      make().click();
+      await vi.waitFor(() => expect(panel.draft).toBeTruthy(), SETTLE);
+      const first = panel.plan;
+      change('a1-mini');
+      make().click();
+      await vi.waitFor(() => expect(panel.plan).not.toBe(first), SETTLE);
+      await vi.waitFor(
+        () =>
+          expect(fromCuts(panel)).toBeGreaterThan(
+            DESTINATION_CONE_MM / 2 + 2.98
+          ),
+        SETTLE
+      );
     });
   });
 
@@ -2950,12 +3049,14 @@ describe('the map data row', () => {
     expect(shown).toContain(counts);
     expect(announce).not.toHaveBeenCalledWith(counts, expect.anything());
     expect(make().disabled).toBe(false);
-    // The ground of 1:2000 on a 480 x 360 mm plate, centered on the place.
+    // The ground of 1:2000 on a 480 x 360 mm plate, centered on the place,
+    // and what a draft may move the frame by to keep the cone on one plate.
+    const play = 2 * (DESTINATION_CONE_MM / 2 + 3) * 2;
     const call = pullArea.mock.calls[0][0];
     const [west, south] = projectLatLon(call.box.south, call.box.west, PLACE);
     const [east, north] = projectLatLon(call.box.north, call.box.east, PLACE);
-    expect(east - west).toBeCloseTo(960, 0);
-    expect(north - south).toBeCloseTo(720, 0);
+    expect(east - west).toBeCloseTo(960 + play, 0);
+    expect(north - south).toBeCloseTo(720 + play, 0);
     expect(east + west).toBeCloseTo(0, 3);
     expect(typeof call.onWait).toBe('function');
     const osm = getMapData();

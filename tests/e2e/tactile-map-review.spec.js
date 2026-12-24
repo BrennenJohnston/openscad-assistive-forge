@@ -663,8 +663,11 @@ test.describe('the review map, 1280 x 720', () => {
     });
     await page.mouse.up();
     const f1 = await frame.boundingBox();
-    expect(Math.abs(f1.x - f0.x - f0.width * 0.25)).toBeLessThan(3);
-    expect(Math.abs(f1.y - f0.y - f0.height * 0.25)).toBeLessThan(3);
+    // With the address in the middle, the frame stood up to 5.45 mm off so
+    // the cone was clear of the cuts between plates; moved, it need not.
+    const off = (f0.width * 5.45) / 480;
+    expect(Math.abs(f1.x - f0.x - f0.width * 0.25)).toBeLessThan(3 + off);
+    expect(Math.abs(f1.y - f0.y - f0.height * 0.25)).toBeLessThan(3 + off);
     const pinAfter = await pin.boundingBox();
     expect(Math.abs(pinAfter.x - pinBefore.x)).toBeLessThan(1);
     expect(Math.abs(pinAfter.y - pinBefore.y)).toBeLessThan(1);
@@ -707,7 +710,7 @@ test.describe('the review map, 1280 x 720', () => {
     const f2 = await frame.boundingBox();
     const p2 = await pin.boundingBox();
     expect(Math.abs(f2.x + f2.width / 2 - (p2.x + p2.width / 2))).toBeLessThan(
-      2
+      2 + off
     );
 
     // The tool pressed again goes back to Select, and the help with it.
