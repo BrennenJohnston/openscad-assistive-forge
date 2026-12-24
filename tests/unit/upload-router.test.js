@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import {
+  DRAWING_EDITOR_EXTENSIONS,
   DROP_KIND,
   classifyDrop,
   describeAccepted,
@@ -27,6 +29,10 @@ describe('classifyDrop — single files by extension', () => {
     ['bundle.zip', DROP_KIND.ZIP],
     ['mesh.stl', DROP_KIND.STL],
     ['presets.json', DROP_KIND.PRESET_JSON],
+    ['sign.svg', DROP_KIND.DRAWING],
+    ['part.DXF', DROP_KIND.DRAWING],
+    ['sketch.png', DROP_KIND.DRAWING],
+    ['photo.JPG', DROP_KIND.DRAWING],
     ['notes.docx', DROP_KIND.UNSUPPORTED],
     ['no-extension', DROP_KIND.UNSUPPORTED],
   ]
@@ -91,6 +97,23 @@ describe('accepted-types copy', () => {
   })
 
   it('accept attribute covers the pickable extensions', () => {
-    expect(acceptAttribute()).toBe('.scad,.zip,.stl,.json')
+    expect(acceptAttribute()).toBe(
+      '.scad,.zip,.stl,.json,.svg,.dxf,.png,.jpg,.jpeg,.bmp,.gif'
+    )
+  })
+
+  it('the Main Page says and takes the same, and so does the drawing editor', () => {
+    const page = new DOMParser().parseFromString(
+      readFileSync('index.html', 'utf8'),
+      'text/html'
+    )
+    const zone = page.getElementById('uploadZoneText').textContent
+    expect(zone.replace(/\s+/g, ' ')).toBe(
+      `Drop a project here or click to browse: ${describeAccepted()}`
+    )
+    expect(page.getElementById('fileInput').getAttribute('accept')).toBe(acceptAttribute())
+    expect(page.getElementById('svgEditFileInput').getAttribute('accept')).toBe(
+      `.${DRAWING_EDITOR_EXTENSIONS.join(',.')}`
+    )
   })
 })

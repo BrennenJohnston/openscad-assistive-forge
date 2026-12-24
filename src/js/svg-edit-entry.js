@@ -35,6 +35,7 @@ import {
 import { EDITOR_STRINGS as EDITOR_S } from './drawing-editor/strings.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-preparer-workspace.js';
 import { drawingTooLarge } from './svg-limits.js';
+import { DRAWING_EDITOR_EXTENSIONS } from './upload-router.js';
 import {
   NOT_DONE,
   failedSentence,
@@ -48,17 +49,6 @@ import {
 // runner for the module, because svgTextForFile is a free function and
 // there is only ever one door open.
 let doorRunner = null;
-
-/** Extensions the standalone door accepts. */
-export const SVG_EDIT_ACCEPTED_EXTENSIONS = [
-  'svg',
-  'dxf',
-  'png',
-  'jpg',
-  'jpeg',
-  'bmp',
-  'gif',
-];
 
 /** File types the door treats as a picture to trace rather than a drawing. */
 const RASTER_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'gif'];
@@ -79,7 +69,7 @@ export function fileExtension(name) {
  * @returns {boolean}
  */
 export function acceptsForEditing(name) {
-  return SVG_EDIT_ACCEPTED_EXTENSIONS.includes(fileExtension(name));
+  return DRAWING_EDITOR_EXTENSIONS.includes(fileExtension(name));
 }
 
 function readAsText(file) {

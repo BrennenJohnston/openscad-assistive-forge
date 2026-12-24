@@ -9094,6 +9094,10 @@ async function initApp() {
         await fileHandler.handleStlView(selection.files[0]);
         break;
 
+      case DROP_KIND.DRAWING:
+        await openInDrawingEditor(selection.files[0]);
+        break;
+
       case DROP_KIND.PRESET_JSON: {
         const currentState = stateManager.getState();
         if (!currentState.uploadedFile) {
