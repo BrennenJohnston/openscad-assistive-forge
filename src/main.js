@@ -4703,14 +4703,24 @@ async function initApp() {
     getPreviewManager: () => previewManager,
     getErrorLogPanel: () => errorLogPanel,
     onJumpToLine: (file, line) => {
+      // The editor holds the main file: a line of another one is not in it.
+      const { projectFiles, mainFilePath } = stateManager.getState();
+      const named = String(file || '').replace(/\\/g, '/');
+      const inAnother = [...(projectFiles?.keys() ?? [])].some(
+        (path) =>
+          path !== mainFilePath &&
+          (named === path || named.endsWith(`/${path}`))
+      );
+      if (inAnother) return false;
+
       const modeManager = getModeManager();
       const editor = modeManager?.getEditorInstance?.();
       if (editor && (modeManager.isExpertMode?.() || isEditorOnScreen())) {
-        if (editor.revealLineInCenter) editor.revealLineInCenter(line);
-        if (editor.setPosition)
-          editor.setPosition({ lineNumber: line, column: 1 });
-        if (editor.focus) editor.focus();
+        editor.setCursorPosition(line, 1);
+        editor.scrollToLine(line);
+        editor.focus();
       }
+      return true;
     },
     onFontSizeChange: (size) => {
       const modeManager = getModeManager();

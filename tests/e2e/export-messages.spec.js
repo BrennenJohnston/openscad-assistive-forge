@@ -41,6 +41,13 @@ async function exportAs(page, label) {
     .click();
 }
 
+// A place whose day is never UTC's day for most of the clock, so a name
+// carrying UTC's day is caught wherever the test runs.
+test.use({ timezoneId: new Date().getUTCHours() < 12 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati' });
+
+const today = (page) =>
+  page.evaluate(() => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
+
 test('downloads are named for the project and the day; the STL kinds apart', async ({
   page,
   browserName,
@@ -53,7 +60,7 @@ test('downloads are named for the project and the day; the STL kinds apart', asy
     'three exports in a row time out on the slow CI lanes'
   );
   await openBox(page);
-  const day = new Date().toISOString().slice(0, 10);
+  const day = await today(page);
   const names = [];
   for (const label of [
     'Export as STL (ascii)…',
@@ -104,7 +111,7 @@ test('Export Changed Settings names the project in its file and says the browser
   const download = page.waitForEvent('download', { timeout: 30_000 });
   await page.locator('#exportChangedBtn').click();
   const file = await download;
-  const day = new Date().toISOString().slice(0, 10);
+  const day = await today(page);
   const name = `simple_box-${day}-changed-settings.json`;
   expect(file.suggestedFilename()).toBe(name);
   // The page cannot see the file arrive: it says the browser saves it.

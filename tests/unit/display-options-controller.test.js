@@ -1283,3 +1283,54 @@ describe('DisplayOptionsController — the model switch', () => {
     expect(pm.mesh.visible).toBe(false);
   });
 });
+
+describe('DisplayOptionsController: crosshairs', () => {
+  let ctrl;
+  let pm;
+  const cross = () =>
+    pm.scene.children.find((o) => o.name === '__displayCrosshairs');
+
+  beforeEach(async () => {
+    resetDisplayOptionsController();
+    localStorage.clear();
+    const THREE = await import('three');
+    pm = createMockPreviewManager();
+    pm.scene = new THREE.Scene();
+    pm.camera = new THREE.PerspectiveCamera();
+    pm.camera.position.set(0, -160, 15);
+    pm.controls = Object.assign(new THREE.EventDispatcher(), {
+      target: new THREE.Vector3(0, 0, 15),
+    });
+    ctrl = new DisplayOptionsController({
+      getPreviewManager: () => pm,
+      getThree: () => THREE,
+    });
+  });
+
+  it('cross at the point the camera turns on, wholly in front of the camera', () => {
+    ctrl.set('crosshairs', true);
+    expect(cross().geometry.attributes.position.count).toBe(8);
+    expect(cross().position.toArray()).toEqual([0, 0, 15]);
+    // Lines that passed behind the camera were not drawn at all.
+    expect(cross().scale.toArray()).toEqual([20, 20, 20]);
+  });
+
+  it('follow a pan and a zoom', () => {
+    ctrl.set('crosshairs', true);
+    pm.controls.target.set(30, 0, 15);
+    pm.camera.position.set(30, -80, 15);
+    ctrl._rebuildForZoom();
+    expect(cross().position.toArray()).toEqual([30, 0, 15]);
+    expect(cross().scale.toArray()).toEqual([10, 10, 10]);
+  });
+
+  it('take the new look\'s color, and leave nothing behind when switched off', () => {
+    ctrl.set('crosshairs', true);
+    ctrl.refreshThemeSensitiveOverlays();
+    expect(
+      pm.scene.children.filter((o) => o.name === '__displayCrosshairs')
+    ).toHaveLength(1);
+    ctrl.set('crosshairs', false);
+    expect(cross()).toBeUndefined();
+  });
+});

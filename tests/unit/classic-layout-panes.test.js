@@ -77,6 +77,30 @@ describe('ClassicLayoutController pane visibility (B3)', () => {
     expect(announceImmediate).toHaveBeenCalledWith('Animate hidden');
   });
 
+  it('Reset Panel Layout shows the default panels again, and only those', () => {
+    const controller = new ClassicLayoutController();
+    controller.toggleCustomizer();
+    controller.toggleEditor();
+    controller.toggleAnimate();
+    controller.toggleFieldStowed('bottom');
+    announceImmediate.mockClear();
+
+    controller.resetPanelLayout();
+
+    expect(controller.isCustomizerVisible()).toBe(true);
+    expect(controller.isEditorVisible()).toBe(true);
+    expect(controller.isAnimateVisible()).toBe(false);
+    expect(controller.isConsoleCollapsed()).toBe(false);
+    expect(document.body.dataset.classicCustomizerHidden).toBe('false');
+    expect(document.body.dataset.classicAnimateVisible).toBe('false');
+    // One sentence, not one for each panel.
+    expect(announceImmediate.mock.calls).toEqual([['Panel layout reset']]);
+    // It is the layout the next visit opens with.
+    const next = new ClassicLayoutController();
+    expect(next.isCustomizerVisible()).toBe(true);
+    expect(next.isAnimateVisible()).toBe(false);
+  });
+
   it('persists the choice and hydrates it into a fresh controller', () => {
     const first = new ClassicLayoutController();
     first.toggleFontList();

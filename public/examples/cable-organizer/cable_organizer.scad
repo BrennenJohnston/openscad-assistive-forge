@@ -36,12 +36,6 @@ add_screw_holes = "no"; // [yes, no]
 screw_diameter = 4; // [3:6]
 
 /* [Features] */
-// Add cable labels
-add_labels = "no"; // [yes, no]
-
-// Label depth (engraving)
-label_depth = 0.5; // [0.3:0.1:1.0]
-
 // Add grip texture
 add_texture = "no"; // [yes, no]
 
