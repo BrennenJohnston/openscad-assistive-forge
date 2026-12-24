@@ -245,6 +245,8 @@ export class RenderController {
     this.readyResolve = null;
     this.readyReject = null;
     this.renderQueue = Promise.resolve();
+    // Raised by cancelAll(): a render that was waiting then does not start.
+    this._cancelCount = 0;
     this.memoryUsage = null;
     this.onMemoryWarning = null;
     this._moduleUsed = false;
@@ -975,7 +977,14 @@ export class RenderController {
    * @returns {Promise<Object>} Render result with data and stats
    */
   async render(scadContent, parameters = {}, options = {}) {
+    const cancelCount = this._cancelCount;
+    const stopIfCanceled = () => {
+      if (cancelCount !== this._cancelCount) {
+        throw cancelledError('Render canceled while it waited');
+      }
+    };
     const run = async () => {
+      stopIfCanceled();
       const quality = options.quality || RENDER_QUALITY.FULL;
       const adjustedParams = this._withholdUntouchedParameters(
         this.applyQualitySettings(parameters, quality)
@@ -1070,6 +1079,7 @@ export class RenderController {
             }
           }
           if (this.ready) this._moduleUsed = false;
+          stopIfCanceled();
         }
 
         if (!this.ready) {
@@ -1422,6 +1432,9 @@ export class RenderController {
     }
     reject(error || cancelledError('Render canceled'));
     this.currentRequest = null;
+    // The engine is still at work on it, so the next render, which may start
+    // before the watchdog below, takes a fresh one and does not wait.
+    this._moduleUsed = true;
 
     // Watchdog: if the worker is still blocking after the grace period,
     // hard-cancel it. We detect this by checking if a new render has started
@@ -1436,6 +1449,16 @@ export class RenderController {
         this._hardCancelAndReinit();
       }
     }, gracePeriodMs);
+  }
+
+  /**
+   * Stop the render at work and every render waiting behind it. Cancel in
+   * the app means all of them: a Generate pressed during a preview waits for
+   * it, and stopping one alone left the other running for as long as it took.
+   */
+  cancelAll() {
+    this._cancelCount += 1;
+    this.cancel();
   }
 
   /**

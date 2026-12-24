@@ -441,6 +441,81 @@ describe('RenderController', () => {
     }
   })
 
+  describe('cancelAll()', () => {
+    const busyController = () => {
+      const controller = new RenderController()
+      const worker = { postMessage: vi.fn(), terminate: vi.fn() }
+      controller.worker = worker
+      controller.ready = true
+      // A restart hands over a fresh worker, as the real one does.
+      controller.restart = vi.fn(async () => {
+        controller.worker = { postMessage: vi.fn(), terminate: vi.fn() }
+        controller.ready = true
+      })
+      return { controller, worker }
+    }
+    const renders = (worker) =>
+      worker.postMessage.mock.calls.filter(([m]) => m.type === 'RENDER')
+
+    beforeEach(() => {
+      for (const method of ['warn', 'log', 'debug']) {
+        vi.spyOn(console, method).mockImplementation(() => {})
+      }
+    })
+
+    it('stops the render at work and the one waiting for it, and starts neither again', async () => {
+      const { controller, worker } = busyController()
+      const preview = controller.renderPreview('slow();').catch((e) => e)
+      const generate = controller.renderFull('slow();').catch((e) => e)
+      await vi.waitFor(() => expect(renders(worker)).toHaveLength(1))
+
+      controller.cancelAll()
+      expect((await preview).code).toBe('RENDER_CANCELLED')
+      expect((await generate).code).toBe('RENDER_CANCELLED')
+      expect(renders(worker)).toHaveLength(1)
+      expect(controller.restart).not.toHaveBeenCalled()
+      expect(controller.isBusy()).toBe(false)
+      clearTimeout(controller._cancelWatchdogHandle)
+    })
+
+    it('gives the next render a fresh engine at once, not the one still at work', async () => {
+      const { controller, worker } = busyController()
+      const first = controller.renderPreview('slow();').catch((e) => e)
+      await vi.waitFor(() => expect(renders(worker)).toHaveLength(1))
+      controller.cancelAll()
+      await first
+
+      const next = controller.renderPreview('cube(1);')
+      await vi.waitFor(() => expect(controller.isBusy()).toBe(true))
+      expect(controller.worker).not.toBe(worker)
+      expect(renders(controller.worker)).toHaveLength(1)
+      controller.handleMessage({
+        type: 'COMPLETE',
+        payload: {
+          requestId: controller.currentRequest.id,
+          data: new ArrayBuffer(1),
+          stats: { triangles: 1 },
+        },
+      })
+      expect((await next).stats.triangles).toBe(1)
+    })
+
+    it('stops a render whose engine is only starting', async () => {
+      const { controller } = busyController()
+      controller._moduleUsed = true
+      let started
+      controller.restart = vi.fn(
+        () => new Promise((resolve) => (started = resolve))
+      )
+      const generate = controller.renderFull('slow();').catch((e) => e)
+      await vi.waitFor(() => expect(controller.restart).toHaveBeenCalled())
+      controller.cancelAll()
+      started()
+      expect((await generate).code).toBe('RENDER_CANCELLED')
+      expect(controller.isBusy()).toBe(false)
+    })
+  })
+
   it('renderPreview uses PREVIEW quality by default', async () => {
     const controller = new RenderController()
     controller.worker = { postMessage: vi.fn() }
