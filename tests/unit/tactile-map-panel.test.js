@@ -89,6 +89,7 @@ import {
   activeLibrary,
   activeSetKey,
   setActiveSet,
+  setLibrary,
 } from '../../src/js/tactile-map/symbol-library.js';
 import { EDITOR_STRINGS } from '../../src/js/drawing-editor/strings.js';
 import { analyzeSvg } from '../../src/js/svg-preparer.js';
@@ -3902,6 +3903,46 @@ describe('the map Make the map drafts', () => {
       radios[0].click();
       expect(door.hidden).toBe(true);
     } finally {
+      setActiveSet('forge-basic');
+    }
+  });
+
+  it('says what a set of your own leaves out, and says it again when the set is chosen again', async () => {
+    await pullData();
+    await vi.waitFor(() => expect(opened).not.toBeNull());
+    const own = document.getElementById('tactileMapSymbolSet-file');
+    const status = document.getElementById('tactileMapSymbolStatus');
+    const standIns =
+      'Your set leaves out 15, so their basic shapes stand in: Elevator up, Elevator down, Entrance, Crossing, Landmark, Street furniture, Curb ramp, Raised curb, You are here, Destination cone, Transit stop, Uphill chevron, Turnstile, Escalator, Ticket machine.';
+    try {
+      own.click();
+      const input = document.getElementById('tactileMapSymbolFile');
+      const stairs = {
+        key: 'stairs',
+        name: 'Stairs',
+        pathData: 'M 0 0 H 1 V 1 H 0 Z',
+        source: 'mine',
+      };
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [
+          { name: 'mine.json', text: async () => JSON.stringify([stairs]) },
+        ],
+      });
+      input.dispatchEvent(new Event('change'));
+      await vi.waitFor(() => expect(status.textContent).not.toBe(''), SETTLE);
+      expect(status.textContent).toBe(
+        `Loaded 1 symbol from mine.json. It draws the map until you choose a set above. ${standIns}`
+      );
+      expect(announce).toHaveBeenCalledWith(status.textContent, {
+        source: 'tactile-map',
+      });
+      document.getElementById('tactileMapSymbolSet-forge-basic').click();
+      expect(status.textContent).toBe('');
+      own.click();
+      expect(status.textContent).toBe(standIns);
+    } finally {
+      setLibrary(null);
       setActiveSet('forge-basic');
     }
   });

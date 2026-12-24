@@ -14,8 +14,9 @@
  * part of it is thinner than 1.0 mm at 10 mm, which is what a 0.4 mm nozzle
  * lays down reliably.
  *
- * A set loaded from a file replaces the built-in set whole, never merged,
- * so a map reads one way. The door refuses a file that is not a list of
+ * A set loaded from a file draws the map with its own symbols, and the basic
+ * shape stands in for each one it leaves out, so two kinds of place never
+ * print alike for want of a symbol. The door refuses a file that is not a list of
  * symbols, a symbol smaller than 6 mm at its smallest size, and a symbol
  * with a part thinner than 1.0 mm at 10 mm, each with a sentence that says
  * which.
@@ -425,6 +426,7 @@ export function librarySymbolsFor(setKey) {
 }
 
 let loaded = null;
+let loadedWhole = null;
 let setKey = 'forge-basic';
 let setSymbols = BUILT_IN_SYMBOLS;
 
@@ -451,16 +453,37 @@ export function setActiveSet(key) {
   setSymbols = librarySymbolsFor(key);
 }
 
-/** The symbols in use: a loaded file's, or the built-in set's. */
+/** The symbols in use: a loaded file's with its stand-ins, or the built-in set's. */
 export function activeLibrary() {
-  return loaded || setSymbols;
+  return loadedWhole || setSymbols;
+}
+
+/** A loaded file's own symbols, as it holds them, or null with none loaded. */
+export function ownLibrary() {
+  return loaded;
 }
 
 /**
- * Put a loaded set in use, whole, or go back to the built-in set with null.
+ * The basic shapes that stand in for what a set leaves out.
+ *
+ * @param {Array<object>|null} symbols
+ * @returns {Array<object>}
+ */
+export function standInsFor(symbols) {
+  if (!symbols?.length) return [];
+  const own = new Set(symbols.map((s) => s.key));
+  return BUILT_IN_SYMBOLS.filter((s) => !own.has(s.key));
+}
+
+/**
+ * Put a loaded set in use, or go back to the built-in set with null.
  *
  * @param {Array<object>|null} symbols
  */
 export function setLibrary(symbols) {
   loaded = Array.isArray(symbols) && symbols.length ? symbols : null;
+  loadedWhole = loaded && [
+    ...loaded.map((s) => ({ ...s, fromSet: true })),
+    ...standInsFor(loaded),
+  ];
 }
