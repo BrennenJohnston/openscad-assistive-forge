@@ -20,8 +20,10 @@ import {
   centerInScroller,
   clientToViewBox,
   createPinch,
+  createWholeHold,
   nearestInDirection,
   pannedView,
+  showsWhole,
   viewAfterDrag,
   viewKeptAtTop,
   zoomedView,
@@ -2452,8 +2454,14 @@ export function createSvgPrepWorkspace(containerEl) {
     const handlePanUp = () => handlePan(0, -PAN_FRACTION);
     const handlePanDown = () => handlePan(0, PAN_FRACTION);
 
+    const wholeHold = createWholeHold();
+    const inView = (box) => showsWhole(currentVB(), box, naturalVB);
     paneViews.set(pane, {
       fit: handleFit,
+      keepWhole() {
+        const svg = getSvg();
+        if (svg) wholeHold.hold(inView(svg.getBoundingClientRect()));
+      },
       zoomIn: handleZoomIn,
       zoomOut: handleZoomOut,
       panLeft: handlePanLeft,
@@ -2668,6 +2676,7 @@ export function createSvgPrepWorkspace(containerEl) {
                 viewBoxString(viewKeptAtTop(currentVB(), laidOut, now))
               );
             }
+            if (svg && wholeHold.on() && !inView(now)) handleFit();
             laidOut = now;
           })
         : null;
@@ -2844,6 +2853,7 @@ export function createSvgPrepWorkspace(containerEl) {
   /** The hosted picture's movement, for the editor's one set of buttons. */
   const pictureView = {
     fit: () => paneViews.get(refs.resultPane)?.fit(),
+    keepWhole: () => paneViews.get(refs.resultPane)?.keepWhole(),
     zoomIn: () => paneViews.get(refs.resultPane)?.zoomIn(),
     zoomOut: () => paneViews.get(refs.resultPane)?.zoomOut(),
     panLeft: () => paneViews.get(refs.resultPane)?.panLeft(),

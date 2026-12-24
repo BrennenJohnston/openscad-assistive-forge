@@ -45,8 +45,10 @@ import {
   ZOOM_STEP,
   clientToViewBox,
   createPinch,
+  createWholeHold,
   nearestInDirection,
   pannedView,
+  showsWhole,
   viewAfterDrag,
   viewKeptAtTop,
   zoomedView,
@@ -632,6 +634,8 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
   // The band above the messages bar arrives with the first render, often
   // while the picture is in use: when only the foot moves, the view keeps its
   // top and its zoom (a pan under way too), so nothing moves under the person.
+  const wholeHold = createWholeHold();
+  const inView = (box) => showsWhole(vb, box, natural);
   let laidOut = null;
   const resize =
     typeof ResizeObserver === 'function'
@@ -644,6 +648,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
             vb = viewKeptAtTop(vb, laidOut, now);
             applyViewBox();
           }
+          if (wholeHold.on() && !inView(now)) fit();
           laidOut = now;
         })
       : null;
@@ -1019,6 +1024,7 @@ export function createRegionCanvas({ container, labelId, on = {} }) {
     setTool,
     getTool: () => tool,
     fit,
+    keepWhole: () => wholeHold.hold(inView(svg.getBoundingClientRect())),
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
     panBy,

@@ -21,6 +21,7 @@ import {
   setStarterParameters,
   setDraftRenderer,
   setDxfRenderProvider,
+  setModelFileReader,
   setDesignFitBoxMm,
 } from './js/ui-generator.js';
 import {
@@ -90,6 +91,7 @@ import {
 import {
   applyCompanionAliases,
   getOverlaySvgTarget,
+  resolveProjectFile,
 } from './js/zip-handler.js';
 import {
   fetchProjectBlob,
@@ -6208,6 +6210,13 @@ async function initApp() {
           renderController.render(scad, params, options)
       : null
   );
+
+  setModelFileReader((path) => {
+    const { projectFiles } = stateManager.getState();
+    return projectFiles
+      ? resolveProjectFile(projectFiles, path)?.content
+      : null;
+  });
 
   setDraftRenderer((paramName, value, extra) => {
     if (!autoPreviewController) return;
