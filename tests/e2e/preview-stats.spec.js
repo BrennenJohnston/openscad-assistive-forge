@@ -75,7 +75,9 @@ test("a return to a preview drawn before brings back that preview's messages", a
     .first()
   const drawn = await box.inputValue()
 
-  // The model's own range check stops the run, and says why.
+  // The model's own range check stops the run, and says why. A typed value
+  // reaches it only with the limits unlocked.
+  await page.locator('#unlockLimitsToggle').evaluate((toggle) => toggle.click())
   await box.fill('1.4')
   await box.press('Enter')
   await expect(state).toHaveClass(/state-error/, { timeout: 120_000 })
