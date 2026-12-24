@@ -3638,8 +3638,13 @@ async function initApp() {
     // After the unblock, so the mode switch's announcement is not silenced
     // by the aria-hidden #app subtree. The controller persists the choice
     // through its own preference storage.
+    // An earlier visit may have left Classic on, so the other choice is a
+    // switch as well.
+    const uiMode = getUIModeController();
     if (uiChoice === 'classic') {
-      getUIModeController().switchMode('classic');
+      uiMode.switchMode('classic');
+    } else if (uiMode.getMode() === 'classic') {
+      uiMode.toggleClassic();
     }
     if (firstVisitReadyResolvers.length > 0) {
       const resolvers = firstVisitReadyResolvers.splice(0);
@@ -17446,6 +17451,10 @@ if (rounded) {
 
   startupDone = true;
   if (!firstVisitBlocking) restorePendingDraft();
+
+  // public/early-input.js held the last press or file made before now.
+  window.forgeEarlyInput?.listening();
+  waitForFirstVisitAcceptance().then(() => window.forgeEarlyInput?.release());
 }
 
 // Library UI Rendering
