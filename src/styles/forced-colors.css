@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* ============================================================================
+   A contrast theme of the system (Windows contrast themes)
+   ============================================================================
+   Imported last: these rules hold for every control, whatever its own rules
+   say. The pages' other sheets map the design tokens to the system's colors.
+
+   The browser draws a plate of the page's color behind every text. On a
+   control filled with Highlight the plate hides the words, because they are
+   drawn in HighlightText. So whatever is filled here also says
+   `forced-color-adjust: none`, and what stands in it takes its text color.
+   tests/e2e/forced-colors.spec.js reads the pixels.
+   ============================================================================ */
+@media (forced-colors: active) {
+  /* Chosen, pressed, or under the pointer. */
+  [aria-pressed='true'],
+  [aria-selected='true'],
+  [aria-current]:not([aria-current='false']),
+  .measure-mode-btn.active,
+  .drawing-editor-view-switch input:checked + label,
+  :is(button, .btn, .spotlight-link):hover:not(
+      :disabled,
+      [aria-disabled='true'],
+      .ui-mode-toggle
+    ),
+  :is(
+    .skip-link,
+    .preview-drawer-toggle-btn,
+    .camera-drawer-toggle-btn,
+    .camera-drawer-btn,
+    .camera-btn,
+    .camera-btn-wide,
+    .camera-btn-full,
+    .camera-view-btn
+  ):focus,
+  .shortcut-key-btn.capturing,
+  .workflow-step.active .workflow-step-number,
+  .library-badge,
+  .file-tree-badge,
+  .file-manager-main-badge {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+    border-color: Highlight !important;
+    opacity: 1;
+  }
+
+  :is(
+      [aria-pressed='true'],
+      [aria-selected='true'],
+      [aria-current]:not([aria-current='false']),
+      .measure-mode-btn.active,
+      .drawing-editor-view-switch input:checked + label
+    )
+    *,
+  :is(button, .btn, .spotlight-link):hover:not(
+      :disabled,
+      [aria-disabled='true'],
+      .ui-mode-toggle
+    )
+    * {
+    color: inherit !important;
+  }
+
+  /* Simplified or Standard: the slider lies under the side that is on. */
+  .ui-mode-toggle,
+  .ui-mode-toggle:hover {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+  }
+
+  .ui-mode-slider {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .ui-mode-toggle--basic .ui-mode-option--basic,
+  .ui-mode-toggle:not(.ui-mode-toggle--basic) .ui-mode-option--advanced {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+
+  /* A switch: the thumb to the right on a filled track is on. */
+  .toggle-switch input[type='checkbox'] {
+    forced-color-adjust: none;
+    background: ButtonFace !important;
+  }
+
+  .toggle-switch input[type='checkbox']::before {
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    background: ButtonText !important;
+  }
+
+  .toggle-switch input[type='checkbox']:checked {
+    background: Highlight !important;
+    border-color: Highlight !important;
+  }
+
+  .toggle-switch input[type='checkbox']:checked::before {
+    background: HighlightText !important;
+  }
+
+  /* The row that lays a "?" over a section's header draws nothing itself:
+     its borders only keep the places, and here they would show. */
+  .forge-disclosure-actions {
+    forced-color-adjust: none;
+  }
+
+  .forge-disclosure-actions > * {
+    forced-color-adjust: auto;
+  }
+
+  .panel-help-btn {
+    opacity: 1;
+  }
+
+  /* The code editor's words have their own colors, so the line the cursor is
+     on is framed, not filled. */
+  .cm-editor .cm-activeLine {
+    background: transparent !important;
+    color: inherit !important;
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .cm-editor .cm-activeLineGutter {
+    forced-color-adjust: none;
+  }
+
+  /* An icon takes the color of the words beside it. A picture keeps its own
+     colors: the drawing, the map, the crop, the controller, the tour's dim
+     layer with its hole. */
+  svg:not(
+    :where(
+      .svg-prep-source-pane > svg,
+      .svg-prep-result-pane > svg,
+      .drawing-editor-canvas-svg,
+      .drawing-editor-crop-picture > svg,
+      .map-review-picture,
+      .gamepad-diagram,
+      .tutorial-spotlight-svg
+    )
+  ),
+  svg:not(
+      :where(
+        .svg-prep-source-pane > svg,
+        .svg-prep-result-pane > svg,
+        .drawing-editor-canvas-svg,
+        .drawing-editor-crop-picture > svg,
+        .map-review-picture,
+        .gamepad-diagram,
+        .tutorial-spotlight-svg
+      )
+    )
+    * {
+    fill: currentColor !important;
+    stroke: currentColor !important;
+  }
+
+  /* An icon drawn as lines alone says so with fill="none": it keeps its
+     open shapes here, or an arrow's head and tray fill in and the arrow
+     becomes a solid tray. Its lines still take the text color above. */
+  svg[fill='none'],
+  svg[fill='none'] *,
+  svg [fill='none'] {
+    fill: none !important;
+  }
+
+  .map-review-stage {
+    forced-color-adjust: none;
+  }
+
+  .map-review-stage a {
+    background: Canvas;
+  }
+
+  /* A theme's colors can lie close together, so a line of the page's color
+     parts one layer from the next. */
+  .svg-prep-standin-path--raised.svg-prep-standin-layer-2,
+  .svg-prep-standin-path--raised.svg-prep-standin-layer-3 {
+    stroke: Canvas;
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  /* The dark look turns a drawing's black ink around; here the shapes are
+     drawn in the system's colors, which need no turning. */
+  .svg-prep-source-pane svg,
+  .svg-prep-result-pane svg,
+  .svg-prep-legend-chip {
+    filter: none !important;
+  }
+}
+
+/* Classic's icons are black drawings: they turn white on a dark ground, which
+   is the page in a dark theme and the pressed button in a light one. */
+@media (forced-colors: active) and (prefers-color-scheme: dark) {
+  .classic-icon {
+    filter: invert(1);
+  }
+
+  [aria-pressed='true'] > .classic-icon,
+  button:hover:not(:disabled) > .classic-icon {
+    filter: none;
+  }
+}
+
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+  [aria-pressed='true'] > .classic-icon,
+  button:hover:not(:disabled) > .classic-icon {
+    filter: invert(1);
+  }
+}
