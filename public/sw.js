@@ -450,9 +450,11 @@ const OFFLINE_FILES_AT_ONCE = 4;
 async function keepForOffline() {
   const list = await fetch(OFFLINE_LIST, { cache: 'no-store' });
   if (!list.ok) throw new Error(`${OFFLINE_LIST}: HTTP ${list.status}`);
+  // Read before it is kept: while a deploy spreads the host can answer a
+  // missing list with the app's page.
+  const files = await list.clone().json();
   const cache = await caches.open(CACHE_NAME);
-  await cache.put(OFFLINE_LIST, list.clone());
-  const files = await list.json();
+  await cache.put(OFFLINE_LIST, list);
   let kept = 0;
 
   const keepNext = async () => {

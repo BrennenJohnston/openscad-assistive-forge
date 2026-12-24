@@ -588,6 +588,23 @@ describe('keeping the files for offline use', () => {
     expect(kept(stores)).toContain(`${ORIGIN}/examples/b.scad`);
   });
 
+  it("does not keep the host's page in place of the list itself", async () => {
+    const { handlers, stores, fetch } = load({});
+    fetch.mockImplementation(async () => ({
+      ...fallbackHtml(),
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected token <');
+      },
+      clone() {
+        return this;
+      },
+    }));
+    await ask(handlers);
+    expect([...stores.values()].flatMap((store) => [...store.keys()])).toEqual([]);
+  });
+
   it('leaves what a lost connection cut off for the next visit', async () => {
     const { handlers, stores, fetch } = load({});
     const online = answers();
