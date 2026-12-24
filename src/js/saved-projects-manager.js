@@ -1218,7 +1218,8 @@ export async function touchProject(id) {
  * @param {Object|null} [options.fileSummary] - {fileCount, totalBytes} snapshot
  * @param {{parameters: Object, panel: Object|null}|null} [options.settings] -
  *   What StateManager.projectSettings() gave
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @returns {Promise<{success: boolean, inFolder?: boolean, error?: string}>}
+ *   inFolder: its files are a folder's, so none were kept here
  */
 export async function updateProject({
   id,
@@ -1257,8 +1258,8 @@ export async function updateProject({
     }
     if (content !== undefined) {
       if (isFolderLink) {
-        // By design: folder-link contents live on disk; the flag-gated
-        // write-back path is the only writer.
+        // By design: folder-link contents live on disk, and Save writes
+        // them there (folder-project.js).
         if (import.meta.env.DEV) {
           console.log(
             '[Saved Projects] Ignoring content update for folder-link project'
@@ -1275,7 +1276,9 @@ export async function updateProject({
     if (mainFilePath !== undefined) {
       record.mainFilePath = mainFilePath;
     }
-    if (kind !== undefined) {
+    // A folder's project holds no files of its own: as any other kind it
+    // would open empty.
+    if (kind !== undefined && !isFolderLink) {
       record.kind = kind;
     }
     if (folderRef !== undefined) {
@@ -1413,7 +1416,7 @@ export async function updateProject({
       );
     }
 
-    return { success: true };
+    return isFolderLink ? { success: true, inFolder: true } : { success: true };
   } catch (error) {
     console.error('[Saved Projects] Error updating project:', error);
     return {

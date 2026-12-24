@@ -131,6 +131,8 @@ export class StateManager {
     // The parameters the step last shown can set in the controls as they
     // stand; null when it needs the controls drawn again.
     this.setInPlace = null;
+    // Whether a connected folder still lacks an edited file; null without one.
+    this.unsavedFiles = null;
     // Called as hasUnsavedWork() may have changed.
     this.onUnsavedWork = null;
     // Goes up whenever something a render reads besides the parameters
@@ -625,6 +627,7 @@ export class StateManager {
    * @returns {boolean}
    */
   hasUnsavedWork() {
+    if (this.unsavedFiles?.()) return true;
     if (this.savedPoint && this.matchesSavedPoint()) return false;
     return this.canUndo() || Boolean(this.historyPartner?.unsaved());
   }

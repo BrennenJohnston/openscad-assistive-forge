@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   baseName,
   exportPathFor,
-  companionWrites,
   createFolderSaveActions,
 } from '../../src/js/folder-save-actions.js'
 
@@ -66,33 +65,6 @@ describe('exportPathFor', () => {
     // A filename is not a path, and a save action must not be a way to write
     // outside the folder the person connected.
     expect(exportPathFor('src/a.scad', '../../evil.stl')).toBe('src/evil.stl')
-  })
-})
-
-describe('companionWrites', () => {
-  const files = () =>
-    new Map([
-      ['main.scad', 'cube();'],
-      ['openings.txt', 'a,b'],
-      ['logo.svg', '<svg/>'],
-    ])
-
-  it('writes every file except the main design', () => {
-    // Forge is not the editor of record for the design in this loop, and
-    // overwriting it is how a shared folder turns into an argument.
-    expect(companionWrites(files(), 'main.scad')).toEqual([
-      ['openings.txt', 'a,b'],
-      ['logo.svg', '<svg/>'],
-    ])
-  })
-
-  it('writes everything when no main file is known', () => {
-    expect(companionWrites(files(), null)).toHaveLength(3)
-  })
-
-  it('has nothing to write for an empty or absent project', () => {
-    expect(companionWrites(null, 'main.scad')).toEqual([])
-    expect(companionWrites(new Map(), 'main.scad')).toEqual([])
   })
 })
 
@@ -162,79 +134,5 @@ describe('saveExport', () => {
     expect(result.error).toBe('permission denied')
     expect(announced[0]).toMatch(/Could not save a\.stl/)
     expect(statuses[0][1]).toBe('warning')
-  })
-})
-
-describe('saveCompanions', () => {
-  const projectFiles = () =>
-    new Map([
-      ['main.scad', 'cube();'],
-      ['openings.txt', 'a,b'],
-      ['logo.svg', '<svg/>'],
-    ])
-
-  it('writes the companions and leaves the design alone', async () => {
-    const { actions, writeBack, announced } = harness()
-    const result = await actions.saveCompanions({
-      projectFiles: projectFiles(),
-      mainFilePath: 'main.scad',
-    })
-
-    expect(result.ok).toBe(true)
-    expect(result.written).toEqual(['openings.txt', 'logo.svg'])
-    expect(writeBack.writes.map(([p]) => p)).not.toContain('main.scad')
-    // One announcement for the batch: per-file would flood the live region.
-    expect(announced).toHaveLength(1)
-    expect(announced[0]).toBe(
-      'Saved 2 companion files to the connected folder.'
-    )
-  })
-
-  it('names the single file when there is only one', async () => {
-    const { actions, announced } = harness()
-    await actions.saveCompanions({
-      projectFiles: new Map([
-        ['main.scad', 'cube();'],
-        ['openings.txt', 'a,b'],
-      ]),
-      mainFilePath: 'main.scad',
-    })
-    expect(announced[0]).toBe('Saved openings.txt to the connected folder.')
-  })
-
-  it('reports which files could not be written, and still writes the rest', async () => {
-    const { actions, announced } = harness({
-      writeBack: fakeWriteBack({ failOn: ['logo.svg'] }),
-    })
-    const result = await actions.saveCompanions({
-      projectFiles: projectFiles(),
-      mainFilePath: 'main.scad',
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.written).toEqual(['openings.txt'])
-    expect(result.failed).toEqual(['logo.svg'])
-    expect(announced[0]).toMatch(/1 could not be written: logo\.svg/)
-  })
-
-  it('says so plainly when there is nothing to save', async () => {
-    const { actions, announced } = harness()
-    const result = await actions.saveCompanions({
-      projectFiles: new Map([['main.scad', 'cube();']]),
-      mainFilePath: 'main.scad',
-    })
-    expect(result.ok).toBe(true)
-    expect(result.written).toEqual([])
-    expect(announced[0]).toBe('There are no companion files to save.')
-  })
-
-  it('writes nothing at all while the flag is dark', async () => {
-    const { actions, writeBack } = harness({ enabled: false })
-    const result = await actions.saveCompanions({
-      projectFiles: projectFiles(),
-      mainFilePath: 'main.scad',
-    })
-    expect(result.ok).toBe(false)
-    expect(writeBack.writeFile).not.toHaveBeenCalled()
   })
 })

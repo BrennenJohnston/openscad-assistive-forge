@@ -26,6 +26,24 @@ export const DEFAULT_POLL_INTERVAL_MS = 1500;
 export const DEFAULT_RESCAN_INTERVAL_MS = 30000;
 
 /**
+ * The parts of a path inside the folder. A path may begin with the folder's
+ * own name, which is dropped, unless the folder holds one of that name.
+ * @param {FileSystemDirectoryHandle} rootHandle
+ * @param {string} relPath
+ * @returns {Promise<string[]>}
+ */
+export async function folderSegments(rootHandle, relPath) {
+  const segments = relPath.split('/').filter(Boolean);
+  if (segments.length > 1 && segments[0] === rootHandle.name) {
+    const inside = await Promise.resolve()
+      .then(() => rootHandle.getDirectoryHandle(segments[0]))
+      .catch(() => null);
+    if (!inside) segments.shift();
+  }
+  return segments;
+}
+
+/**
  * Resolve a project-relative path (webkitRelativePath style, first
  * segment = folder name) to a File via the directory handle.
  *
@@ -35,11 +53,7 @@ export const DEFAULT_RESCAN_INTERVAL_MS = 30000;
  * @throws When permission is lost (NotAllowedError/SecurityError)
  */
 export async function getFileFromHandle(rootHandle, relPath) {
-  const segments = relPath.split('/').filter(Boolean);
-  // Strip the leading folder-name segment when it matches the root
-  if (segments.length > 1 && segments[0] === rootHandle.name) {
-    segments.shift();
-  }
+  const segments = await folderSegments(rootHandle, relPath);
   let dir = rootHandle;
   try {
     for (let i = 0; i < segments.length - 1; i++) {
