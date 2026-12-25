@@ -30,6 +30,12 @@ const WANTED = [
     // Not on any card: the template for new tiles and the benchmarks.
     keep: (name) => !/^(_template|benchmarks)\//.test(name),
   },
+  {
+    // The library example is drawn with it. The other libraries are kept once
+    // a design has used them.
+    folder: 'libraries/MCAD',
+    keep: (name) => name === 'manifest.json' || name === 'archive.zip',
+  },
   { folder: 'data', keep: () => true },
   { folder: 'fonts', keep: (name) => name.endsWith('.ttf') },
   { folder: 'liblouis', keep: (name) => !name.endsWith('.txt') },
