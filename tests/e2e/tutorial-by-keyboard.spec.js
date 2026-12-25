@@ -77,7 +77,8 @@ const DO = {
     await page.keyboard.press('Enter');
   },
   'Adjust a parameter': async (page) => {
-    await tabTo(page, '#param-width-spinbox', 3);
+    await tabTo(page, '#param-width', 1);
+    await tabTo(page, '#param-width-spinbox', 1);
     await page.keyboard.press('Control+a');
     await page.keyboard.type('60');
     await page.keyboard.press('Tab');
