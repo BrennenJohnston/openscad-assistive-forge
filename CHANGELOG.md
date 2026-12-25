@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Smoothest. The files are the same.
 - Preferences and Keys show only what applies, and keys a browser keeps for
   itself are marked "(installed app only)".
+- The library example opens on "Rounded", the style drawn with a library.
 
 ### Fixed
 

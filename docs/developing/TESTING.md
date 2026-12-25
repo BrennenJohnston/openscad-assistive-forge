@@ -216,7 +216,7 @@ record step by step. How to set that up, and what to listen for, is in the
 
 After any changes, verify:
 
-- [ ] `npm run test:run` -- all unit tests pass (341 files, 9,325 tests and 2 skipped, as of 2026-12-24).
+- [ ] `npm run test:run` -- all unit tests pass (341 files, 9,328 tests and 2 skipped, as of 2026-12-24).
 - [ ] `npm run test:e2e` -- E2E tests pass on Chromium (2,029 cases over 190 spec files on one worker, as of 2026-12-24).
 - [ ] Vector parameter widgets still render correctly.
 - [ ] Expert Mode toggle (Ctrl+E) is functional.
