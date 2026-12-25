@@ -34,7 +34,7 @@ Add one line near the top of your model:
 ```openscad
 use <MCAD/boxes.scad>
 
-roundedBox([45, 35, 28], 4, true);
+roundedCube([45, 35, 28], 4, true, center = true);
 ```
 
 `use` brings in the shapes and functions. `include` brings those in **and** runs any code in the file. If you are unsure, `use` is the safer of the two.

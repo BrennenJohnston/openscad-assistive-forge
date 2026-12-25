@@ -100,16 +100,8 @@ test.describe('Rendering through a library bundle', () => {
       )
       .toBe(1);
 
-    // Its default style is the library-free branch, so the library only has
-    // to resolve once "Rounded" is chosen.
-    await page.evaluate(() => {
-      let node = document.querySelector('#param-style')?.parentElement;
-      while (node) {
-        if (node.tagName === 'DETAILS') node.open = true;
-        node = node.parentElement;
-      }
-    });
-    await page.locator('#param-style').selectOption('Rounded');
+    // It opens on the style that is drawn with the library.
+    await expect(page.locator('#param-style')).toHaveValue('Rounded');
 
     const triangles = await renderAndCountTriangles(page);
 
@@ -157,7 +149,7 @@ test.describe('Rendering through a library bundle', () => {
         node = node.parentElement;
       }
     });
-    await page.locator('#param-style').selectOption('Rounded');
+    await expect(page.locator('#param-style')).toHaveValue('Rounded');
     await expect(page.locator('#library-MCAD')).toBeChecked();
 
     // Switch off the library the model needs.
@@ -224,7 +216,7 @@ test.describe('Rendering through a library bundle', () => {
         node = node.parentElement;
       }
     });
-    await page.locator('#param-style').selectOption('Rounded');
+    await expect(page.locator('#param-style')).toHaveValue('Rounded');
     await expect(page.locator('#library-MCAD')).toBeChecked();
 
     // Let the with-MCAD render complete so MCAD is really mounted.

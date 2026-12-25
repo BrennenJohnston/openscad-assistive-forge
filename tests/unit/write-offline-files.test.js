@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import path from 'path'
 import { OFFLINE_FILES_NAME, writeOfflineFiles } from '../../scripts/write-offline-files.js'
+import { detectLibraries } from '../../src/js/library-manager.js'
 import { exampleDefinitions } from '../../src/js/tile-registry.js'
 
 let dir
@@ -32,7 +33,11 @@ beforeEach(() => {
     'wasm/liblouis/liblouis.wasm',
     'wasm/potrace/potrace.wasm',
     'wasm/engines/official-1/openscad.wasm',
-    'libraries/BOSL2/std.scad',
+    'libraries/BOSL2/manifest.json',
+    'libraries/BOSL2/archive.zip',
+    'libraries/MCAD/manifest.json',
+    'libraries/MCAD/archive.zip',
+    'libraries/MCAD/boxes.scad',
     'examples/_template/template_tile.scad',
     'examples/benchmarks/one.scad',
   ]) {
@@ -80,9 +85,23 @@ describe('writeOfflineFiles', () => {
     )
   })
 
+  it('names each library an example is drawn with, as the one archive the app asks for', () => {
+    const used = new Set(
+      Object.values(exampleDefinitions())
+        .filter((example) => example.path.endsWith('.scad'))
+        .flatMap((example) =>
+          detectLibraries(readFileSync(path.join('public', example.path), 'utf-8'))
+        )
+    )
+    expect([...used]).toEqual(['MCAD'])
+    expect(writeOfflineFiles(dir).filter((file) => file.startsWith('/libraries/'))).toEqual(
+      [...used].flatMap((id) => [`/libraries/${id}/archive.zip`, `/libraries/${id}/manifest.json`])
+    )
+  })
+
   it('leaves out what a first visit should not carry', () => {
     const files = writeOfflineFiles(dir).join('\n')
-    expect(files).not.toMatch(/\.map|_template|benchmarks|\/libraries\/|\/engines\/|NOTICE/)
+    expect(files).not.toMatch(/\.map|_template|benchmarks|BOSL2|\/engines\/|NOTICE/)
   })
 
   it('stops the build when a folder is missing', () => {
