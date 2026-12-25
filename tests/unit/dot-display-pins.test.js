@@ -189,6 +189,18 @@ describe('a shape on the pins', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('does not take a point that only touches a line for a gap in it', () => {
+    // A hole whose tip ends on the middle of row 8. The solid begins past the
+    // middle of pin 10, which stays down in that row as in every other one.
+    const tip = [{ x: 11.3, y: 8.5 }, { x: 14, y: 12 }, { x: 11, y: 12 }];
+    const pins = filled([rect(10.6, 3, 20, 15), tip]);
+    expect(rowOf(pins, 8)).toBe(rowOf(pins, 7));
+    // The same where two shapes meet, give or take the last digits.
+    const line = (...stretches) => ({ rows: [stretches], cols: [] });
+    expect(joinSpans([line([1, 2]), line([2 + 1e-9, 3])])).toEqual(line([1, 3]));
+    expect(oddSpans([line([1, 2]), line([2 + 1e-9, 3])])).toEqual(line([1, 3]));
+  });
+
   it('keeps a hole open, whichever way round its ring runs', () => {
     const hole = rect(20, 15, 10, 8);
     for (const inner of [hole, [...hole].reverse()]) {
@@ -351,7 +363,7 @@ describe('stretches put together', () => {
     expect(oddSpans([lines([0, 10]), lines([2, 8]), lines([4, 6])])).toEqual(
       lines([0, 2], [4, 6], [8, 10])
     );
-    expect(oddSpans([lines([0, 10]), lines([10, 12])])).toEqual(lines([0, 10], [10, 12]));
+    expect(oddSpans([lines([0, 10]), lines([10, 12])])).toEqual(lines([0, 12]));
   });
 
   it('agrees with counting, one place at a time', () => {

@@ -28,7 +28,7 @@
 
 /** How many pins the reading reaches past the grid, on every side. */
 const PAST = 1;
-/** A stretch shorter than this, in pins, is rounding and not a shape. */
+/** A stretch or a gap shorter than this, in pins, is rounding. */
 const HAIR = 1e-6;
 /** What a drawing without a width or a height counts as, to have a scale. */
 const LEAST_SIZE = 1e-9;
@@ -148,14 +148,25 @@ function crossLines(lines, u0, v0, u1, v1) {
   return first < end;
 }
 
+/** Stretches in order, with those that meet or overlap made into one. */
+function merged(stretches) {
+  const line = [];
+  for (const [a, b] of stretches) {
+    const last = line[line.length - 1];
+    if (last && a - last[1] <= HAIR) last[1] = Math.max(last[1], b);
+    else line.push([a, b]);
+  }
+  return line;
+}
+
 /** Ends into stretches, first to second, third to fourth: the even-odd rule. */
 function paired(ends) {
   ends.sort((a, b) => a - b);
-  const line = [];
+  const stretches = [];
   for (let n = 1; n < ends.length; n += 2) {
-    if (ends[n] - ends[n - 1] > HAIR) line.push([ends[n - 1], ends[n]]);
+    if (ends[n] - ends[n - 1] > HAIR) stretches.push([ends[n - 1], ends[n]]);
   }
-  return line;
+  return merged(stretches);
 }
 
 /**
@@ -209,15 +220,9 @@ function lineByLine(list, work) {
  * @returns {{rows: Array, cols: Array}} Without a line in it for an empty list
  */
 export function joinSpans(list) {
-  return lineByLine(list, (lines) => {
-    const joined = [];
-    for (const [a, b] of lines.flat().sort((p, q) => p[0] - q[0])) {
-      const last = joined[joined.length - 1];
-      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-      else joined.push([a, b]);
-    }
-    return joined;
-  });
+  return lineByLine(list, (lines) =>
+    merged(lines.flat().sort((p, q) => p[0] - q[0]))
+  );
 }
 
 /**
