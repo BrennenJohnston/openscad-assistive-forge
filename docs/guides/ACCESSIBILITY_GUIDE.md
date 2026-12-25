@@ -169,9 +169,11 @@ When a model is rendered, the following information is available:
 #### Configurations
 
 The app is built and measured against NVDA with Firefox, JAWS with Chrome or
-Edge, VoiceOver with Safari, and TalkBack with Chrome. A listening run with a
-screen reader has not been done yet, so these results are measured, not
-heard. If you use one of these and something reads wrongly, please report it.
+Edge, VoiceOver with Safari, and TalkBack with Chrome. With NVDA and Chrome on
+Windows, the words spoken were also checked step by step, in the Customizer,
+the braille tools, the map maker, the tutorials and the error messages. The
+other pairs are measured, not listened to. If you use one of these and
+something reads wrongly, please report it.
 
 ---
 
