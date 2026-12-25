@@ -47,10 +47,11 @@ async function serveDist() {
   };
 }
 
-// One of each kind: a single file, a ZIP, a design with files beside it, and
-// two that need a part of the app of their own. That every other example's
-// files are in the list is held by tests/unit/write-offline-files.test.js.
-const EXAMPLES = ['cylinder', 'multi-file-box', 'logo-plate', 'braille-sign', 'tactile-map'];
+// One of each kind: a single file, a ZIP, a design with files beside it, one
+// drawn with a library, and two that need a part of the app of their own.
+// That every other example's files are in the list is held by
+// tests/unit/write-offline-files.test.js.
+const EXAMPLES = ['cylinder', 'multi-file-box', 'logo-plate', 'library-test', 'braille-sign', 'tactile-map'];
 
 test('after one visit, an example nobody opened yet is drawn with no server at all', async ({
   context,

@@ -15,7 +15,7 @@ OpenSCAD Assistive Forge is a Progressive Web App (PWA). You can install it from
 - A Start menu / dock / launcher icon for the app
 - Its own window with no browser address bar or tabs
 - Offline use after the first visit: the engine, the fonts, every example and every part of the app are stored on your device
-- An OpenSCAD library is stored once a design has used it. Before you go offline, open each design that needs one, with the library switched on, and let it draw
+- MCAD, the library one of the examples uses, is stored too. Any other OpenSCAD library is stored once a design has used it. Before you go offline, open each design that needs one, with the library switched on, and let it draw
 - A tactile map of an address needs a connection for its map data; a map from a file you already have does not.
 - Automatic updates whenever you are online (with an in-app banner before the update applies)
 - No installer file to download

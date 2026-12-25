@@ -22,7 +22,7 @@ radius = 4; // [1:15]
 
 /*[Options]*/
 // Box style. Rounded is drawn with the MCAD library, Simple is a plain cube.
-style = "Simple"; // [Simple, Rounded]
+style = "Rounded"; // [Simple, Rounded]
 
 /*[Hidden]*/
 // Fragment number for curves
@@ -36,11 +36,11 @@ sidesonly = true; // [true, false]
 module main() {
     if (style == "Rounded") {
         // Use MCAD's rounded box function
-        // roundedBox(size, radius, sidesonly)
+        // roundedCube(size, r, sidesonly, center)
         // - size: [x, y, z] dimensions
-        // - radius: corner radius
+        // - r: corner radius
         // - sidesonly: true = round only vertical edges, false = round all edges
-        roundedBox([width, depth, height], radius, sidesonly);
+        roundedCube([width, depth, height], radius, sidesonly, center = true);
     } else {
         // Simple cube for comparison
         cube([width, depth, height], center=true);
