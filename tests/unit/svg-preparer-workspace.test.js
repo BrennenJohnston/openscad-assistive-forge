@@ -48,6 +48,17 @@ vi.mock('../../src/js/feature-flags.js', () => ({
   isEnabled: vi.fn(() => false),
 }));
 
+// The real ones, with their calls counted.
+vi.mock('../../src/js/svg-preparer.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, offsetRings: vi.fn(real.offsetRings) };
+});
+
+vi.mock('../../src/js/svg-nesting.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, buildNestingTree: vi.fn(real.buildNestingTree) };
+});
+
 import {
   COMBINE_SETTLE_MS,
   createSvgPrepWorkspace,
@@ -55,7 +66,9 @@ import {
   thinLineSentence,
   THIN_LINE_MM,
 } from '../../src/js/svg-preparer-workspace.js';
-import { analyzeSvg } from '../../src/js/svg-preparer.js';
+import { analyzeSvg, offsetRings } from '../../src/js/svg-preparer.js';
+import { buildNestingTree } from '../../src/js/svg-nesting.js';
+import { getPathBBox } from 'svg-path-commander';
 import { createDocumentFocusTrap } from '../../src/js/focus-trap.js';
 import { announce } from '../../src/js/announcer.js';
 import { isEnabled } from '../../src/js/feature-flags.js';
@@ -5564,5 +5577,876 @@ describe('Undo and Redo of what a person chose', () => {
     removeRow(ws, 0);
     expect(ws.getLayerAssignments().layers[2]).toBe(3);
     ws.destroy();
+  });
+});
+
+// ── A host that shows the shapes in its own way ──────────────────────────────
+describe('a host that follows the shapes', () => {
+  // Three squares in a row and one below the first, 20 units wide each.
+  const FOUR =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
+    '<rect x="10" y="10" width="20" height="20"/>' +
+    '<rect x="50" y="10" width="20" height="20"/>' +
+    '<rect x="90" y="10" width="20" height="20"/>' +
+    '<rect x="10" y="60" width="20" height="20"/></svg>';
+
+  /** Opened by a host that keeps what it is told, and gives back `answers`. */
+  function hostOf(
+    answers = {},
+    { svg = FOUR, analysis = analyzeSvg(svg), ...callbacks } = {}
+  ) {
+    const told = [];
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(svg, analysis, {
+      hosted: true,
+      onPictureState: (reason, rows) => {
+        told.push([reason, rows]);
+        return answers[reason];
+      },
+      ...callbacks,
+    });
+    /** What one thing that is done tells, but for `rows`. */
+    const after = (act) => {
+      told.length = 0;
+      act();
+      return told.filter(([reason]) => reason !== 'rows');
+    };
+    return { ws, told, after };
+  }
+  const row = (ws, i) =>
+    ws._refs.objects.querySelector(`.svg-prep-object[data-index="${i}"]`);
+  const pane = (ws) => ws._refs.resultPane;
+  const viewBox = (ws) => pane(ws).querySelector('svg').getAttribute('viewBox');
+  const numbers = ({ x, y, w, h }) => `${x} ${y} ${w} ${h}`;
+  const key = (el, name, more = {}) =>
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+        ...more,
+      })
+    );
+  const pointer = (el, type, x, more = {}) =>
+    el.dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        button: 0,
+        clientX: x,
+        clientY: 50,
+        pointerId: 1,
+        pointerType: 'mouse',
+        ...more,
+      })
+    );
+  /** The picture 200 pixels wide and 100 high, at the page's corner. */
+  const laidOut = (ws) => {
+    pane(ws).querySelector('svg').getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+    });
+  };
+  const shapeOf = (ws, index) =>
+    ws.pictureState().shapes.find((shape) => shape.index === index);
+
+  describe('is told', () => {
+    it('that the keyboard came into a row, once, and never where the mouse is', () => {
+      const { ws, after } = hostOf();
+      const outside = document.body.appendChild(
+        document.createElement('button')
+      );
+      const radio = row(ws, 1).querySelector('input[type="radio"]');
+      expect(
+        after(() =>
+          row(ws, 1).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+        )
+      ).toEqual([]);
+      expect(after(() => row(ws, 1).focus())).toEqual([['focus', [1]]]);
+      expect(after(() => radio.focus())).toEqual([]);
+      expect(after(() => row(ws, 1).focus())).toEqual([]);
+      expect(after(() => row(ws, 2).focus())).toEqual([['focus', [2]]]);
+      expect(after(() => outside.focus())).toEqual([]);
+      expect(after(() => radio.focus())).toEqual([['focus', [1]]]);
+      ws.close();
+      expect(after(() => row(ws, 2).focus())).toEqual([]);
+      ws.destroy();
+    });
+
+    it('which rows are selected, each time that changes', () => {
+      const { ws, after } = hostOf();
+      expect(after(() => ws.chooseRow(2))).toEqual([['select', [2]]]);
+      expect(after(() => ws.chooseRow(0, { toggle: true }))).toEqual([
+        ['select', [2, 0]],
+      ]);
+      expect(after(() => ws.setSelectedIndices([]))).toEqual([['select', []]]);
+      ws.destroy();
+    });
+
+    it('a new role once, for one row or for all that are selected', () => {
+      const { ws, after } = hostOf();
+      expect(after(() => setRole(ws, 1, 'ignore'))).toEqual([['role', [1]]]);
+      ws.setSelectedIndices([0, 2, 3]);
+      expect(after(() => setRole(ws, 2, 'ignore'))).toEqual([
+        ['role', [0, 2, 3]],
+      ]);
+      expect(after(() => key(row(ws, 1), 'Delete'))).toEqual([
+        ['role', [0, 2, 3]],
+      ]);
+      ws.destroy();
+    });
+
+    it('a new role when the shapes already have it', () => {
+      let role;
+      const { ws } = hostOf(
+        {},
+        {
+          initialOffsets: [0, 1, 0, 0],
+          onPictureState: (reason) => {
+            if (reason === 'role') role = [shapeOf(ws, 1).role, shapeOf(ws, 1).word];
+          },
+        }
+      );
+      setRole(ws, 1, 'ignore');
+      expect(role).toEqual(['ignore', 'Off']);
+      ws.destroy();
+    });
+
+    it('a choice in a layer menu once, and no role beside it', () => {
+      const { svgString: svg, analysis } = makeNestedAnalysis(3);
+      const { ws, after } = hostOf({}, { svg, analysis, layersEnabled: true });
+      expect(after(() => setLayer(ws, 1, 2))).toEqual([['layer', [1]]]);
+      expect(after(() => setChoice(ws, 1, 'ignore'))).toEqual([['layer', [1]]]);
+      expect(after(() => setLayer(ws, 1, 3))).toEqual([['layer', [1]]]);
+      ws.setSelectedIndices([0, 1]);
+      expect(after(() => setChoice(ws, 0, 'hole'))).toEqual([
+        ['layer', [0, 1]],
+      ]);
+      ws.destroy();
+    });
+
+    it('to look at the rows again after everything that changes them', () => {
+      const seen = [];
+      let ws = null;
+      const words = () => ws?.pictureState().shapes.map(({ word }) => word);
+      ({ ws } = hostOf(
+        {},
+        {
+          onPictureState: (reason) => {
+            if (reason === 'rows') seen.push(words());
+          },
+        }
+      ));
+      const lookedAt = (act) => {
+        seen.length = 0;
+        act();
+        expect(seen.at(-1)).toEqual(words());
+        return words();
+      };
+      expect(lookedAt(() => setRole(ws, 1, 'ignore'))).toEqual(['On', 'Off', 'On', 'On']);
+      expect(lookedAt(() => ws.undo())).toEqual(['On', 'On', 'On', 'On']);
+      expect(lookedAt(() => ws.redo())).toEqual(['On', 'Off', 'On', 'On']);
+      expect(
+        lookedAt(() =>
+          ws._root.querySelector('[data-delete-index="0"]').click()
+        )
+      ).toEqual(['Off', 'On', 'On']);
+      expect(lookedAt(() => ws.undo())).toEqual(['On', 'Off', 'On', 'On']);
+      expect(
+        lookedAt(() => ws._root.querySelector('[data-action="reset"]').click())
+      ).toEqual(['On', 'On', 'On', 'On']);
+      ws.destroy();
+    });
+
+    it('of a layer that nothing else shows yet', () => {
+      const { svgString: svg, analysis } = makeNestedAnalysis(2);
+      const { ws, told } = hostOf({}, { svg, analysis, layersEnabled: true });
+      pane(ws).querySelector('svg').remove();
+      told.length = 0;
+      setLayer(ws, 1, 2);
+      expect(told).toEqual([
+        ['rows', []],
+        ['layer', [1]],
+      ]);
+      ws.destroy();
+    });
+
+    it('a walk over the picture', () => {
+      const { ws, after } = hostOf();
+      expect(after(() => key(pane(ws), 'ArrowRight'))).toEqual([['walk', [0]]]);
+      expect(after(() => key(pane(ws), 'ArrowRight'))).toEqual([['walk', [1]]]);
+      expect(after(() => key(pane(ws), 'End'))).toEqual([['walk', [3]]]);
+      expect(after(() => key(pane(ws), 'ArrowDown'))).toEqual([]);
+      ws.destroy();
+    });
+
+    it.each([
+      ['a button', (ws) => pane(ws).querySelector('.svg-prep-zoom-in').click()],
+      ['a key', (ws) => key(pane(ws), '-')],
+      [
+        'the wheel',
+        (ws) => pane(ws).dispatchEvent(new WheelEvent('wheel', { deltaY: -1 })),
+      ],
+      [
+        'a drag',
+        (ws) => {
+          pointer(pane(ws), 'pointerdown', 100);
+          pointer(pane(ws), 'pointermove', 120);
+        },
+      ],
+      [
+        'two fingers',
+        (ws) => {
+          for (const pointerId of [1, 2])
+            pointer(pane(ws), 'pointerdown', 40 * pointerId, {
+              pointerId,
+              pointerType: 'touch',
+            });
+          pointer(pane(ws), 'pointermove', 160, {
+            pointerId: 2,
+            pointerType: 'touch',
+          });
+        },
+      ],
+      ['the host', (ws) => ws.picture.setView({ x: 5, y: 6, w: 70, h: 35 })],
+    ])('the view that %s asks for', (_, act) => {
+      const { ws, after } = hostOf();
+      laidOut(ws);
+      expect(after(() => act(ws))).toEqual([['view', []]]);
+      expect(viewBox(ws)).not.toBe('0 0 200 100');
+      expect(numbers(ws.pictureState().view)).toBe(viewBox(ws));
+      ws.destroy();
+    });
+
+    it('nothing of the view in an editor that no host holds', () => {
+      const { ws, after } = hostOf({}, { hosted: false });
+      expect(after(() => key(pane(ws), '+'))).toEqual([]);
+      ws.destroy();
+    });
+
+    describe('nothing of a new size of the box round the picture', () => {
+      const boxes = [];
+      beforeEach(() => {
+        boxes.length = 0;
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            constructor(tell) {
+              this.tell = tell;
+            }
+            observe(el) {
+              boxes.push({ el, tell: this.tell });
+            }
+            disconnect() {}
+          }
+        );
+      });
+      afterEach(() => vi.unstubAllGlobals());
+      const resize = (ws, height) => {
+        pane(ws).querySelector('svg').getBoundingClientRect = () => ({
+          left: 0,
+          top: 0,
+          width: 200,
+          height,
+        });
+        boxes.find(({ el }) => el === pane(ws)).tell();
+      };
+
+      it('when it shows less of the drawing', () => {
+        const { ws, after } = hostOf();
+        const asked = { x: 40, y: 20, w: 80, h: 40 };
+        ws.picture.setView(asked);
+        resize(ws, 100);
+        expect(after(() => resize(ws, 50))).toEqual([]);
+        expect(viewBox(ws)).toBe('40 20 80 20');
+        expect(ws.pictureState().view).toEqual(asked);
+        ws.destroy();
+      });
+
+      it('when it fits the whole drawing in again', () => {
+        const onPictureMove = vi.fn();
+        const { ws, after } = hostOf({}, { onPictureMove });
+        resize(ws, 100);
+        ws.picture.keepWhole();
+        expect(after(() => resize(ws, 50))).toEqual([]);
+        expect(viewBox(ws)).toBe('0 0 200 100');
+        expect(onPictureMove).not.toHaveBeenCalled();
+        ws.destroy();
+      });
+    });
+  });
+
+  describe('may add a sentence', () => {
+    const MORE = { role: 'Extra.', layer: 'Extra.', walk: 'Extra.' };
+
+    it('to a role, in one text', () => {
+      const { ws } = hostOf(MORE);
+      const heard = listenTo(ws);
+      setRole(ws, 3, 'ignore');
+      expect(heard()).toEqual(['Extra.']);
+      ws.setSelectedIndices([0, 1, 2]);
+      setRole(ws, 1, 'ignore');
+      expect(heard()).toEqual(['Extra.', '3 shapes set to Off. Extra.']);
+      ws.destroy();
+    });
+
+    it('to a layer, in one text', () => {
+      const { svgString: svg, analysis } = makeNestedAnalysis(3);
+      const { ws } = hostOf(MORE, { svg, analysis, layersEnabled: true });
+      const heard = listenTo(ws);
+      setLayer(ws, 0, 2);
+      expect(heard()).toEqual(['Extra.']);
+      ws.setSelectedIndices([1, 2]);
+      setChoice(ws, 1, 'ignore');
+      expect(heard()).toEqual(['Extra.', '2 shapes set to Off. Extra.']);
+      ws.destroy();
+    });
+
+    it('to a walk, which the host says itself', () => {
+      const onPictureWalk = vi.fn();
+      const { ws } = hostOf(MORE, { onPictureWalk });
+      const heard = listenTo(ws);
+      key(pane(ws), 'ArrowRight');
+      expect(onPictureWalk.mock.calls).toEqual([[row(ws, 0), 'Extra.']]);
+      expect(heard()).toEqual([]);
+      ws.destroy();
+    });
+  });
+
+  describe('may choose where a key or a button moves the picture', () => {
+    const button = (name) => (ws) =>
+      pane(ws).querySelector(`.svg-prep-${name}`).click();
+    const press =
+      (name, more = {}) =>
+      (ws) =>
+        key(pane(ws), name, more);
+    const MOVES = [
+      ['in', button('zoom-in'), press('+'), press('=')],
+      ['out', button('zoom-out'), press('-')],
+      ['fit', button('zoom-fit'), press('0')],
+      ['left', button('pan-left'), press('ArrowLeft', { shiftKey: true })],
+      ['right', button('pan-right'), press('ArrowRight', { shiftKey: true })],
+      ['up', button('pan-up'), press('ArrowUp', { shiftKey: true })],
+      ['down', button('pan-down'), press('ArrowDown', { shiftKey: true })],
+    ];
+
+    it.each(MOVES)('%s, from each of its doors', (kind, ...doors) => {
+      const onPictureMove = vi.fn(() => ({ x: 1, y: 2, w: 30, h: 15 }));
+      const { ws } = hostOf({}, { onPictureMove });
+      for (const move of doors) {
+        ws.picture.setView({ x: 40, y: 20, w: 80, h: 40 });
+        onPictureMove.mockClear();
+        move(ws);
+        expect(onPictureMove.mock.calls).toEqual([
+          [kind, { x: 40, y: 20, w: 80, h: 40 }],
+        ]);
+        expect(viewBox(ws)).toBe('1 2 30 15');
+      }
+      ws.destroy();
+    });
+
+    it('with the bare arrows of the Hand tool too', () => {
+      const onPictureMove = vi.fn();
+      const { ws } = hostOf({}, { onPictureMove });
+      ws.picture.setTool('hand');
+      key(pane(ws), 'ArrowUp');
+      expect(onPictureMove.mock.calls.map(([kind]) => kind)).toEqual(['up']);
+      ws.destroy();
+    });
+
+    it.each(MOVES)('%s, and the usual rule stays when it does not', (_, ...doors) => {
+      const { ws } = hostOf({}, { onPictureMove: () => null });
+      const { ws: alone } = hostOf();
+      for (const move of doors) {
+        for (const each of [ws, alone]) {
+          each.picture.setView({ x: 40, y: 20, w: 80, h: 40 });
+          move(each);
+        }
+        expect(viewBox(ws)).toBe(viewBox(alone));
+        expect(viewBox(ws)).not.toBe('40 20 80 40');
+      }
+      ws.destroy();
+      alone.destroy();
+    });
+
+    it('and is not asked by the wheel, a drag or two fingers', () => {
+      const onPictureMove = vi.fn();
+      const { ws, after } = hostOf({}, { onPictureMove });
+      laidOut(ws);
+      const views = after(() => {
+        pane(ws).dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+        pointer(pane(ws), 'pointerdown', 100);
+        pointer(pane(ws), 'pointermove', 120);
+        pointer(pane(ws), 'pointerup', 120);
+        for (const pointerId of [1, 2])
+          pointer(pane(ws), 'pointerdown', 40 * pointerId, {
+            pointerId,
+            pointerType: 'touch',
+          });
+        pointer(pane(ws), 'pointermove', 160, {
+          pointerId: 2,
+          pointerType: 'touch',
+        });
+      });
+      expect(views).toHaveLength(3);
+      expect(onPictureMove).not.toHaveBeenCalled();
+      ws.destroy();
+    });
+  });
+
+  describe('can ask for the shapes', () => {
+    it('as the rows show them', () => {
+      const { ws } = hostOf();
+      setRole(ws, 1, 'ignore');
+      setRole(ws, 2, 'hole');
+      const state = ws.pictureState();
+      expect(
+        state.shapes.map(({ index, role, word }) => [index, role, word])
+      ).toEqual([
+        [0, 'foreground', 'On'],
+        [1, 'ignore', 'Off'],
+        [2, 'hole', 'Cut out'],
+        [3, 'foreground', 'On'],
+      ]);
+      for (const { index, name, word } of state.shapes)
+        expect(row(ws, index).getAttribute('aria-label')).toBe(
+          `${name}, ${word}`
+        );
+      expect(state.shapes[0].name).toBe('Rectangle 1 (20×20)');
+      expect(state.shapes.map(({ layer }) => layer)).toEqual([1, 1, 1, 1]);
+      expect(state).toMatchObject({
+        traced: false,
+        layerWords: [],
+        natural: { x: 0, y: 0, w: 200, h: 100 },
+        view: { x: 0, y: 0, w: 200, h: 100 },
+      });
+      ws.destroy();
+    });
+
+    it('with their layers, in the words of the menus', () => {
+      const { svgString: svg, analysis } = makeNestedAnalysis(3);
+      const { ws } = hostOf(
+        {},
+        {
+          svg,
+          analysis: { ...analysis, isCompoundPathOnly: true },
+          layersEnabled: true,
+          layerHeights: () => [
+            { mm: 0.8, way: 'up' },
+            { mm: 1.6, way: 'up' },
+            { mm: 1.2, way: 'in' },
+          ],
+        }
+      );
+      setLayer(ws, 2, 3);
+      const state = ws.pictureState();
+      expect(state.traced).toBe(true);
+      expect(state.layerWords).toEqual([
+        'Layer 1, 0.8 mm up',
+        'Layer 2, 1.6 mm up',
+        'Layer 3, 1.2 mm in',
+      ]);
+      expect(state.shapes.map(({ layer, word }) => [layer, word])).toEqual([
+        [1, 'Layer 1, 0.8 mm up'],
+        [1, 'Layer 1, 0.8 mm up'],
+        [3, 'Layer 3, 1.2 mm in'],
+      ]);
+      ws.destroy();
+    });
+
+    it('without the wall left out and without a row that has no path', () => {
+      const analysis = analyzeSvg(FOUR);
+      analysis.elements[0].element.setAttribute('data-background', 'true');
+      analysis.elements[0].autoRole = 'ignore';
+      analysis.elements[2].pathData = '';
+      const { ws } = hostOf({}, { analysis });
+      const indexes = () => ws.pictureState().shapes.map(({ index }) => index);
+      expect(indexes()).toEqual([1, 3]);
+      // A wall that somebody turns on is a shape again.
+      setRole(ws, 0, 'foreground');
+      expect(indexes()).toEqual([0, 1, 3]);
+      ws.destroy();
+    });
+
+    it('and gets an empty list while there is no drawing', () => {
+      const nothing = {
+        shapes: [],
+        traced: false,
+        layerWords: [],
+        natural: null,
+        view: null,
+      };
+      const ws = createSvgPrepWorkspace(container);
+      expect(ws.pictureState()).toEqual(nothing);
+      ws.open(FOUR, { ...analyzeSvg(FOUR), elements: [] }, { hosted: true });
+      expect(ws.pictureState().shapes).toEqual([]);
+      ws.open(FOUR, analyzeSvg(FOUR), { hosted: true, layersEnabled: true });
+      expect(ws.pictureState().shapes).toHaveLength(4);
+      ws.close();
+      expect(ws.pictureState()).toEqual(nothing);
+      ws.destroy();
+    });
+
+    it('and gets no view of a drawing that has no view box', () => {
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>';
+      const { ws } = hostOf({}, { svg });
+      expect(ws.pictureState()).toMatchObject({ natural: null, view: null });
+      expect(ws.pictureState().shapes).toHaveLength(1);
+      ws.destroy();
+    });
+
+    it('and the list is searched once for 210 of them', () => {
+      const svg = readFileSync(
+        resolve(__dirname, '../fixtures/svg-edit/many-shapes-210.svg'),
+        'utf8'
+      );
+      const { ws } = hostOf({}, { svg });
+      const list = ws._refs.objects;
+      const all = vi.spyOn(list, 'querySelectorAll');
+      const one = vi.spyOn(list, 'querySelector');
+      expect(ws.pictureState().shapes).toHaveLength(210);
+      expect(all).toHaveBeenCalledTimes(1);
+      expect(one).not.toHaveBeenCalled();
+      ws.destroy();
+    });
+
+    it('and knows each again after a removal, but not after a new trace', () => {
+      const { ws } = hostOf();
+      const { key: third } = shapeOf(ws, 2);
+      const place = () =>
+        ws.pictureState().shapes.find((shape) => shape.key === third)?.index;
+      ws._root.querySelector('[data-delete-index="0"]').click();
+      expect(place()).toBe(1);
+      ws.undo();
+      expect(place()).toBe(2);
+      ws._root.querySelector('[data-delete-index="2"]').click();
+      expect(place()).toBeUndefined();
+      ws.open(FOUR, analyzeSvg(FOUR), { hosted: true });
+      expect(place()).toBeUndefined();
+      ws.destroy();
+    });
+
+    it('and a new drawing starts with all of it in view', () => {
+      const { ws } = hostOf();
+      ws.picture.setView({ x: 5, y: 6, w: 70, h: 35 });
+      ws.open(FOUR, analyzeSvg(FOUR), { hosted: true });
+      expect(numbers(ws.pictureState().view)).toBe('0 0 200 100');
+      ws.destroy();
+    });
+  });
+
+  describe('can act on the rows', () => {
+    it('with a role that is said, and that Undo takes back', () => {
+      const { ws, told, after } = hostOf();
+      const heard = listenTo(ws);
+      expect(after(() => ws.setRole([1], 'ignore'))).toEqual([['role', [1]]]);
+      ws.setRole([0, 2], 'hole');
+      expect(heard()).toEqual([
+        'Rectangle 2 (20×20) set to Off.',
+        '2 shapes set to Cut out.',
+      ]);
+      expect(ws.undo().label).toBe('2 shapes set to Cut out');
+      told.length = 0;
+      expect(ws.undo().label).toBe('Rectangle 2 (20×20) set to Off');
+      expect(shapeOf(ws, 1).role).toBe('foreground');
+      expect(told).toContainEqual(['rows', []]);
+      ws.destroy();
+    });
+
+    it('by walking down the list and up again, to either end', () => {
+      const onPictureWalk = vi.fn();
+      const { ws, after } = hostOf({}, { onPictureWalk });
+      const walks = (by, ...from) => after(() => ws.walkBy(by, ...from));
+      expect(walks(-1)).toEqual([['walk', [0]]]);
+      expect(ws.walkBy(-1)).toBe(false);
+      expect(walks(1)).toEqual([['walk', [1]]]);
+      expect(walks(1)).toEqual([['walk', [2]]]);
+      expect(walks(-1)).toEqual([['walk', [1]]]);
+      expect(walks(1, 2)).toEqual([['walk', [3]]]);
+      expect(walks(1)).toEqual([]);
+      expect(ws.walkBy(1)).toBe(false);
+      expect(ws.walkBy(-1)).toBe(true);
+      expect(onPictureWalk).toHaveBeenLastCalledWith(row(ws, 2), undefined);
+      // No row to walk from.
+      expect(walks(1, null)).toEqual([['walk', [0]]]);
+      ws.destroy();
+    });
+
+    it('by walking to the nearest shape one way', () => {
+      const { ws, after } = hostOf();
+      const walks = (way, ...from) => after(() => ws.walkToward(way, ...from));
+      expect(walks('down')).toEqual([['walk', [0]]]);
+      expect(walks('down')).toEqual([['walk', [3]]]);
+      expect(ws.walkToward('down')).toBe(false);
+      expect(walks('left')).toEqual([]);
+      expect(walks('right', 1)).toEqual([['walk', [2]]]);
+      expect(ws.walkToward('left')).toBe(true);
+      ws.destroy();
+    });
+
+    it('by walking to one row, if there is such a row', () => {
+      const { ws, after } = hostOf();
+      expect(after(() => ws.walkTo(2))).toEqual([['walk', [2]]]);
+      expect(ws.walkTo(0)).toBe(true);
+      expect(ws.walkTo(4)).toBe(false);
+      ws.destroy();
+    });
+
+    // A narrow shape and a wide one, by where they start and end. Which one is
+    // nearer by its middle is not the one with the nearer start, or end.
+    it.each([
+      ['right', [100, 104], [70, 130], 2],
+      ['right', [80, 84], [60, 140], 1],
+      ['down', [100, 104], [70, 130], 2],
+      ['down', [80, 84], [60, 140], 1],
+    ])(
+      '%s to %j or %j, by the middle of each, however its path is written',
+      (way, narrow, wide, nearer) => {
+        const paths = [[10, 30], narrow, wide].map(([from, to]) =>
+          way === 'right'
+            ? `<path d="M${from} 45H${to}v10H${from}z"/>`
+            : `<path d="M45 ${from}V${to}h10V${from}z"/>`
+        );
+        const svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">' +
+          `${paths.join('')}</svg>`;
+        const { ws, after } = hostOf({}, { svg });
+        expect(after(() => ws.walkToward(way, 0))).toEqual([
+          ['walk', [nearer]],
+        ]);
+        ws.destroy();
+      }
+    );
+
+    it('and a path that nobody can read has a row but no place', async () => {
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
+        '<rect x="10" y="40" width="20" height="20"/>' +
+        '<path d="M60 50 L oops"/>' +
+        '<rect x="150" y="40" width="20" height="20"/></svg>';
+      const { ws, after } = hostOf({}, { svg, initialOffsets: [0, 1, 0] });
+      await ws.whenReady();
+      // The result has it as it is, Offset or no.
+      expect(shapeOf(ws, 1).pathData).toBe('M60 50 L oops');
+      expect(after(() => ws.walkToward('right', 0))).toEqual([['walk', [2]]]);
+      expect(after(() => ws.walkBy(-1))).toEqual([['walk', [1]]]);
+      ws.destroy();
+    });
+
+    it('and never walks onto the wall left out, as the arrow keys do', () => {
+      const box = (x, y, w, h) =>
+        `d="M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z"`;
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
+        `<path data-background="true" ${box(0, 0, 200, 100)}/>` +
+        `<path ${box(10, 40, 20, 20)}/><path ${box(170, 40, 20, 20)}/></svg>`;
+      const analysis = analyzeSvg(svg);
+      analysis.elements[0].autoRole = 'ignore';
+      const { ws, after } = hostOf({}, { svg, analysis });
+      expect(after(() => ws.walkBy(1))).toEqual([['walk', [1]]]);
+      expect(ws.walkBy(-1)).toBe(false);
+      expect(after(() => ws.walkToward('right'))).toEqual([['walk', [2]]]);
+      expect(after(() => ws.walkToward('left', null))).toEqual([['walk', [1]]]);
+      expect(after(() => key(pane(ws), 'ArrowRight'))).toEqual([['walk', [0]]]);
+      ws.destroy();
+    });
+  });
+
+  describe('gets each shape with its own Offset', () => {
+    // 2 units are 1 mm.
+    const WIDTH = { designWidthMm: 100 };
+    const wide = (pathData) => getPathBBox(pathData).width;
+    // Each inside the one before it, and one beside them.
+    const OUTER = 'M20 10 H180 V90 H20 Z';
+    const INNER = 'M60 30 H140 V70 H60 Z';
+    const CORE = 'M90 45 H110 V55 H90 Z';
+    const LONE = 'M2 2 H6 V6 H2 Z';
+    /** The rings of one traced path. */
+    function traced(rings = [OUTER, INNER, CORE]) {
+      const analysis = analyzeSvg(FOUR);
+      return {
+        ...analysis,
+        isCompoundPathOnly: true,
+        elements: rings.map((pathData, i) => ({
+          ...analysis.elements[i],
+          pathData,
+          autoRole: 'foreground',
+        })),
+      };
+    }
+
+    it('larger when it is On, smaller when it is Cut out, as drawn when it is Off', async () => {
+      const { ws } = hostOf({}, { ...WIDTH, initialOffsets: [1, 1, 0, 0] });
+      await ws.whenReady();
+      setRole(ws, 1, 'hole');
+      expect(wide(shapeOf(ws, 0).pathData)).toBeCloseTo(24, 1);
+      expect(wide(shapeOf(ws, 1).pathData)).toBeCloseTo(16, 1);
+      expect(wide(shapeOf(ws, 2).pathData)).toBe(20);
+      setRole(ws, 0, 'ignore');
+      expect(wide(shapeOf(ws, 0).pathData)).toBe(20);
+      ws.destroy();
+    });
+
+    /** How wide each shape is that is not Off, the widest first. */
+    const widths = (ws) =>
+      ws
+        .pictureState()
+        .shapes.filter(({ role }) => role !== 'ignore')
+        .map(({ pathData }) => +wide(pathData).toFixed(1))
+        .sort((a, b) => b - a);
+
+    it('in a trace by the rings kept round it, as the result has it', async () => {
+      const { ws } = hostOf(
+        {},
+        { ...WIDTH, analysis: traced(), initialOffsets: [0, 1, 1] }
+      );
+      await ws.whenReady();
+      const inResult = async () => {
+        await ws.whenCombined();
+        const drawn = ws.getResult().match(/ d="([^"]+)"/)[1];
+        return drawn
+          .split(/(?=M)/)
+          .filter((ring) => ring.trim())
+          .map((ring) => +wide(ring).toFixed(1))
+          .sort((a, b) => b - a);
+      };
+      // A hole in the first shrinks, and what stands in the hole grows.
+      expect(widths(ws)).toEqual([160, 76, 24]);
+      expect(await inResult()).toEqual(widths(ws));
+      setRole(ws, 0, 'ignore');
+      expect(widths(ws)).toEqual([84, 16]);
+      expect(await inResult()).toEqual(widths(ws));
+      ws.destroy();
+    });
+
+    it('in a trace with layers in the same way, by the tree it has', async () => {
+      const { ws } = hostOf(
+        {},
+        {
+          ...WIDTH,
+          analysis: traced(),
+          initialOffsets: [0, 1, 1],
+          layersEnabled: true,
+        }
+      );
+      await ws.whenReady();
+      buildNestingTree.mockClear();
+      expect(widths(ws)).toEqual([160, 76, 24]);
+      expect(buildNestingTree).not.toHaveBeenCalled();
+      ws.destroy();
+    });
+
+    it('in a trace by the rows as they are after a removal', async () => {
+      for (const layersEnabled of [false, true]) {
+        const { ws } = hostOf(
+          {},
+          {
+            ...WIDTH,
+            analysis: traced([LONE, OUTER, INNER]),
+            initialOffsets: [0, 0, 1],
+            layersEnabled,
+          }
+        );
+        await ws.whenReady();
+        expect(widths(ws)).toEqual([160, 76, 4]);
+        ws._root.querySelector('[data-delete-index="0"]').click();
+        expect(widths(ws)).toEqual([160, 76]);
+        ws.undo();
+        expect(widths(ws)).toEqual([160, 76, 4]);
+        ws.destroy();
+      }
+    });
+
+    it('with an empty path when the Offset leaves nothing of it', async () => {
+      const { ws } = hostOf({}, { ...WIDTH, initialOffsets: [-6, 0, 0, 0] });
+      await ws.whenReady();
+      expect(shapeOf(ws, 0)).toMatchObject({ role: 'foreground', pathData: '' });
+      ws.destroy();
+    });
+
+    describe('from its box', () => {
+      beforeEach(() => isEnabled.mockReturnValue(true));
+      afterEach(() => isEnabled.mockReturnValue(false));
+
+      it('and is told to look again, as it is for another width', async () => {
+        const { ws, told } = hostOf({}, WIDTH);
+        await ws.whenReady();
+        const lookedAt = async (act) => {
+          told.length = 0;
+          act();
+          await vi.waitFor(() => expect(told).toContainEqual(['rows', []]));
+          return wide(shapeOf(ws, 0).pathData);
+        };
+        const typed = () => {
+          const box = row(ws, 0).querySelector('.svg-prep-offset-input');
+          box.value = '1';
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        expect(await lookedAt(typed)).toBeCloseTo(24, 1);
+        const narrower = () => ws.setDesignWidthMm(50);
+        expect(await lookedAt(narrower)).toBeCloseTo(28, 1);
+        ws.destroy();
+      });
+    });
+
+    it('but is told nothing of it once it is closed', async () => {
+      const { ws, told } = hostOf({}, { ...WIDTH, initialOffsets: [1, 0, 0, 0] });
+      ws.close();
+      told.length = 0;
+      await ws.whenReady();
+      expect(told).toEqual([]);
+      ws.destroy();
+    });
+
+    it('as drawn until the rings can be read, and is then told to look again', async () => {
+      for (const analysis of [undefined, traced()]) {
+        const { ws, told } = hostOf(
+          {},
+          { ...WIDTH, analysis, initialOffsets: [1, 1, 0, 0] }
+        );
+        const drawn = wide(shapeOf(ws, 0).pathData);
+        told.length = 0;
+        await ws.whenReady();
+        expect(told).toEqual([['rows', []]]);
+        expect(wide(shapeOf(ws, 0).pathData)).toBeCloseTo(drawn + 4, 1);
+        ws.destroy();
+      }
+      // Without an Offset there is nothing new to look at.
+      const { ws, told } = hostOf();
+      told.length = 0;
+      await ws.whenReady();
+      expect(told).toEqual([]);
+      ws.destroy();
+    });
+
+    it('worked out once, until its Offset, its width or what lies round it changes', async () => {
+      const { ws } = hostOf(
+        {},
+        {
+          ...WIDTH,
+          analysis: traced([OUTER, INNER]),
+          initialOffsets: [0, 1],
+        }
+      );
+      await ws.whenReady();
+      const times = () => {
+        offsetRings.mockClear();
+        ws.pictureState();
+        ws.pictureState();
+        return offsetRings.mock.calls.length;
+      };
+      expect(times()).toBe(1);
+      expect(times()).toBe(0);
+      setRole(ws, 0, 'ignore');
+      expect(times()).toBe(1);
+      ws.setDesignWidthMm(50);
+      expect(times()).toBe(1);
+      buildNestingTree.mockClear();
+      setRole(ws, 0, 'foreground');
+      expect(times()).toBe(1);
+      expect(buildNestingTree).not.toHaveBeenCalled();
+      ws.destroy();
+    });
   });
 });

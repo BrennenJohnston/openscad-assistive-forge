@@ -40,12 +40,15 @@ import {
 import {
   classifyElements,
   applyPerPathOffsets,
+  offsetRings,
   FLATTEN_COST_DEFAULT,
   predictFlattenMs,
   flattenCostFrom,
 } from './svg-preparer.js';
 import {
   buildNestingTree,
+  polygonFromPathData,
+  boundsOf,
   LAYER_CAP,
   estimateRingPoints,
 } from './svg-nesting.js';
@@ -170,6 +173,13 @@ function layerWord(n, height) {
     : `Layer ${n}`;
 }
 
+/** Every layer's name in a row's menu, from the lowest. */
+function layerWords({ limit, heights }) {
+  return Array.from({ length: limit }, (_, i) =>
+    layerWord(i + 1, heights?.[i])
+  );
+}
+
 /**
  * A layered row's menu: a layer for each band a shape can stand on, then
  * the row's other roles. On is a layer, so it is not listed on its own.
@@ -178,13 +188,10 @@ function layerWord(n, height) {
  * @param {{limit: number, heights?: Array}} layerInfo
  */
 function choiceOptions(roleOptions, layerInfo) {
-  const out = [];
-  for (let n = 1; n <= layerInfo.limit; n++) {
-    out.push({
-      value: `layer-${n}`,
-      label: layerWord(n, layerInfo.heights?.[n - 1]),
-    });
-  }
+  const out = layerWords(layerInfo).map((label, i) => ({
+    value: `layer-${i + 1}`,
+    label,
+  }));
   for (const o of roleOptions) if (o.value !== 'foreground') out.push(o);
   return out;
 }
@@ -1369,6 +1376,8 @@ export function createSvgPrepWorkspace(containerEl) {
             previewWaitingForEngine = false;
             updateResultPreview();
           }
+          // Until now a shape with an Offset was told as it is drawn.
+          if (isOpen && offsets.some(Boolean)) tellHost('rows');
           return m;
         })
         .catch((err) => {
@@ -1427,6 +1436,25 @@ export function createSvgPrepWorkspace(containerEl) {
   let paintPointed = () => {};
   /** What the hosting editor wants to hear about the picture and the list. */
   let hostHooks = {};
+  /** The view last asked for, or null for the whole drawing. */
+  let viewAsked = null;
+  /** The path of each shape with an Offset, as last worked out. */
+  const offsetPaths = new WeakMap();
+  /** What lies in what, for a traced drawing without layers. */
+  let ringTree = { elements: null, tree: null };
+
+  /**
+   * Tell the host what a person did, and in which rows.
+   *
+   * `rows` as the reason says only that the shapes may be others now. It can
+   * come several times for one change, and before the change is finished.
+   *
+   * @param {'focus'|'walk'|'select'|'role'|'layer'|'view'|'rows'} reason
+   * @param {number[]} [rows]
+   * @returns {string|null|undefined} One more sentence, for role, layer and walk
+   */
+  const tellHost = (reason, rows = []) =>
+    hostHooks.onPictureState?.(reason, rows);
 
   // ARIA live region for role-change and preview announcements: the
   // workspace's one voice for what a press did. A polite region reads its own
@@ -1615,6 +1643,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // A rebuilt picture is a picture with an empty selection group in it, and
     // the selection did not change just because the drawing was repainted.
     paintSelectionLayers();
+    tellHost('rows');
   }
 
   /**
@@ -1717,6 +1746,7 @@ export function createSvgPrepWorkspace(containerEl) {
    * change, only its colors did.
    */
   function refreshLayerPaint() {
+    tellHost('rows');
     const svg = refs.resultPane.querySelector('svg');
     if (!svg) return;
     const prefix = svg.dataset.hatch || hatchPrefix;
@@ -2411,7 +2441,8 @@ export function createSvgPrepWorkspace(containerEl) {
       return pane.querySelector('svg');
     }
 
-    function applyVB(vb) {
+    /** Draw a view. A new size of the picture's box asks for no more. */
+    function drawVB(vb) {
       const text = viewBoxString(vb);
       if (hosted) {
         for (const p of [refs.sourcePane, refs.resultPane]) {
@@ -2423,24 +2454,36 @@ export function createSvgPrepWorkspace(containerEl) {
       if (svg) svg.setAttribute('viewBox', text);
     }
 
+    /** Draw a view that somebody asked for, and tell the host. */
+    function applyVB(vb) {
+      drawVB(vb);
+      if (!hosted) return;
+      viewAsked = vb;
+      tellHost('view');
+    }
+
     function currentVB() {
       const svg = getSvg();
       if (!svg) return null;
       return parseViewBox(svg.getAttribute('viewBox')) || { ...naturalVB };
     }
 
+    /** Where a key or a button moves the picture: the host's view, or `usual`. */
+    const viewFor = (kind, usual) =>
+      hostHooks.onPictureMove?.(kind, currentVB()) ?? usual;
+
     function handleFit() {
-      applyVB({ ...naturalVB });
+      applyVB(viewFor('fit', { ...naturalVB }));
     }
 
     function handleZoomIn() {
       const cur = currentVB();
-      if (cur) applyVB(zoomedView(cur, ZOOM_STEP));
+      if (cur) applyVB(viewFor('in', zoomedView(cur, ZOOM_STEP)));
     }
 
     function handleZoomOut() {
       const cur = currentVB();
-      if (cur) applyVB(zoomedView(cur, 1 / ZOOM_STEP));
+      if (cur) applyVB(viewFor('out', zoomedView(cur, 1 / ZOOM_STEP)));
     }
 
     /**
@@ -2448,14 +2491,14 @@ export function createSvgPrepWorkspace(containerEl) {
      * leaves the drawing's box, so the picture cannot be steered out of
      * sight; Fit brings the whole drawing back.
      */
-    function handlePan(fx, fy) {
+    function handlePan(way, fx, fy) {
       const cur = currentVB();
-      if (cur) applyVB(pannedView(cur, fx, fy, naturalVB));
+      if (cur) applyVB(viewFor(way, pannedView(cur, fx, fy, naturalVB)));
     }
-    const handlePanLeft = () => handlePan(-PAN_FRACTION, 0);
-    const handlePanRight = () => handlePan(PAN_FRACTION, 0);
-    const handlePanUp = () => handlePan(0, -PAN_FRACTION);
-    const handlePanDown = () => handlePan(0, PAN_FRACTION);
+    const handlePanLeft = () => handlePan('left', -PAN_FRACTION, 0);
+    const handlePanRight = () => handlePan('right', PAN_FRACTION, 0);
+    const handlePanUp = () => handlePan('up', 0, -PAN_FRACTION);
+    const handlePanDown = () => handlePan('down', 0, PAN_FRACTION);
 
     const wholeHold = createWholeHold();
     const inView = (box) => showsWhole(currentVB(), box, naturalVB);
@@ -2471,6 +2514,7 @@ export function createSvgPrepWorkspace(containerEl) {
       panUp: handlePanUp,
       panDown: handlePanDown,
       panRight: handlePanRight,
+      setView: applyVB,
     });
 
     function handlePaneKeydown(e) {
@@ -2486,7 +2530,7 @@ export function createSvgPrepWorkspace(containerEl) {
         handleZoomOut();
       } else if (ARROW_PANS[e.key]) {
         e.preventDefault();
-        handlePan(...ARROW_PANS[e.key]);
+        handlePan(ARROW_WALKS[e.key], ...ARROW_PANS[e.key]);
       }
     }
 
@@ -2514,7 +2558,7 @@ export function createSvgPrepWorkspace(containerEl) {
       } else if (ARROW_PANS[e.key]) {
         taken();
         if (e.shiftKey || pictureTool === 'hand') {
-          handlePan(...ARROW_PANS[e.key]);
+          handlePan(ARROW_WALKS[e.key], ...ARROW_PANS[e.key]);
         } else {
           walkPicture(ARROW_WALKS[e.key]);
         }
@@ -2679,7 +2723,7 @@ export function createSvgPrepWorkspace(containerEl) {
                 viewBoxString(viewKeptAtTop(currentVB(), laidOut, now))
               );
             }
-            if (svg && wholeHold.on() && !inView(now)) handleFit();
+            if (svg && wholeHold.on() && !inView(now)) drawVB(naturalVB);
             laidOut = now;
           })
         : null;
@@ -2835,14 +2879,14 @@ export function createSvgPrepWorkspace(containerEl) {
     return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   }
 
+  /** @returns {boolean} Whether there is such a row */
   function walkTo(index) {
-    if (!liveElements[index]) return;
+    if (!liveElements[index]) return false;
     walkIndex = index;
     paintPointed(index);
-    const row = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${index}"]`
-    );
-    hostHooks.onPictureWalk?.(row);
+    const more = tellHost('walk', [index]);
+    hostHooks.onPictureWalk?.(rowAt(index), more);
+    return true;
   }
 
   function walkPicture(direction) {
@@ -2851,6 +2895,40 @@ export function createSvgPrepWorkspace(containerEl) {
       .filter((r) => r.interior);
     const next = nearestInDirection(regions, walkIndex, direction);
     if (next !== null) walkTo(next);
+  }
+
+  /**
+   * The two walks of a host: to the nearest shape one way, and a row down the
+   * list, or up it when `by` is negative. They pass over what the host is not
+   * handed, and begin at the first row when there is none to walk from.
+   *
+   * @param {'left'|'right'|'up'|'down'} direction
+   * @param {number|null} [from] - The row to walk from
+   * @returns {boolean} Whether there is a shape to walk to
+   */
+  function walkToward(direction, from = walkIndex) {
+    const regions = [];
+    liveElements.forEach((el, key) => {
+      const box =
+        isPictured(key) && boundsOf(polygonFromPathData(el.pathData).points);
+      if (!box) return;
+      const x = (box.minX + box.maxX) / 2;
+      regions.push({ key, interior: { x, y: (box.minY + box.maxY) / 2 } });
+    });
+    const next = nearestInDirection(regions, from, direction);
+    return next !== null && walkTo(next);
+  }
+
+  function walkBy(by, from = walkIndex) {
+    const rows = liveElements.map((_, i) => i).filter(isPictured);
+    let next = rows[0];
+    if (liveElements[from]) {
+      next =
+        by > 0
+          ? rows.find((i) => i > from)
+          : rows.filter((i) => i < from).pop();
+    }
+    return next !== undefined && walkTo(next);
   }
 
   /** The hosted picture's movement, for the editor's one set of buttons. */
@@ -2863,6 +2941,7 @@ export function createSvgPrepWorkspace(containerEl) {
     panUp: () => paneViews.get(refs.resultPane)?.panUp(),
     panDown: () => paneViews.get(refs.resultPane)?.panDown(),
     panRight: () => paneViews.get(refs.resultPane)?.panRight(),
+    setView: (view) => paneViews.get(refs.resultPane)?.setView(view),
     setTool(name) {
       pictureTool = name === 'hand' ? 'hand' : 'select';
       refs.sourcePane.dataset.tool = pictureTool;
@@ -2920,16 +2999,26 @@ export function createSvgPrepWorkspace(containerEl) {
       hoverLayers().forEach(clearSvgGroup);
     }
 
+    // Never for what the mouse passes over, and once for a row: Tab from a row
+    // to its own controls stays in it.
+    function tellFocus(e) {
+      const item = e.target.closest('.svg-prep-object');
+      if (!item || item.contains(e.relatedTarget)) return;
+      tellHost('focus', [parseInt(item.dataset.index, 10)]);
+    }
+
     refs.objects.addEventListener('mouseover', highlight);
     refs.objects.addEventListener('mouseout', unhighlight);
     refs.objects.addEventListener('focusin', highlight);
     refs.objects.addEventListener('focusout', unhighlight);
+    refs.objects.addEventListener('focusin', tellFocus);
 
     return () => {
       refs.objects.removeEventListener('mouseover', highlight);
       refs.objects.removeEventListener('mouseout', unhighlight);
       refs.objects.removeEventListener('focusin', highlight);
       refs.objects.removeEventListener('focusout', unhighlight);
+      refs.objects.removeEventListener('focusin', tellFocus);
     };
   }
 
@@ -3023,10 +3112,7 @@ export function createSvgPrepWorkspace(containerEl) {
         hostHooks.onDeleteKey(rows);
         return true;
       }
-      const off = roleWord('ignore', currentRoleOptions());
-      step(rowsNamed(rows, `set to ${off}`), () =>
-        applyRole(rows, 'ignore', { announce: true })
-      );
+      setRole(rows, 'ignore');
       return true;
     }
     return false;
@@ -3180,6 +3266,7 @@ export function createSvgPrepWorkspace(containerEl) {
     renderSelection();
     const told =
       hostHooks.onSelectionChange?.([...selected], { say, row }) === true;
+    tellHost('select', [...selected]);
     if (say && !told) liveRegion.textContent = sentence || selectionSentence();
   }
 
@@ -3298,11 +3385,18 @@ export function createSvgPrepWorkspace(containerEl) {
    *
    * @param {Iterable<number>} indices - Rows, in the LIVE numbering
    * @param {string} role - foreground, hole or ignore
-   * @param {{announce?: boolean}} [options] - Say what happened. False for a
+   * @param {object} [options]
+   * @param {boolean} [options.announce] - Say what happened. False for a
    *   radio, which announces itself as the control a person just operated.
+   * @param {boolean} [options.tell] - Tell the host. False inside a change that
+   *   tells it by itself.
    * @returns {number} How many rows changed
    */
-  function applyRole(indices, role, { announce: say = false } = {}) {
+  function applyRole(
+    indices,
+    role,
+    { announce: say = false, tell = true } = {}
+  ) {
     const options = currentRoleOptions();
     if (!options.some((o) => o.value === role)) return 0;
     const rows = [...new Set(indices)].filter(
@@ -3340,15 +3434,30 @@ export function createSvgPrepWorkspace(containerEl) {
       updateThinNotice();
     }
 
+    let sentence = '';
     if (say) {
       const word = rowWord(rows[0]);
-      const sentence =
+      sentence =
         rows.length === 1
           ? `${rowName(rows[0])} set to ${word}.`
           : `${rows.length} shapes set to ${word}.`;
-      liveRegion.textContent = sentence;
     }
+    sayChange(sentence, tell && tellHost('role', rows));
     return rows.length;
+  }
+
+  /** What a change says, with what the host adds: one text, written once. */
+  function sayChange(sentence, more) {
+    const words = [sentence, more].filter(Boolean).join(' ');
+    if (words) liveRegion.textContent = words;
+  }
+
+  /** Give rows a role, as one step that Undo takes back. */
+  function setRole(rows, role, { announce: say = true } = {}) {
+    const word = roleWord(role, currentRoleOptions());
+    step(rowsNamed(rows, `set to ${word}`), () =>
+      applyRole(rows, role, { announce: say })
+    );
   }
 
   function handleRoleChange(e) {
@@ -3362,10 +3471,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // the selection is just itself, and the radio says its own name and state.
     const many = selected.size > 1 && selected.has(idx);
     const rows = many ? [...selected] : [idx];
-    const word = roleWord(e.target.value, currentRoleOptions());
-    step(rowsNamed(rows, `set to ${word}`), () =>
-      applyRole(rows, e.target.value, { announce: many })
-    );
+    setRole(rows, e.target.value, { announce: many });
   }
 
   /**
@@ -3426,7 +3532,7 @@ export function createSvgPrepWorkspace(containerEl) {
       // A new layer on a shape already on is paint only; the combine runs
       // for the rows whose role changed.
       const changing = rows.filter((i) => roles[i] !== role);
-      if (changing.length) applyRole(changing, role);
+      if (changing.length) applyRole(changing, role, { tell: false });
       for (const i of rows) {
         const item = refs.objects.querySelector(
           `.svg-prep-object[data-index="${i}"]`
@@ -3434,16 +3540,19 @@ export function createSvgPrepWorkspace(containerEl) {
         if (item) syncRow(item, i);
       }
     });
-    if (rows.length > 1) {
-      liveRegion.textContent = `${rows.length} shapes set to ${rowWord(idx)}.`;
-    }
+    sayChange(
+      rows.length > 1 ? `${rows.length} shapes set to ${rowWord(idx)}.` : '',
+      tellHost('layer', rows)
+    );
+  }
+
+  /** A row of the list, by its number. */
+  function rowAt(idx) {
+    return refs.objects.querySelector(`.svg-prep-object[data-index="${idx}"]`);
   }
 
   /** What a row's control says it is: its menu's words, or its role's. */
-  function rowWord(idx) {
-    const item = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${idx}"]`
-    );
+  function rowWord(idx, item = rowAt(idx)) {
     const choice = item?.querySelector('.svg-prep-choice-select');
     return choice
       ? choice.selectedOptions[0]?.textContent || ''
@@ -3812,13 +3921,104 @@ export function createSvgPrepWorkspace(containerEl) {
   /**
    * The name a row shows, for announcements.
    * @param {number} i - Position in the CURRENT list
+   * @param {HTMLElement} [item] - The row, if it is already at hand
    */
-  function rowName(i) {
-    const item = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${i}"]`
-    );
+  function rowName(i, item = rowAt(i)) {
     const span = item?.querySelector('.svg-prep-object-name');
     return span ? span.textContent : `Element ${i + 1}`;
+  }
+
+  // ── The shapes, for a host that shows them in its own way ────────────────
+
+  /** Whether a row is a shape that can be shown: not the wall left out. */
+  function isPictured(i) {
+    const el = liveElements[i];
+    return Boolean(el.pathData) && !isIgnoredWall(el, i);
+  }
+
+  /** A traced ring is a hole where an odd number of the rows kept lie round it. */
+  function tracedRole(i) {
+    if (!nestingTree && ringTree.elements !== liveElements) {
+      ringTree = {
+        elements: liveElements,
+        tree: buildNestingTree(liveElements),
+      };
+    }
+    const { nodes } = nestingTree || ringTree.tree;
+    let around = 0;
+    for (let p = nodes[i].parent; p !== null; p = nodes[p].parent) {
+      if (roles[p] !== 'ignore') around += 1;
+    }
+    return around % 2 === 1 ? 'hole' : 'foreground';
+  }
+
+  /**
+   * A row's path as the result has it, its own Offset included: empty when the
+   * Offset leaves nothing of it. As drawn while the ring engine is on its way.
+   */
+  function resultPath(i) {
+    const el = liveElements[i];
+    if (roles[i] === 'ignore' || !offsets[i] || !ringEngine) return el.pathData;
+    const units = mmToSvgUnits(
+      offsets[i],
+      parseViewBox(currentSvgMeta.viewBox)?.w,
+      currentDesignWidthMm()
+    );
+    const role = currentAnalysis.isCompoundPathOnly ? tracedRole(i) : roles[i];
+    const key = `${role} ${units}`;
+    const known = offsetPaths.get(el);
+    if (known?.key === key) return known.path;
+    const path = offsetRings(el.pathData, units, ringEngine, { role });
+    offsetPaths.set(el, { key, path });
+    return path;
+  }
+
+  /**
+   * The shapes as they stand, and the view last asked for. The picture's own
+   * view may be another, because it follows the size of its box.
+   *
+   * A shape's `index` is the number of its row, which changes when a row above
+   * it is removed. Its `key` stands for the shape itself: it is the same for as
+   * long as the drawing is open, and a new trace brings new ones.
+   *
+   * @returns {{shapes: Array<{index: number, key: object, name: string,
+   *   word: string, role: string, layer: number, pathData: string}>,
+   *   traced: boolean, layerWords: string[], natural: object|null,
+   *   view: object|null}} The views are null for a drawing without a view box
+   */
+  function pictureState() {
+    const shapes = [];
+    if (!currentAnalysis) {
+      return {
+        shapes,
+        traced: false,
+        layerWords: [],
+        natural: null,
+        view: null,
+      };
+    }
+    refs.objects.querySelectorAll('.svg-prep-object').forEach((item) => {
+      const index = parseInt(item.dataset.index, 10);
+      if (!isPictured(index)) return;
+      shapes.push({
+        index,
+        key: liveElements[index],
+        name: rowName(index, item),
+        word: rowWord(index, item),
+        role: roles[index],
+        layer: layers[index] || 1,
+        pathData: resultPath(index),
+      });
+    });
+    const layerInfo = layerInfoNow();
+    const natural = parseViewBox(currentSvgMeta?.viewBox);
+    return {
+      shapes,
+      traced: Boolean(currentAnalysis.isCompoundPathOnly),
+      layerWords: layerInfo ? layerWords(layerInfo) : [],
+      natural,
+      view: viewAsked ?? natural,
+    };
   }
 
   /**
@@ -4509,6 +4709,8 @@ export function createSvgPrepWorkspace(containerEl) {
     hostHooks = {
       onPictureChoose: callbacks.onPictureChoose,
       onPictureWalk: callbacks.onPictureWalk,
+      onPictureState: callbacks.onPictureState,
+      onPictureMove: callbacks.onPictureMove,
       onSelectionChange: callbacks.onSelectionChange,
       onDeleteKey: callbacks.onDeleteKey,
       onHistoryChange: callbacks.onHistoryChange,
@@ -4516,6 +4718,7 @@ export function createSvgPrepWorkspace(containerEl) {
     offsetStep = null;
     history.clear();
     walkIndex = null;
+    viewAsked = null;
     swallowClick = false;
     pictureView.setTool('select');
     currentSvgString = svgString;
@@ -5012,6 +5215,11 @@ export function createSvgPrepWorkspace(containerEl) {
     _refs: refs,
     /** The picture's movement, for a hosting editor's own buttons. */
     picture: pictureView,
+    pictureState,
+    setRole,
+    walkTo,
+    walkBy,
+    walkToward,
     /**
      * The footer's press handler, for a host that moves its buttons out of
      * the footer: a button in another container is otherwise never heard.
