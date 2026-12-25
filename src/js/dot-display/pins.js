@@ -67,6 +67,13 @@ const reach = ({ cols, rows }) => ({
   rows: rows + 2 * PAST,
 });
 
+/**
+ * A place in pins without the last digits' noise. An edge that falls exactly on
+ * the middle of a pin then stays on the same side of it when the drawing is
+ * moved by whole pins.
+ */
+const settled = (n) => Math.round(n * 1e9) / 1e9;
+
 /** The closest window on an area, in the middle, `blank` pins all round it. */
 function windowOn(area, { cols, rows }, blank) {
   const pinsPerUnit = Math.min(
@@ -136,7 +143,7 @@ function crossLines(lines, u0, v0, u1, v1) {
   const first = Math.ceil(Math.min(u0, u1) - 0.5);
   const end = Math.ceil(Math.max(u0, u1) - 0.5);
   for (let k = Math.max(first, 0); k < Math.min(end, lines.length); k++) {
-    lines[k].push(v0 + ((k + 0.5 - u0) * (v1 - v0)) / (u1 - u0));
+    lines[k].push(settled(v0 + ((k + 0.5 - u0) * (v1 - v0)) / (u1 - u0)));
   }
   return first < end;
 }
@@ -162,8 +169,8 @@ function paired(ends) {
 export function spansOf(rings, win) {
   const { cols: wide, rows: tall } = reach(win);
   const inPins = ({ x, y }) => ({
-    x: (x - win.x) * win.pinsPerUnit + PAST,
-    y: (y - win.y) * win.pinsPerUnit + PAST,
+    x: settled((x - win.x) * win.pinsPerUnit) + PAST,
+    y: settled((y - win.y) * win.pinsPerUnit) + PAST,
   });
   const acrossRows = Array.from({ length: tall }, () => []);
   const acrossCols = Array.from({ length: wide }, () => []);

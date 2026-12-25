@@ -165,6 +165,30 @@ describe('a shape on the pins', () => {
     expect(count(raised([rect(-20, -20, 100, 80), rect(-10, -10, 80, 60)]))).toBe(0);
   });
 
+  it('shows the same pins, only elsewhere, when it is moved by whole pins', () => {
+    // Edges on the middles of pins, straight and slanted, where a hair decides.
+    const shapes = {
+      square: [rect(10.5, 8.5, 13, 9)],
+      diamond: [[{ x: 25.5, y: 5.5 }, { x: 37.5, y: 17.5 }, { x: 25.5, y: 29.5 }, { x: 13.5, y: 17.5 }]],
+      star: [[{ x: 20.5, y: 6.5 }, { x: 26.5, y: 24.5 }, { x: 11.5, y: 12.5 }, { x: 30.5, y: 12.5 }, { x: 14.5, y: 24.5 }]],
+    };
+    const wrong = [];
+    for (const [name, rings] of Object.entries(shapes)) {
+      for (const pinsPerUnit of [0.1, 0.37, 1 / 3, 0.725, 7.3]) {
+        const inUnits = rings.map((ring) => ring.map(({ x, y }) => ({ x: 3.3 + x / pinsPerUnit, y: 1.7 + y / pinsPerUnit })));
+        const at = (cols, rows) => ({ ...WIN, pinsPerUnit, x: 3.3 - cols / pinsPerUnit, y: 1.7 - rows / pinsPerUnit });
+        const here = drawn(filled(inUnits, at(0, 0)));
+        for (const [cols, rows] of [[1, 0], [2, 2], [7, 3], [13, 5]]) {
+          const there = drawn(filled(inUnits, at(cols, rows)));
+          const moved = there.slice(rows).map((line) => line.slice(cols));
+          const same = here.slice(0, 40 - rows).map((line) => line.slice(0, 60 - cols));
+          if (moved.join() !== same.join()) wrong.push([name, pinsPerUnit, cols, rows]);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('keeps a hole open, whichever way round its ring runs', () => {
     const hole = rect(20, 15, 10, 8);
     for (const inner of [hole, [...hole].reverse()]) {
