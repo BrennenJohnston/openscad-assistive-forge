@@ -41,18 +41,27 @@ test('500 in a 10 to 100 box is explained in words, and Unlock Parameter Limits 
   const note = page.locator('.param-control[data-param-name="width"] .param-limit-note');
   await expect(note).toHaveText(/^The highest value is 100.*, so 500 became 100\.$/);
   await expect(box).toHaveValue('100');
-  await expect(box).toHaveAccessibleDescription(/500 became 100/);
   expect(await parameter(page, 'width')).toBe(100);
   await expect
     .poll(() => page.evaluate(() => window.__said.join(' | ')))
     .toContain('so 500 became 100.');
+  // Said once: a screen reader also reads a description that changes on the
+  // control in use, so the line becomes the box's own once it is left.
+  await expect(box).not.toHaveAccessibleDescription(/500 became 100/);
+  await box.press('Tab');
+  await expect(box).toHaveAccessibleDescription(/500 became 100/);
+  await box.focus();
+  await expect(box).toHaveAccessibleDescription(/500 became 100/);
   const { violations } = await new AxeBuilder({ page })
     .include('.param-control[data-param-name="width"]')
     .analyze();
   expect(violations).toEqual([]);
 
+  // The same when Tab itself ends the typing.
   await box.fill('');
   await box.press('Tab');
+  await expect(box).not.toHaveAccessibleDescription(/A number is needed/);
+  await expect(box).toHaveAccessibleDescription(/A number is needed/);
   await expect(box).toHaveValue('100');
   await expect(note).toHaveText('A number is needed here, so it is 100 again.');
 

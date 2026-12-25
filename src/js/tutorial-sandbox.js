@@ -1213,6 +1213,8 @@ const TUTORIALS = {
         highlightSelector: '.param-control[data-param-name="width"]',
         position: 'right',
         lockScroll: true,
+        // Not the control's reset button, which comes first in it.
+        reach: '#param-width, #param-width-spinbox',
         ask: 'Change Width to continue.',
         completion: {
           type: 'domEvent',
@@ -1524,6 +1526,8 @@ const TUTORIALS = {
         highlightSelector: '.param-control[data-param-name="width"]',
         position: 'left',
         lockScroll: true,
+        // Not the control's reset button, which comes first in it.
+        reach: '#param-width, #param-width-spinbox',
         ask: 'Change Width to continue.',
         completion: {
           type: 'domEvent',
@@ -2229,7 +2233,8 @@ const TUTORIALS = {
         `,
         highlightSelector:
           '#statusArea, .param-control[data-param-name="width"], #param-width',
-        reach: '.param-control[data-param-name="width"]',
+        // Not the control's reset button, which comes first in it.
+        reach: '#param-width, #param-width-spinbox',
         position: 'auto',
         lockScroll: true,
         ask: 'Change Width to continue.',
