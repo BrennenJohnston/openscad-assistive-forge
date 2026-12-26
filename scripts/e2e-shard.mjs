@@ -113,6 +113,10 @@ export const MEASURED_SECONDS = {
   'dialog-centering.spec.js': 2.4,
   'dialog-focus-return.spec.js': 80.1,
   'dialog-focus-sweep.spec.js': 24.9,
+  // 95.7 s locally for its six cases. About 60 of them wait for the pins of a
+  // pretend braille display, which take as long on any machine. The rest is
+  // booked at four times that. Re-measure from the next green run.
+  'dot-display.spec.js': 202.8,
   'draft-after-edit.spec.js': 25.5,
   'drawer-reduction.spec.js': 18.4,
   'drawing-editor-close-focus.spec.js': 6.0,

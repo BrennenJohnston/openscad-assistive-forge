@@ -245,10 +245,10 @@ export function createSession() {
     else put(job);
   }
 
-  function lower() {
+  function lower(how) {
     const { cols, rows, lineCells } = state.facts;
     const pins = new Uint8Array(cols * rows);
-    show({ pins, line: new Uint8Array(lineCells) }, { whole: true });
+    show({ pins, line: new Uint8Array(lineCells) }, { ...how, whole: true });
   }
 
   /**
@@ -367,7 +367,8 @@ export function createSession() {
      *   pulse({rest, other, mark, times}) goes from `other` to `rest`, the true
      *   picture, that many times, and ends on `mark` or else on `rest`. A picture
      *   that was shown just before is felt first.
-     *   detach() lowers every pin, and the display stays connected
+     *   detach() lowers every pin, if no other editor attaches in a moment, and the
+     *   display stays connected
      */
     attach(editor = {}) {
       // The last picture before a display is closed keeps its place in the queue.
@@ -384,7 +385,8 @@ export function createSession() {
           begin();
         },
         detach() {
-          if (canDraw()) lower();
+          // An editor that is built anew would only redraw what stands there now.
+          if (canDraw()) lower({ wait: true });
           if (owner === editor) owner = null;
         },
       };

@@ -279,7 +279,7 @@ export function mountPanel({ host, workspace, say }) {
     render();
   }
 
-  /** Lets go of them. They go down, unless another panel takes them in the same turn. */
+  /** Lets go of them. They go down, unless another panel takes them in a moment. */
   function stepBack() {
     stopHearing();
     follower.close();

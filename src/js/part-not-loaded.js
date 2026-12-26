@@ -78,4 +78,5 @@ export const NOT_DONE = Object.freeze({
   preview: 'the preview was not made',
   fileMade: 'the file was not made',
   braille: 'the text was not translated to braille',
+  dotDisplay: 'the braille dot display is not available',
 });

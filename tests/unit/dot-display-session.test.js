@@ -248,9 +248,23 @@ describe('which picture goes next', () => {
     second.detach();
     second.show(picture('mark'));
     await run(A_WHILE);
-    expect(display.sent).toEqual([`${A_WHILE} blank whole`]);
+    expect(display.sent).toEqual([`${A_WHILE + 400} blank whole`]);
     expect([...display.send.mock.lastCall[0].line]).toEqual([0, 0, 0]);
     expect(session.state).toMatchObject({ status: 'ready', facts: GRID });
+  });
+
+  it('leaves the pins standing while an editor is built anew', async () => {
+    const { session, display, editor } = await connected();
+    editor.pulse(turning(Infinity));
+    await run(3000);
+    editor.detach();
+    await run(399);
+    const next = session.attach();
+    await run(1000);
+    next.show(picture('rest'));
+    next.pulse(turning(1));
+    await run(A_WHILE);
+    expect(display.sent).toEqual(['400 other', '4399 rest', '7399 other', '10399 rest', '13399 mark']);
   });
 
   it('sends the present picture whole when pins stand wrong', async () => {

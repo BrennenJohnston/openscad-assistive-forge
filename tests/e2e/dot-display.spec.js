@@ -1,0 +1,328 @@
+/**
+ * Shapes on a braille dot display, from the drawing editor of the real page to the pins
+ * of a pretend display. Where each shape has to stand is worked out here once more, from
+ * the outlines on the screen and with the browser's own geometry.
+ *
+ * What a pretend display proves is the page's half. How it feels takes a hand.
+ *
+ * @license GPL-3.0-or-later
+ */
+
+import { test, expect } from '@playwright/test';
+import path from 'node:path';
+import {
+  announcementMark,
+  announcementsSince,
+  attachInvariants,
+  expectNoPageErrors,
+  recordAnnouncements,
+} from './helpers/invariants.js';
+import { pretendDotPad, pretendMonarch } from './helpers/pretend-displays.js';
+import { previewSettled } from './helpers/preview-settled.js';
+
+const fixture = (name) => path.join(process.cwd(), 'tests', 'fixtures', 'svg-edit', name);
+const BIRD = fixture('bird-drawing.svg');
+const TWO_PAPERS = fixture('two-papers.svg');
+const FLAG = '/?flag_dot_display=true';
+
+/** The code of the display, by its file on the dev server and in a build. */
+const DISPLAY_CODE = /\/dot-display\/panel\.js|\/panel-[\w-]+\.js/;
+const NOT_LOADED =
+  'Part of the app did not load, so the braille dot display is not available. Check your connection, then reload the page.';
+
+// `moves` is how long the pins of a display move, in ms. In a pulse they stand for FEEL then.
+const DOT_PAD = { name: 'Dot Pad', pretend: pretendDotPad, cols: 60, rows: 40, moves: 300 };
+const MONARCH = { name: 'Monarch', pretend: pretendMonarch, cols: 96, rows: 36, moves: 3000 };
+const FEEL = 2000;
+
+// The bird, by its rows: the page behind it, one of its feathers, and its own six shapes.
+const PAGE = 0;
+const FEATHER = 3;
+const BIRD_ALONE = [1, 2, 3, 4, 5, 6];
+const ALL = [PAGE, ...BIRD_ALONE];
+
+const section = (page) => page.locator('details[data-section="dots"]:visible');
+const control = (page, name) => section(page).getByRole('button', { name, exact: true });
+const row = (page, index) => page.locator(`.svg-prep-object[data-index="${index}"]:visible`);
+
+test.beforeEach(async ({ page }) => {
+  test.setTimeout(240000);
+  attachInvariants(page);
+  await recordAnnouncements(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+    localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+  });
+});
+
+test.afterEach(async ({ page }) => expectNoPageErrors(page));
+
+/** Waits for a sentence that the page says of its own accord. */
+const said = (page, sentence) =>
+  expect
+    .poll(() => page.evaluate(() => window.__announcements.map(({ text }) => text)), { timeout: 60000 })
+    .toContain(sentence);
+
+/** Its loading screen lies over the page until the engine is there. */
+async function openApp(page, address = FLAG) {
+  await page.goto(address);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 120000 });
+}
+
+/** The page's own editor, on a drawing of the person's, with no model behind it. */
+async function openDoor(page, address = FLAG) {
+  await openApp(page, address);
+  await page.locator('#accessibilitySpotlights > summary').click();
+  await page.locator('#svgEditFileInput').setInputFiles(BIRD);
+  // The last thing it says of a drawing that has just opened.
+  await said(page, 'Preview updated: 6 on, 0 cut out.');
+}
+
+/** The editor in the Customizer of the charm maker. */
+async function openCharm(page) {
+  await openApp(page);
+  await page.selectOption('#charmVariantSelect', 'q-charm');
+  await page.click('#openCharmMakerBtn');
+  await expect(page.locator('#param-design_file')).toBeAttached({ timeout: 120000 });
+  await page.locator('#param-design_file').evaluate((file) => {
+    for (let group = file.closest('details'); group; group = group.parentElement.closest('details')) group.open = true;
+  });
+  await page.setInputFiles('#param-design_file', BIRD);
+  await page.locator('.svg-prep-edit-btn').click();
+  await expect(row(page, 0)).toBeVisible({ timeout: 60000 });
+}
+
+async function connect(page, name) {
+  await section(page).locator('summary').click();
+  await control(page, `Connect a ${name}`).click();
+  await expect(control(page, 'Hold still')).toBeFocused();
+}
+
+/** Does something, and holds what is said of it against these sentences. */
+async function expectHeard(page, act, sentences) {
+  const mark = await announcementMark(page);
+  const heard = async () => (await announcementsSince(page, mark)).map(({ text }) => text);
+  await act();
+  await expect.poll(heard, { timeout: 20000 }).toEqual(sentences);
+  // One too many would be said by then.
+  await page.waitForTimeout(1000);
+  expect(await heard()).toEqual(sentences);
+}
+
+/**
+ * The pins that each shape's outline runs over, by its row, while the whole drawing
+ * shows: as large as it can be, with one blank pin all round.
+ */
+function outlines(page, { cols, rows }) {
+  return page.evaluate(
+    ([cols, rows]) => {
+      const svg = [...document.querySelectorAll('.svg-prep-result-pane svg')].find((one) => one.checkVisibility());
+      const shapes = [...svg.querySelectorAll('.svg-prep-hit-path')];
+      const boxes = shapes.map((shape) => shape.getBBox());
+      const left = Math.min(...boxes.map(({ x }) => x));
+      const top = Math.min(...boxes.map(({ y }) => y));
+      const right = Math.max(...boxes.map(({ x, width }) => x + width));
+      const bottom = Math.max(...boxes.map(({ y, height }) => y + height));
+      const pin = Math.max((right - left) / (cols - 2), (bottom - top) / (rows - 2));
+      const at = (value, from, to, count) => Math.floor((value - (from + to) / 2) / pin + count / 2);
+      const found = {};
+      for (const shape of shapes) {
+        const pins = new Set();
+        for (let walked = 0; walked <= shape.getTotalLength(); walked += pin / 4) {
+          const { x, y } = shape.getPointAtLength(walked);
+          pins.add([at(x, left, right, cols), at(y, top, bottom, rows)].join());
+        }
+        found[shape.dataset.index] = [...pins].map((key) => key.split(',').map(Number));
+      }
+      return found;
+    },
+    [cols, rows]
+  );
+}
+
+const around = ([x, y]) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [x + dx, y + dy]));
+/** How much of an outline has a pin up on it or right beside it, from 0 to 1. */
+const share = (pins, outline) =>
+  outline.filter((pin) => around(pin).some(([x, y]) => pins[y]?.[x] === '#')).length / outline.length;
+const upCount = (pins) => pins.join('').replaceAll('.', '').length;
+
+/** Waits until the pins have stood for a while, by default for longer than a pulse lets them. */
+const atRest = (display, { moves }, ms = moves + FEEL + 1000) =>
+  expect.poll(display.quietFor, { timeout: 60000 }).toBeGreaterThan(ms);
+
+/**
+ * Holds the pins against the shapes that should be up, by their rows.
+ * @returns {{notUp: number[], elsewhere: number}} The rows whose outline is not all
+ *   there, and how many pins are up where none of these shapes is
+ */
+function against(pins, shapes, indexes) {
+  const near = new Set(
+    indexes
+      .flatMap((index) => shapes[index])
+      .flatMap(around)
+      .map(String)
+  );
+  const up = pins.flatMap((line, y) => [...line].flatMap((pin, x) => (pin === '#' ? [`${x},${y}`] : [])));
+  return {
+    notUp: indexes.filter((index) => share(pins, shapes[index]) < 1),
+    elsewhere: up.filter((pin) => !near.has(pin)).length,
+  };
+}
+const JUST_THESE = { notUp: [], elsewhere: 0 };
+
+for (const kind of [DOT_PAD, MONARCH]) {
+  const { name, rows } = kind;
+  test(`a ${name} has the shapes that are up, moves the one a person is on, and lowers it when it is Off`, async ({
+    page,
+  }) => {
+    const display = await kind.pretend(page);
+    const asked = [];
+    page.on('request', (request) => DISPLAY_CODE.test(request.url()) && asked.push(request.url()));
+    let shapes;
+    let whole;
+
+    await test.step('connecting puts every outline that is On or Cut out on the pins', async () => {
+      await openDoor(page);
+      shapes = await outlines(page, kind);
+      await row(page, PAGE).getByRole('radio', { name: 'Cut out' }).check();
+      await said(page, 'Preview updated: 6 on, 1 cut out.');
+      expect(asked, 'the code of the display waits until its section opens').toEqual([]);
+      await expectHeard(page, () => connect(page, name), [
+        `Connecting to the ${name}.`,
+        `${name} connected. 7 shapes are up. Lift your hands each time the pins move.`,
+      ]);
+      expect(asked).not.toEqual([]);
+      await expect.poll(async () => against(await display.pins(), shapes, ALL)).toEqual(JUST_THESE);
+      whole = await display.pins();
+      expect(whole[0] + whole[rows - 1], 'one blank pin above and below').not.toContain('#');
+    });
+
+    let without;
+    await test.step('the shape a person comes to goes down and up again, and no other', async () => {
+      await display.forget();
+      await expectHeard(page, () => row(page, FEATHER).focus(), []);
+      await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
+      const [down, up] = await display.felt();
+      expect(against(down, shapes, ALL).notUp).toEqual([FEATHER]);
+      expect(up).toEqual(whole);
+      without = down;
+    });
+
+    await test.step('turned Off it goes down and stays down, and Undo brings it back', async () => {
+      await page.keyboard.press('Tab');
+      await expectHeard(page, () => page.keyboard.press('ArrowLeft'), ['Preview updated: 5 on, 1 cut out.']);
+      await expect.poll(display.pins, { timeout: 15000 }).toEqual(without);
+      await display.forget();
+      await atRest(display, kind);
+      for (const { pins } of await display.pictures()) expect(pins).toEqual(without);
+      await expectHeard(page, () => page.keyboard.press('Control+z'), [
+        'Undone: Path 4 set to Off.',
+        'Preview updated: 6 on, 1 cut out.',
+      ]);
+      await expect.poll(display.pins, { timeout: 15000 }).toEqual(whole);
+    });
+
+    await test.step('a link that breaks is made again, with the same shapes', async () => {
+      await control(page, 'Hold still').click();
+      await atRest(display, kind, kind.moves + 500);
+      await expectHeard(page, display.drop, [
+        `The ${name} stopped answering. Trying again.`,
+        `${name} connected again.`,
+      ]);
+      await expect.poll(async () => against(await display.pins(), shapes, ALL).notUp, { timeout: 15000 }).toEqual([]);
+      expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
+    });
+
+    await test.step('Disconnect lowers every pin, and nothing connects by itself after that', async () => {
+      await expectHeard(page, () => control(page, 'Disconnect').click(), [`${name} disconnected. All pins are down.`]);
+      await expect(control(page, `Connect a ${name}`)).toBeFocused();
+      expect(upCount(await display.pins())).toBe(0);
+      expect(await display.state()).toEqual({ isOpen: false, lists: 1, bad: 0 });
+
+      await openDoor(page);
+      await section(page).locator('summary').click();
+      await expect(control(page, `Connect a ${name}`)).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(await display.state()).toEqual({ isOpen: false, lists: 0, bad: 0 });
+    });
+  });
+}
+
+test('an editor that closes leaves every pin down, and the next drawing comes up by itself', async ({ page }) => {
+  const display = await pretendDotPad(page);
+  await openDoor(page);
+  const shapes = await outlines(page, DOT_PAD);
+  await connect(page, DOT_PAD.name);
+  const upNow = async () => against(await display.pins(), shapes, BIRD_ALONE);
+
+  // A walk through the picture moves the shape that it names.
+  await page.locator('.svg-prep-result-pane:visible').focus();
+  await expectHeard(page, () => page.keyboard.press('End'), ['Path 7, On.']);
+  await expect.poll(upNow, { timeout: 15000 }).toEqual({ notUp: [6], elsewhere: 0 });
+
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.poll(async () => upCount(await display.pins()), { timeout: 15000 }).toBe(0);
+  await display.forget();
+  await atRest(display, DOT_PAD);
+  for (const { pins } of await display.pictures()) expect(upCount(pins)).toBe(0);
+  expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
+
+  await page.locator('#svgEditFileInput').setInputFiles(BIRD);
+  await expect.poll(upNow, { timeout: 30000 }).toEqual(JUST_THESE);
+  expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
+});
+
+test('a charm keeps its shapes on the pins while the Customizer changes, and its next editor takes them over', async ({
+  page,
+}) => {
+  const display = await pretendMonarch(page);
+  await openCharm(page);
+  await connect(page, MONARCH.name);
+  const shapes = await outlines(page, MONARCH);
+  await expect
+    .poll(async () => against(await display.pins(), shapes, BIRD_ALONE), { timeout: 15000 })
+    .toEqual(JUST_THESE);
+
+  await test.step('another value', async () => {
+    await display.forget();
+    const depth = page.locator('#param-engrave_depth');
+    const before = await depth.inputValue();
+    await depth.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(depth).not.toHaveValue(before);
+    await expect(page.locator('.preview-state-indicator')).not.toHaveClass(/state-current/);
+    await previewSettled(page);
+    expect(await display.pictures()).toEqual([]);
+    expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
+  });
+
+  await test.step('another drawing, after a reset', async () => {
+    await page.locator('#resetAllBtn').click();
+    await page.getByRole('button', { name: 'Reset', exact: true }).last().click();
+    await page.setInputFiles('#param-design_file', TWO_PAPERS);
+    await expect(row(page, 3)).toHaveAccessibleName(/^Path 4,/, { timeout: 60000 });
+    await expect(section(page)).toHaveAttribute('open', '');
+    const next = await outlines(page, MONARCH);
+    await expect
+      .poll(async () => against(await display.pins(), next, [0, 1, 2, 3]), { timeout: 15000 })
+      .toEqual(JUST_THESE);
+    for (const { pins } of await display.pictures()) expect(upCount(pins), 'no blank picture in between').not.toBe(0);
+    expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
+  });
+});
+
+test('the section says once when its code does not load, and leaves it there to be read', async ({ page }) => {
+  await pretendDotPad(page);
+  // On a built site, the copy for offline use would answer.
+  await page.addInitScript(() => delete Navigator.prototype.serviceWorker);
+  await page.route(DISPLAY_CODE, (route) => route.abort());
+  await openDoor(page);
+  await expectHeard(page, () => section(page).locator('summary').click(), [NOT_LOADED]);
+  await expect(section(page).getByText(NOT_LOADED)).toBeVisible();
+});
+
+test('the section is not there while it is not turned on', async ({ page }) => {
+  await openDoor(page, '/');
+  await expect(page.locator('.drawing-editor-section')).not.toHaveCount(0);
+  await expect(page.locator('details[data-section="dots"]')).toHaveCount(0);
+});

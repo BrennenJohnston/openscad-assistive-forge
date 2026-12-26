@@ -338,7 +338,7 @@ describe('connecting', () => {
     editor.panel.close();
     page.displays['dot-pad'].choose();
     await run(5000);
-    expect(page.displays['dot-pad'].sent).toEqual(['0 nothing whole']);
+    expect(page.displays['dot-pad'].sent).toEqual(['400 nothing whole']);
     expect(editor.said).toEqual(['Connecting to the Dot Pad.']);
   });
 
@@ -613,7 +613,7 @@ describe('an editor that opens and closes', () => {
     const pad = await editor.connect();
     editor.panel.close();
     await run(5000);
-    expect(pad.sent).toEqual(['0 nothing whole']);
+    expect(pad.sent).toEqual(['400 nothing whole']);
     expect(page.isConnected()).toBe(true);
     start = Date.now();
     pad.sent.length = 0;

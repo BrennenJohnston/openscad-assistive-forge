@@ -204,6 +204,20 @@ export const FLAGS = {
     userConfigurable: true,
     killSwitch: false,
   },
+  // Off until it has been felt on both displays. ?flag_dot_display=true
+  // shows it.
+  dot_display: {
+    id: 'dot_display',
+    name: 'Braille Dot Display',
+    description:
+      "Feel the drawing editor's shapes on a Dot Pad or a Monarch, from its " +
+      'Braille dot display section',
+    default: false,
+    rollout: 0,
+    userConfigurable: true,
+    killSwitch: false,
+    requires: ['svg_preparer'],
+  },
   // Persistent two-way sync with a folder on disk via the File System
   // Access API (Chromium only). The file-change watcher and the write-back
   // below extend this.

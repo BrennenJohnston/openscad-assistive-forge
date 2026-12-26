@@ -1,0 +1,319 @@
+/**
+ * The braille dot display's section in the drawing editor: when it is there, when its
+ * code is asked for, and which editor's shapes the pins have. The controls themselves
+ * have their own tests, so a pretend panel stands in for them here.
+ *
+ * @license GPL-3.0-or-later
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analyzeSvg } from '../../src/js/svg-preparer.js';
+
+const PANEL = '../../src/js/dot-display/panel.js';
+const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const THREE =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
+  '<circle cx="50" cy="50" r="10" fill="black"/>' +
+  '<circle cx="90" cy="50" r="10" fill="black"/>' +
+  '<circle cx="130" cy="50" r="10" fill="black"/>' +
+  '</svg>';
+const NOT_LOADED =
+  'Part of the app did not load, so the braille dot display is not available. Check your connection, then reload the page.';
+
+/** What the page asked of the display's code: how often, and of which panels. */
+let asked;
+let mounted;
+let isConnected;
+/** Lets the code arrive. Until then it is on its way. */
+let arrive;
+let surface;
+let createDrawingEditor;
+
+const settled = () => new Promise((done) => setTimeout(done, 20));
+
+/** Each test has a page of its own, because the code is kept for as long as one is open. */
+async function loadPage({ flag = true, fails = false, breaks = false, waits = false } = {}) {
+  vi.resetModules();
+  [asked, mounted, isConnected] = [0, [], false];
+  vi.doMock(PANEL, async () => {
+    asked++;
+    if (waits) await new Promise((done) => (arrive = done));
+    if (fails) throw new TypeError('Failed to fetch dynamically imported module: panel.js');
+    return {
+      isConnected: () => isConnected,
+      mountPanel: (parts) => {
+        if (breaks) throw new Error('No controls');
+        const calls = [];
+        const panel = { parts, calls, isOpen: false, answer: null };
+        panel.open = () => calls.push('open') && (panel.isOpen = true);
+        panel.close = () => calls.push('close') && (panel.isOpen = false);
+        panel.destroy = () => calls.push('destroy');
+        panel.onPictureState = (reason, rows) => {
+          calls.push([reason, ...rows]);
+          return panel.answer;
+        };
+        mounted.push(panel);
+        return panel;
+      },
+    };
+  });
+  const { setUserPreference } = await import('../../src/js/feature-flags.js');
+  if (flag) setUserPreference('dot_display', true);
+  ({ createDrawingEditor } = await import('../../src/js/drawing-editor/surface.js'));
+}
+
+const make = (options = {}) => createDrawingEditor({ surfaceEl: surface, announce: vi.fn(), ...options });
+
+const openOn = (editor, options = {}) => editor.open(THREE, analyzeSvg(THREE), { purpose: 'relief', ...options });
+
+const cropFirst = {
+  startInCropView: true,
+  onCrop: () => {},
+  pictureHref: PICTURE,
+  pictureBox: { x: 0, y: 0, width: 800, height: 600 },
+};
+
+const section = () => surface.querySelector('details[data-section="dots"]');
+const status = () => surface.querySelector('.drawing-editor-status').textContent;
+
+async function openSection() {
+  section().open = true;
+  await settled();
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  surface = document.createElement('div');
+  surface.id = 'drawingEditorSurface';
+  surface.hidden = true;
+  document.body.append(surface);
+});
+
+afterEach(() => {
+  vi.doUnmock(PANEL);
+  document.body.innerHTML = '';
+});
+
+describe('the section', () => {
+  it('stands below the shapes, closed, under its own name', async () => {
+    await loadPage();
+    openOn(make());
+    const names = [...surface.querySelectorAll('details.drawing-editor-section')];
+    expect(names.map((one) => one.dataset.section)).toEqual(['colours', 'regions', 'dots', 'plates', 'warnings']);
+    expect(section().open).toBe(false);
+    expect(section().hidden).toBe(false);
+    expect(section().querySelector('summary').textContent).toBe('Braille dot display');
+  });
+
+  it('is not there without the flag', async () => {
+    await loadPage({ flag: false });
+    openOn(make());
+    expect(section()).toBeNull();
+  });
+
+  it.each(['map', 'stencil'])('is not for a %s', async (purpose) => {
+    await loadPage();
+    openOn(make(), { purpose });
+    expect(section().hidden).toBe(true);
+  });
+});
+
+describe('the code of the display', () => {
+  it('is asked for when a person opens the section, and not before', async () => {
+    await loadPage();
+    openOn(make());
+    await settled();
+    expect(asked).toBe(0);
+    await openSection();
+    expect(asked).toBe(1);
+  });
+
+  it('puts the controls into the section and gives them the shapes and the voice of this editor', async () => {
+    await loadPage();
+    const editor = make();
+    openOn(editor);
+    await openSection();
+    expect(mounted).toHaveLength(1);
+    const [{ parts, calls }] = mounted;
+    expect(calls).toEqual(['open']);
+    expect(parts.host.closest('details')).toBe(section());
+    expect(parts.workspace).toBe(editor._workspace);
+    parts.say('Dot Pad connected.');
+    expect(status()).toBe('Dot Pad connected.');
+  });
+
+  it('says once what it means when it does not load, and leaves it to be read', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await loadPage({ fails: true });
+    const editor = make();
+    openOn(editor);
+    await openSection();
+    expect(status()).toBe(NOT_LOADED);
+    expect(section().querySelector('.drawing-editor-section-body').textContent).toBe(NOT_LOADED);
+    expect(error).toHaveBeenCalledTimes(1);
+
+    editor.say('Something else.');
+    section().open = false;
+    await settled();
+    await openSection();
+    expect(status()).toBe('Something else.');
+    expect(section().querySelector('.drawing-editor-section-body').textContent).toBe(NOT_LOADED);
+    openOn(editor);
+    expect(editor.isOpen()).toBe(true);
+    error.mockRestore();
+  });
+
+  it('says the same when the controls cannot be made', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await loadPage({ breaks: true });
+    openOn(make());
+    await openSection();
+    expect(status()).toBe(NOT_LOADED);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it('that arrives after the editor has closed waits for the next drawing', async () => {
+    await loadPage({ waits: true });
+    const editor = make();
+    openOn(editor);
+    await openSection();
+    editor.close();
+    arrive();
+    await settled();
+    expect(mounted).toHaveLength(0);
+    openOn(editor);
+    expect(mounted).toHaveLength(1);
+    expect(mounted[0].calls).toEqual(['open']);
+  });
+
+  it('that arrives when the editor waits for a picture does nothing yet', async () => {
+    await loadPage({ waits: true });
+    const editor = make();
+    openOn(editor);
+    await openSection();
+    editor.close();
+    editor.openEmpty({ sentence: 'Choose a picture.' });
+    arrive();
+    await settled();
+    expect(mounted).toHaveLength(0);
+  });
+});
+
+describe('the pins have the shapes of an editor', () => {
+  let editor;
+  let panel;
+  beforeEach(async () => {
+    await loadPage();
+    editor = make();
+    openOn(editor);
+    await openSection();
+    [panel] = mounted;
+  });
+
+  it('until it closes, and again when it opens', () => {
+    editor.close();
+    expect(panel.isOpen).toBe(false);
+    openOn(editor);
+    expect(panel.isOpen).toBe(true);
+    expect(mounted).toHaveLength(1);
+  });
+
+  it('until it is dismissed', () => {
+    editor.dismiss();
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('through another trace of the same picture', () => {
+    openOn(editor);
+    expect(panel.isOpen).toBe(true);
+    expect(panel.calls).not.toContain('close');
+    expect(mounted).toHaveLength(1);
+  });
+
+  it('until its drawing makes way for a picture to be cropped', () => {
+    openOn(editor, cropFirst);
+    expect(panel.isOpen).toBe(false);
+    openOn(editor);
+    expect(panel.isOpen).toBe(true);
+  });
+
+  it.each(['map', 'stencil'])('until the same editor opens on a %s', (purpose) => {
+    openOn(editor, { purpose });
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('until it is taken away', () => {
+    editor.destroy();
+    expect(panel.isOpen).toBe(false);
+    expect(panel.calls.at(-1)).toBe('destroy');
+  });
+
+  it('and hear what a person does in its list', () => {
+    panel.calls.length = 0;
+    surface.querySelectorAll('.svg-prep-object')[1].focus();
+    expect(panel.calls).toEqual([['focus', 1]]);
+  });
+
+  it('and can add a sentence to the name of a shape that a person walks to', () => {
+    const pane = surface.querySelector('.svg-prep-result-pane');
+    const walk = (key) => pane.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    panel.answer = 'More to the left.';
+    walk('Home');
+    expect(status()).toBe(`${surface.querySelector('.svg-prep-object').getAttribute('aria-label')}. More to the left.`);
+    panel.answer = null;
+    walk('End');
+    expect(status()).toBe(`${[...surface.querySelectorAll('.svg-prep-object')].at(-1).getAttribute('aria-label')}.`);
+  });
+});
+
+describe('an editor that is made later', () => {
+  let first;
+  /** The Customizer builds its editor anew: the old one goes, and the next one opens. */
+  async function anew() {
+    first.destroy();
+    const next = make();
+    openOn(next);
+    await settled();
+    return next;
+  }
+  beforeEach(async () => {
+    await loadPage();
+    first = make();
+    openOn(first);
+    await openSection();
+  });
+
+  it('takes the display over at once, with its section open', async () => {
+    isConnected = true;
+    await anew();
+    expect(asked).toBe(1);
+    expect(mounted).toHaveLength(2);
+    expect(mounted[1].isOpen).toBe(true);
+    expect(section().open).toBe(true);
+  });
+
+  it('leaves its section closed when no display is connected', async () => {
+    await anew();
+    expect(section().open).toBe(false);
+  });
+
+  it('leaves its section closed after a person closed it, whatever it opens on next', async () => {
+    isConnected = true;
+    const second = await anew();
+    section().open = false;
+    openOn(second);
+    await settled();
+    expect(section().open).toBe(false);
+    expect(mounted[1].isOpen).toBe(true);
+  });
+
+  it('does not ask for the display when the flag is off by then', async () => {
+    isConnected = true;
+    const { setUserPreference } = await import('../../src/js/feature-flags.js');
+    setUserPreference('dot_display', false);
+    await anew();
+    expect(section()).toBeNull();
+    expect(mounted).toHaveLength(1);
+  });
+});
