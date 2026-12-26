@@ -319,6 +319,9 @@ export const STORAGE_KEY_JOYCON = getAppPrefKey('joycon');
 // A person's own named controller presets (Keys > Controller), each a
 // copy of the app's table.
 export const STORAGE_KEY_GAMEPAD_PRESETS = getAppPrefKey('gamepad-presets');
+// How long the pins of a braille dot display stand before they move again, in
+// ms (Time to feel, in the drawing editor).
+export const STORAGE_KEY_DOT_DISPLAY_FEEL = getAppPrefKey('dot-display-feel');
 
 // --- Preview settings (preview.js) ---
 export const STORAGE_KEY_MEASUREMENTS = getAppPrefKey('measurements');

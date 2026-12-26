@@ -53,6 +53,8 @@
 
 import { createSvgPrepWorkspace } from '../svg-preparer-workspace.js';
 import { createDocumentFocusTrap, disableKeepingFocus } from '../focus-trap.js';
+import { isEnabled } from '../feature-flags.js';
+import { NOT_DONE, partNotLoaded } from '../part-not-loaded.js';
 import { parseSvgElements, classifyElements } from '../svg-preparer.js';
 import { boundsOf } from '../svg-nesting.js';
 import { EDITOR_STRINGS as S } from './strings.js';
@@ -98,10 +100,16 @@ function loadEngine() {
   return enginePromise;
 }
 
+/**
+ * The code of the braille dot display, loaded when a person first opens its
+ * section. Every editor after that asks it whether the page has a display.
+ */
+let dotDisplay = null;
+
 /** Two editors can be on one page (the preview's and the door's). */
 let instances = 0;
 
-const SECTION_ORDER = ['colours', 'regions', 'plates', 'warnings'];
+const SECTION_ORDER = ['colours', 'regions', 'dots', 'plates', 'warnings'];
 
 /**
  * The width at or below which the side panel is a full-width drawer.
@@ -602,7 +610,10 @@ export function createDrawingEditor({
     plates: section('plates', S.sectionPlates),
     warnings: section('warnings', S.sectionWarnings),
   };
-  for (const key of SECTION_ORDER) panel.appendChild(sections[key].details);
+  if (isEnabled('dot_display')) sections.dots = section('dots', S.sectionDots);
+  for (const key of SECTION_ORDER) {
+    if (sections[key]) panel.appendChild(sections[key].details);
+  }
 
   const backToToolbar = document.createElement('a');
   backToToolbar.className = 'drawing-editor-skip';
@@ -1318,6 +1329,42 @@ export function createDrawingEditor({
     el.count.textContent = n === null || n === undefined ? '' : String(n);
   };
 
+  // ── The braille dot display ────────────────────────────────────────────
+  let dots = null;
+
+  /** The pins have a charm's or a logo's shapes, for as long as they are here. */
+  function syncDots() {
+    if (!dotDisplay || !sections.dots) return;
+    if (!isOpen || empty || cropFirst || purpose !== 'relief') {
+      dots?.close();
+      return;
+    }
+    if (!dots) {
+      const { details, content: host } = sections.dots;
+      dots = dotDisplay.mountPanel({ host, workspace, say });
+      // Connected in the editor before this one, whose section stood open.
+      if (dotDisplay.isConnected()) details.open = true;
+    }
+    dots.open();
+  }
+
+  sections.dots?.details.addEventListener(
+    'toggle',
+    async () => {
+      try {
+        dotDisplay ??= await import('../dot-display/panel.js');
+        // The editor can be closed by now, or open on something else.
+        syncDots();
+      } catch (err) {
+        console.error('[Drawing editor] the dot display did not load:', err);
+        const sentence = partNotLoaded(NOT_DONE.dotDisplay);
+        sections.dots.content.textContent = sentence;
+        say(sentence);
+      }
+    },
+    { once: true }
+  );
+
   // ── The width beside the Customizer column ─────────────────────────────
   // On a short screen the Customizer may stand open as a column at the
   // left, and the editor in the rest of the width cannot hold its header
@@ -1376,6 +1423,7 @@ export function createDrawingEditor({
       trap = null;
     }
     workspace.close();
+    syncDots();
     if (cropPanel.isOpen()) {
       cropPanel.close();
       leaveCropView();
@@ -1614,9 +1662,12 @@ export function createDrawingEditor({
         onHistoryChange: () => updateHistoryButtons(),
         // The arrow keys' walk says where it is, as the canvas's does. The
         // status line only: a polite region reads its own changes.
-        onPictureWalk: (row) => {
-          status.textContent = `${row?.getAttribute('aria-label') || ''}.`;
+        onPictureWalk: (row, extra) => {
+          const name = `${row?.getAttribute('aria-label') || ''}.`;
+          status.textContent = extra ? `${name} ${extra}` : name;
         },
+        onPictureState: (reason, changed) =>
+          dots?.onPictureState(reason, changed) ?? null,
         onApply: (...args) => finish('onApply', ...args),
         onKeepOriginal: (...args) => finish('onKeepOriginal', ...args),
       });
@@ -1675,6 +1726,7 @@ export function createDrawingEditor({
         );
       }
     }
+    syncDots();
 
     // The crop view's first row is where a Crop first opening lands.
     const cropTop = cropPanel.element.querySelector(
@@ -1836,6 +1888,7 @@ export function createDrawingEditor({
     setPanel(!stencil && !panelIsDrawer() && !shortScreen);
     sections.colours.details.hidden = !stencil;
     sections.plates.details.hidden = !stencil;
+    if (sections.dots) sections.dots.details.hidden = stencil || map;
     regionsBlock.hidden = !stencil;
     shapesBlock.hidden = stencil;
     classHeading.hidden = !map;
@@ -4561,6 +4614,7 @@ export function createDrawingEditor({
     redo,
     destroy: () => {
       dismissSurface();
+      dots?.destroy();
       rowsObserver?.disconnect();
       canvas.destroy();
       workspace.destroy();

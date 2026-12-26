@@ -1,0 +1,707 @@
+/**
+ * Whole pictures on the pins of a braille dot display: one height is the area
+ * the app prints from, the shape a person is on moves and nothing else does, and
+ * its mark at rest can be found.
+ *
+ * @license GPL-3.0-or-later
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createPictures } from '../../src/js/dot-display/pictures.js';
+import {
+  boxAround,
+  cropped,
+  outlineOf,
+  pinWindow,
+  raisePins,
+  spansOf,
+} from '../../src/js/dot-display/pins.js';
+import {
+  classifyElements,
+  flattenLayers,
+  isCompoundOnly,
+  parseSvgElements,
+  readLayerFile,
+} from '../../src/js/svg-preparer.js';
+import { flattenWithRings } from '../../src/js/flatten-rings.js';
+import * as ringEngine from '../../src/js/ring-geometry.js';
+
+const { ringsFromPathData } = ringEngine;
+
+/** How often some functions were called, and modules that count it. */
+const calls = vi.hoisted(() => ({}));
+const counting = vi.hoisted(() => (...names) => async (original) => {
+  const real = await original();
+  const counted = names.map((name) => [
+    name,
+    (...args) => {
+      calls[name] = (calls[name] || 0) + 1;
+      return real[name](...args);
+    },
+  ]);
+  return { ...real, ...Object.fromEntries(counted) };
+});
+vi.mock('../../src/js/ring-geometry.js', counting('ringsFromPathData'));
+vi.mock('../../src/js/svg-nesting.js', counting('buildNestingTree', 'pointInPolygon'));
+vi.mock('../../src/js/dot-display/pins.js', counting('spansOf'));
+const callsOf = (name, work) => {
+  calls[name] = 0;
+  work();
+  return calls[name];
+};
+
+const ON = 'foreground';
+const CUT = 'hole';
+const OFF = 'ignore';
+const GRIDS = [
+  { cols: 60, rows: 40 },
+  { cols: 96, rows: 36 },
+];
+/** A small window where one unit of the drawing is one pin. */
+const WIN = { x: 0, y: 0, pinsPerUnit: 1, cols: 16, rows: 11 };
+
+const rect = (x, y, w, h) => `M${x} ${y} h${w} v${h} h${-w} Z`;
+/** A state from one [role, path, layer] for each row. */
+const stateOf = (...rows) => ({
+  traced: false,
+  shapes: rows.map(([role, pathData, layer], index) => ({ index, role, layer, pathData })),
+});
+const withRole = (state, index, role) => ({
+  ...state,
+  shapes: state.shapes.map((shape) => (shape.index === index ? { ...shape, role } : shape)),
+});
+
+const count = (pins) => pins.reduce((sum, pin) => sum + pin, 0);
+const differing = (a, b) => [...a.keys()].filter((at) => a[at] !== b[at]);
+/** Pictures side by side as text, so that they can be read. */
+const seen = (win, ...pictures) =>
+  Array.from({ length: win.rows }, (_, row) =>
+    pictures
+      .map((pins) =>
+        Array.from(pins.slice(row * win.cols, (row + 1) * win.cols), (pin) => (pin ? 'O' : '.')).join('')
+      )
+      .join('  ')
+  );
+
+/** One shape by itself, from the functions that have tests of their own. */
+const raisedBy = (rings, win) => raisePins(spansOf(rings, win), win);
+const areaOf = ({ pathData }, win) => cropped(raisedBy(ringsFromPathData(pathData), win), win);
+const lineOf = ({ pathData }, win) => outlineOf(raisedBy(ringsFromPathData(pathData), win), win, false);
+
+const TRACED = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0
+  H100 V100 H0 Z M10 10 H90 V90 H10 Z M40 40 H60 V60 H40 Z"/></svg>`;
+const DRAWINGS = [
+  'bird-drawing.svg',
+  'class-styled-strokes.svg',
+  'nested-squares.svg',
+  'two-papers.svg',
+  'create-logo-colors-trace.svg',
+];
+const elementsOf = (svg) => classifyElements(parseSvgElements(svg));
+const readDrawing = (name) => elementsOf(readFileSync(resolve('tests/fixtures/svg-edit', name), 'utf8'));
+const inThreeLayers = (elements) => ({
+  traced: isCompoundOnly(elements),
+  shapes: elements.map(({ role, pathData }, index) => ({ index, role, layer: (index % 3) + 1, pathData })),
+});
+
+/** A few rows of a long drawing, to stand for all of them. */
+const someOf = ({ shapes }) => shapes.filter((_, i) => i < 8 || i % 10 === 0);
+
+/** What each of the app's three layer files covers, as rings. */
+function layerFiles(elements, state) {
+  const files = flattenLayers(
+    elements.map((element, i) => ({ ...element, role: state.shapes[i].role })),
+    state.shapes.map(({ layer }) => layer),
+    3,
+    { viewBox: '0 0 100 100' },
+    null,
+    {
+      compound: state.traced,
+      flattenRegion: (shapes, meta) => flattenWithRings(ringEngine, shapes, meta),
+    }
+  );
+  return files.map((file) => (file ? ringsFromPathData(readLayerFile(file).pathData) : []));
+}
+
+/** The whole drawing on both displays, and two closer looks at it. */
+function windowsOf(box) {
+  const look = (zoom, across, down) => ({
+    x: box.x + (box.w - box.w / zoom) * across,
+    y: box.y + (box.h - box.h / zoom) * down,
+    w: box.w / zoom,
+    h: box.h / zoom,
+  });
+  return [box, look(3, 0.5, 0.5), look(4, 0.1, 0.8)].flatMap((view) =>
+    GRIDS.map((grid) => pinWindow(view, grid, box))
+  );
+}
+
+/** The windows and heights where the pins are not what the files cover. */
+function unlikeTheFiles(pictures, elements, state) {
+  const files = layerFiles(elements, state);
+  return windowsOf(pictures.boxOf(state)).flatMap((win, look) =>
+    [1, 2, 3].filter((layer) => {
+      const theirs = cropped(raisedBy(files[layer - 1], win), win);
+      return differing(pictures.oneHeight(state, layer, win), theirs).length > 0;
+    }).map((layer) => ({ look, layer }))
+  );
+}
+
+describe('every shape as an outline', () => {
+  it('draws what is On or Cut out, fills what is small, and leaves out what is Off', () => {
+    const state = stateOf(
+      [ON, rect(1, 1, 6, 5)],
+      [CUT, rect(9, 1, 6, 5)],
+      [OFF, rect(1, 7, 6, 4)],
+      [ON, rect(9, 7, 3, 3)],
+      [ON, rect(13, 7, 2.5, 4)]
+    );
+    expect(seen(WIN, createPictures().allShapes(state, WIN))).toEqual([
+      '................',
+      '.OOOOOO..OOOOOO.',
+      '.O....O..O....O.',
+      '.O....O..O....O.',
+      '.O....O..O....O.',
+      '.OOOOOO..OOOOOO.',
+      '................',
+      '.........OOO.OO.',
+      '.........OOO.OO.',
+      '.........OOO.OO.',
+      '.............OO.',
+    ]);
+  });
+
+  it('does not fill a large shape of which only a strip is in view', () => {
+    const state = stateOf([ON, rect(-30, 2, 32.5, 6)]);
+    expect(count(createPictures().allShapes(state, WIN))).toBe(2 + 2 + 4);
+  });
+
+  it('changes only the pins of the shape that is turned Off', () => {
+    const pictures = createPictures();
+    const moved = [];
+    for (const name of DRAWINGS) {
+      const state = inThreeLayers(readDrawing(name));
+      for (const win of windowsOf(pictures.boxOf(state)).slice(0, 3)) {
+        const before = pictures.allShapes(state, win);
+        for (const shape of someOf(state)) {
+          const after = pictures.allShapes(withRole(state, shape.index, OFF), win);
+          const own = areaOf(shape, win);
+          if (differing(before, after).some((at) => !own[at])) moved.push([name, shape.index]);
+        }
+      }
+    }
+    expect(moved).toEqual([]);
+  });
+});
+
+describe('one height', () => {
+  it('is the area of the layer files, pin for pin', () => {
+    const pictures = createPictures();
+    for (const name of DRAWINGS) {
+      const elements = readDrawing(name);
+      expect(unlikeTheFiles(pictures, elements, inThreeLayers(elements)), name).toEqual([]);
+    }
+  });
+
+  it('follows a traced drawing in every way of giving its rows a layer or Off', () => {
+    const pictures = createPictures();
+    const elements = elementsOf(TRACED);
+    const state = inThreeLayers(elements);
+    expect(state.traced).toBe(true);
+    const wrong = [];
+    for (let way = 0; way < 64; way++) {
+      const shapes = state.shapes.map((shape, i) => {
+        const layer = Math.floor(way / 4 ** i) % 4;
+        // Its role is no help: what is solid follows from the rows round it.
+        return { ...shape, layer: layer || 1, role: layer ? [ON, CUT][(way + i) % 2] : OFF };
+      });
+      if (unlikeTheFiles(pictures, elements, { traced: true, shapes }).length) wrong.push(way);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('rounds an ordinary drawing and takes a traced one as it is, like the files', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(0.5004, 1, 4, 1), 1]);
+    for (const [traced, row] of [
+      [false, 'OOOO............'],
+      [true, '.OOOO...........'],
+      [false, 'OOOO............'],
+    ]) {
+      const drawing = { ...state, traced };
+      const file = cropped(raisedBy(layerFiles(state.shapes, drawing)[0], WIN), WIN);
+      expect(seen(WIN, file)[1]).toBe(row);
+      expect(seen(WIN, pictures.oneHeight(drawing, 1, WIN))).toEqual(seen(WIN, file));
+    }
+  });
+
+  it('is blank in a close look into a hole, and where nothing is On', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(0, 0, 40, 40)], [CUT, rect(10, 10, 20, 20)]);
+    const inTheHole = { ...WIN, x: 12, y: 14 };
+    expect(count(pictures.oneHeight(state, 1, inTheHole))).toBe(0);
+    expect(count(pictures.oneHeight(withRole(state, 0, OFF), 1, inTheHole))).toBe(0);
+  });
+
+  it('leaves out a page, and any other cut that would leave nothing, as the file does', () => {
+    const page = [CUT, rect(0, 0, 16, 11)];
+    const slope = [CUT, 'M0 0 H16 L0 11 Z'];
+    // Numbers whose last digits do not add up: 0.351 + (15.001 - 0.351) is less.
+    const odd = 'M0.351 0.351 H15.001 V10.001 H0.351 Z';
+    const frame = [CUT, `${rect(0, 0, 16, 11)} ${rect(6, 4, 4, 3)}`];
+    const box = [ON, rect(4, 3, 8, 5)];
+    for (const [pins, ...rows] of [
+      [40, page, box],
+      // As large as the page, give or take what the files round.
+      [176, page, [ON, rect(-0.0004, -0.0004, 16.0008, 11.0008)]],
+      [150, [CUT, odd], [ON, odd]],
+      [48, slope, [ON, rect(0, 0, 8, 5.501)]],
+      // A thousandth more on one side is a sliver, and the file keeps only that.
+      [0, page, [ON, rect(0, 0, 16.001, 11)]],
+      [0, page, [ON, 'M2 2 L16.001 5.13 V5.17 L2 9 Z']],
+      // The frame covers every corner of the box, and not its middle.
+      [12, frame, box],
+      // One half of that middle can go, and then the other half is all there is.
+      [6, frame, box, [CUT, rect(6, 4, 2, 3)], [CUT, rect(8, 4, 2, 3)]],
+      // Of two boxes on a page the first can go, and then the second is.
+      [45, page, [ON, rect(1, 1, 5, 9)], [ON, rect(9, 1, 5, 9)], [CUT, rect(0, 0, 7, 11)], [CUT, rect(8, 0, 8, 11)]],
+    ]) {
+      const state = stateOf(...rows.map((row) => [...row, 1]));
+      const ours = createPictures().oneHeight(state, 1, WIN);
+      const file = cropped(raisedBy(layerFiles(state.shapes, state)[0], WIN), WIN);
+      expect(seen(WIN, ours)).toEqual(seen(WIN, file));
+      expect(count(ours)).toBe(pins);
+    }
+  });
+
+  it('looks at a shape twice at most, however many are cut out', () => {
+    const places = Array.from({ length: 60 }, (_, k) => [20 * (k % 10), 20 * Math.floor(k / 10)]);
+    const plate = rect(-9, -9, 218, 138);
+    const holes = [
+      [ON, plate],
+      [CUT, `${plate} ${rect(-5, -5, 210, 130)}`],
+      ...places.map(([x, y]) => [CUT, rect(x, y, 10, 10)]),
+    ];
+    const tiles = places.flatMap(([x, y]) => [
+      [ON, rect(x + 2, y + 2, 10, 10)],
+      [CUT, `${rect(x, y, 14, 14)} ${rect(x + 4, y + 4, 6, 6)}`],
+    ]);
+    for (const rows of [holes, tiles]) {
+      const draw = () => createPictures().oneHeight(stateOf(...rows), 1, WIN);
+      expect(callsOf('spansOf', draw)).toBeLessThanOrEqual(2 * rows.length);
+      // Four corners for each shape at most, and two rings to try them on.
+      expect(callsOf('pointInPolygon', draw)).toBeLessThanOrEqual(8 * rows.length);
+    }
+  });
+
+  it('cuts a page out when the tip of a shape is not on it, as the file does', () => {
+    const page = rect(0, 0, 16, 11);
+    const window = rect(6, 3, 4, 4);
+    for (const [cut, path] of [
+      [page, 'M8 -0.003 L8.1 0.5 L12 9 H4 L7.9 0.5 Z'],
+      [`${page} ${window}`, 'M5 8 H7 L8 6.997 L9 8 H11 V10.05 H5 Z'],
+    ]) {
+      const state = stateOf([CUT, cut, 1], [ON, path, 1]);
+      // Nothing but the tip is left, and it is much too small for a pin.
+      const [left] = layerFiles(state.shapes, state);
+      const { w, h } = boxAround([left]);
+      expect(Math.max(w, h)).toBeLessThan(0.01);
+      expect(count(createPictures().oneHeight(state, 1, WIN))).toBe(0);
+    }
+  });
+
+  it('takes a path that draws nothing for nothing', () => {
+    const pictures = createPictures();
+    for (const role of [ON, CUT]) {
+      const state = stateOf([ON, rect(4, 3, 8, 5)], [role, 'M3 3']);
+      expect(count(pictures.oneHeight(state, 1, WIN))).toBe(40);
+      expect(count(pictures.allShapes(state, WIN))).toBe(22);
+      expect(count(pictures.pulsePair(state, 1, [1], WIN).own)).toBe(0);
+      expect(count(pictures.restMark(state, 1, [1], WIN, 'outline'))).toBe(40);
+    }
+    const nothing = stateOf([ON, 'M3 3'], [CUT, rect(4, 3, 8, 5)]);
+    expect(count(pictures.oneHeight(nothing, 1, WIN))).toBe(0);
+  });
+
+  it('counts a shape without a layer as on the first', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 6, 5)], [ON, rect(8, 1, 6, 5), 2]);
+    expect(count(pictures.oneHeight(state, 1, WIN))).toBe(60);
+    expect(count(pictures.oneHeight(state, 2, WIN))).toBe(30);
+  });
+
+  it('changes only the pins of the shape that is turned Off, or one beside them', () => {
+    // A wall between two holes can be thinner than a pin. It is the pin that its
+    // middle is in, and that can be the next one when a hole beside it goes.
+    const pictures = createPictures();
+    const moved = [];
+    for (const [name, reach] of [
+      ['class-styled-strokes.svg', 0],
+      ['nested-squares.svg', 0],
+      ['create-logo-colors-trace.svg', 1],
+    ]) {
+      const state = inThreeLayers(readDrawing(name));
+      const [win] = windowsOf(pictures.boxOf(state));
+      const before = pictures.oneHeight(state, 1, win);
+      for (const shape of someOf(state)) {
+        const after = pictures.oneHeight(withRole(state, shape.index, OFF), 1, win);
+        const own = areaOf(shape, win);
+        const isOwn = (at) => own[at] || (reach && [1, -1, win.cols, -win.cols].some((by) => own[at + by]));
+        if (!differing(before, after).every(isOwn)) moved.push([name, shape.index]);
+      }
+    }
+    expect(moved).toEqual([]);
+  });
+});
+
+describe('the pair of pictures that moves a shape', () => {
+  it('is the picture with the shape and the one without it, the true one first', () => {
+    const pictures = createPictures();
+    const wrong = [];
+    for (const name of DRAWINGS) {
+      const drawing = inThreeLayers(readDrawing(name));
+      const [win] = windowsOf(pictures.boxOf(drawing));
+      for (const { index } of someOf(drawing)) {
+        const [up, down] = [ON, OFF].map((role) => pictures.allShapes(withRole(drawing, index, role), win));
+        for (const [role, truth, moved] of [[ON, up, down], [CUT, up, down], [OFF, down, up]]) {
+          const { rest, other, own } = pictures.pulsePair(withRole(drawing, index, role), 'all', [index], win);
+          const isRight = [[rest, truth], [other, moved], [own, up.map((pin, at) => pin ^ down[at])]].every(
+            ([ours, theirs]) => !differing(ours, theirs).length
+          );
+          if (!isRight) wrong.push([name, index, role]);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('turns the whole area of a shape in a height, and never another pin', () => {
+    const pictures = createPictures();
+    const wrong = [];
+    for (const name of DRAWINGS) {
+      const state = inThreeLayers(readDrawing(name));
+      const [win] = windowsOf(pictures.boxOf(state));
+      for (const show of [1, 3]) {
+        const truth = pictures.oneHeight(state, show, win);
+        for (const shape of someOf(state)) {
+          const { rest, other, own } = pictures.pulsePair(state, show, [shape.index], win);
+          const changed = differing(rest, other);
+          const upAfter = count(own.map((pin, at) => pin & other[at]));
+          const isRight =
+            !differing(rest, truth).length &&
+            !differing(own, areaOf(shape, win)).length &&
+            changed.every((at) => own[at]) &&
+            changed.length >= count(own) / 2 &&
+            [0, count(own)].includes(upAfter);
+          if (!isRight) wrong.push([name, show, shape.index]);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('lowers the outline of a shape, except where another one shares a pin', () => {
+    const state = stateOf([ON, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)]);
+    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 'all', [0], WIN);
+    expect(seen(WIN, rest, other, own)).toEqual([
+      '................  ................  ................',
+      '.OOOOOOO........  ................  .OOOOOOO........',
+      '.O.....O........  ................  .O.....O........',
+      '.O.....O........  ................  .O.....O........',
+      '.O...OOOOOOOO...  .....OOOOOOOO...  .O..............',
+      '.O...O.O....O...  .....O......O...  .O.....O........',
+      '.OOOOOOO....O...  .....O......O...  .OOOO.OO........',
+      '.....O......O...  .....O......O...  ................',
+      '.....O......O...  .....O......O...  ................',
+      '.....OOOOOOOO...  .....OOOOOOOO...  ................',
+      '................  ................  ................',
+    ]);
+    expect(stillUp).toBe(1);
+  });
+
+  it('raises a shape that is Off, and says how much of it is up without it', () => {
+    const state = stateOf([OFF, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)], [OFF, rect(5, 4, 8, 6)]);
+    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 'all', [0], WIN);
+    expect(count(rest)).toBe(24);
+    expect(count(other)).toBe(24 + 20);
+    expect(count(own)).toBe(20);
+    expect(stillUp).toBeCloseTo(2 / 22);
+    // One that lies on another one's line all the way round stays up.
+    expect(createPictures().pulsePair(state, 'all', [2], WIN).stillUp).toBe(1);
+  });
+
+  it('moves the raised ones of several together, or all of them when all are Off', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 4, 4)], [ON, rect(6, 1, 4, 4)], [OFF, rect(11, 1, 4, 4)], [OFF, rect(1, 6, 4, 4)]);
+    const mixed = pictures.pulsePair(state, 'all', [0, 1, 2], WIN);
+    expect([count(mixed.rest), count(mixed.other), count(mixed.own)]).toEqual([24, 0, 24]);
+    const off = pictures.pulsePair(state, 'all', [2, 3], WIN);
+    expect([count(off.rest), count(off.other), count(off.own)]).toEqual([24, 48, 24]);
+  });
+
+  it('moves a shape in a height even where another one is solid round it', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 14, 9)], [ON, rect(4, 3, 7, 4)]);
+    for (const role of [ON, OFF]) {
+      const { rest, other, own, stillUp } = pictures.pulsePair(withRole(state, 1, role), 1, [1], WIN);
+      expect([count(rest), count(other), count(own), stillUp]).toEqual([126, 98, 28, 1]);
+    }
+  });
+
+  it('fills a Cut out shape in a height, and leaves it blank at rest', () => {
+    const state = stateOf([ON, rect(1, 1, 14, 9)], [CUT, rect(4, 3, 7, 4)]);
+    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 1, [1], WIN);
+    expect([count(rest), count(other), count(own), stillUp]).toEqual([98, 126, 28, 0]);
+  });
+
+  it('treats a shape that is not at the height as one that is Off', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 6, 5), 2], [ON, rect(9, 1, 6, 5), 1]);
+    const alone = pictures.pulsePair(state, 2, [1], WIN);
+    expect([count(alone.rest), count(alone.other), alone.stillUp]).toEqual([30, 60, 0]);
+    const both = pictures.pulsePair(state, 2, [0, 1], WIN);
+    expect([count(both.rest), count(both.other), count(both.own)]).toEqual([30, 0, 30]);
+    const oneOff = pictures.pulsePair(withRole(state, 0, OFF), 1, [0, 1], WIN);
+    expect([count(oneOff.rest), count(oneOff.other), count(oneOff.own)]).toEqual([30, 0, 30]);
+  });
+
+  it('moves each of several in a height its own way, also one inside another', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 14, 9)], [CUT, rect(4, 3, 7, 5)], [ON, rect(20, 20, 1, 1)]);
+    for (const targets of [[0, 1], [1, 0]]) {
+      const { rest, other } = pictures.pulsePair(state, 1, targets, WIN);
+      expect([count(rest), count(other)]).toEqual([126 - 35, 35]);
+    }
+    const reversed = stateOf([CUT, rect(4, 3, 7, 5)], [ON, rect(1, 1, 14, 9)]);
+    const { other } = pictures.pulsePair(reversed, 1, [0, 1], WIN);
+    expect(count(other)).toBe(35);
+  });
+});
+
+describe('the mark on a display that rests', () => {
+  const BOX = [ON, rect(4, 3, 7, 5)];
+
+  it('can fill an outline, thicken it, or draw a ring round it', () => {
+    const pictures = createPictures();
+    const state = stateOf(BOX, [ON, rect(12, 0, 4, 11)]);
+    const marks = ['filled', 'thick', 'ringed'].map((kind) => pictures.restMark(state, 'all', [0], WIN, kind));
+    expect(seen(WIN, ...marks)).toEqual([
+      '............OOOO  ............OOOO  ............OOOO',
+      '............O..O  ............O..O  ..OOOOOOOOOOO..O',
+      '............O..O  ............O..O  ..O.........O..O',
+      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.OOOOOOO.O..O',
+      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.O.....O.O..O',
+      '....OOOOOOO.O..O  ....OO...OO.O..O  ..O.O.....O.O..O',
+      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.O.....O.O..O',
+      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.OOOOOOO.O..O',
+      '............O..O  ............O..O  ..O.........O..O',
+      '............O..O  ............O..O  ..OOOOOOOOOOO..O',
+      '............OOOO  ............OOOO  ............OOOO',
+    ]);
+  });
+
+  it('can hollow a solid and keeps the edge of a hole in it, or draw a ring round it', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(2, 2, 12, 7)], [CUT, rect(6, 4, 4, 3)]);
+    const marks = ['outline', 'ringed'].map((kind) => pictures.restMark(state, 1, [0], WIN, kind));
+    expect(seen(WIN, ...marks)).toEqual([
+      '................  OOOOOOOOOOOOOOOO',
+      '................  O..............O',
+      '..OOOOOOOOOOOO..  O.OOOOOOOOOOOO.O',
+      '..O...OOOO...O..  O.OOOOOOOOOOOO.O',
+      '..O..O....O..O..  O.OOOO....OOOO.O',
+      '..O..O....O..O..  O.OOOO....OOOO.O',
+      '..O..O....O..O..  O.OOOO....OOOO.O',
+      '..O...OOOO...O..  O.OOOOOOOOOOOO.O',
+      '..OOOOOOOOOOOO..  O.OOOOOOOOOOOO.O',
+      '................  O..............O',
+      '................  OOOOOOOOOOOOOOOO',
+    ]);
+  });
+
+  it('leaves a hole blank and draws the line round it, or inside when there is no room', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(0, 0, 16, 11)], [CUT, rect(5, 4, 5, 3)]);
+    const wide = stateOf([ON, rect(-9, -9, 40, 40)], [CUT, rect(0, 0, 16, 11)]);
+    const marks = [
+      pictures.restMark(state, 1, [1], WIN, 'outline'),
+      pictures.restMark(wide, 1, [1], WIN, 'outline'),
+    ];
+    expect(seen(WIN, ...marks)).toEqual([
+      'OOOOOOOOOOOOOOOO  ................',
+      'OOOOOOOOOOOOOOOO  .OOOOOOOOOOOOOO.',
+      'OOO.........OOOO  .O............O.',
+      'OOO.OOOOOOO.OOOO  .O............O.',
+      'OOO.O.....O.OOOO  .O............O.',
+      'OOO.O.....O.OOOO  .O............O.',
+      'OOO.O.....O.OOOO  .O............O.',
+      'OOO.OOOOOOO.OOOO  .O............O.',
+      'OOO.........OOOO  .O............O.',
+      'OOOOOOOOOOOOOOOO  .OOOOOOOOOOOOOO.',
+      'OOOOOOOOOOOOOOOO  ................',
+    ]);
+  });
+
+  it('draws the ring where the wanted mark would be slight: a small, thin or 4 by 4 shape', () => {
+    // The long bar is hollowed by enough pins, but it is filled among outlines.
+    const pictures = createPictures();
+    const ringed = (state, show) => pictures.restMark(state, show, [0], WIN, 'ringed');
+    for (const path of [rect(6, 4, 3, 5), rect(2, 4, 12, 3), rect(6, 4, 4, 4), 'M3 3 L12 8 L12 8.4 L3 3.4 Z']) {
+      const state = stateOf([ON, path]);
+      for (const [show, kind] of [['all', 'filled'], ['all', 'thick'], [1, 'outline']]) {
+        const mark = pictures.restMark(state, show, [0], WIN, kind);
+        expect(seen(WIN, mark), `${path} ${kind}`).toEqual(seen(WIN, ringed(state, show)));
+      }
+      expect(differing(ringed(state, 'all'), pictures.allShapes(state, WIN)).length).toBeGreaterThan(20);
+    }
+  });
+
+  it('thickens the outline when a fill would hide the lines of another shape', () => {
+    const pictures = createPictures();
+    const state = stateOf([CUT, rect(1, 1, 14, 9)], [ON, rect(5, 4, 5, 3)]);
+    const mark = pictures.restMark(state, 'all', [0], WIN, 'filled');
+    expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.restMark(state, 'all', [0], WIN, 'thick')));
+    // One that is Off has no lines to hide.
+    const alone = pictures.restMark(withRole(state, 1, OFF), 'all', [0], WIN, 'filled');
+    expect(count(alone)).toBe(126);
+  });
+
+  it('draws the line itself when the ring falls outside the display', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 14, 9)]);
+    for (const [show, kind] of [['all', 'thick'], [1, 'outline']]) {
+      const mark = pictures.restMark(state, show, [0], WIN, 'ringed');
+      expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.restMark(state, show, [0], WIN, kind)));
+    }
+  });
+
+  it('stays on its own side of the display, and has no line where the shape goes on', () => {
+    const pictures = createPictures();
+    const mark = (path, kind) => pictures.restMark(stateOf([ON, path]), 'all', [0], WIN, kind);
+    expect(
+      seen(
+        WIN,
+        mark(rect(0, 4, 5, 4), 'ringed'),
+        mark(rect(11, 4, 5, 4), 'ringed'),
+        mark(rect(-9, 2, 25, 7), 'thick'),
+        mark(rect(0, 2, 25, 7), 'thick')
+      )
+    ).toEqual([
+      '................  ................  ................  ................',
+      '................  ................  ................  ................',
+      'OOOOOOO.........  .........OOOOOOO  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
+      '......O.........  .........O......  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
+      'OOOOO.O.........  .........O.OOOOO  ..............OO  OO..............',
+      'O...O.O.........  .........O.O...O  ..............OO  OO..............',
+      'O...O.O.........  .........O.O...O  ..............OO  OO..............',
+      'OOOOO.O.........  .........O.OOOOO  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
+      '......O.........  .........O......  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
+      'OOOOOOO.........  .........OOOOOOO  ................  ................',
+      '................  ................  ................  ................',
+    ]);
+  });
+
+  it('takes the plainest mark where every one is slight, as for a dot in a corner', () => {
+    const state = stateOf([ON, rect(0, 0, 1, 1)]);
+    const mark = createPictures().restMark(state, 'all', [0], WIN, 'filled');
+    expect(seen(WIN, mark).slice(0, 4)).toEqual([
+      'O.O.............',
+      '..O.............',
+      'OOO.............',
+      '................',
+    ]);
+  });
+
+  it('leaves the picture as it is when a shape fills the display', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(-9, -9, 40, 40)]);
+    for (const kind of ['outline', 'ringed']) {
+      expect(count(pictures.restMark(state, 1, [0], WIN, kind))).toBe(16 * 11);
+    }
+  });
+
+  it('marks nothing that is Off or not at the height', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 6, 5), 1], [OFF, rect(9, 1, 6, 5), 1], [ON, rect(1, 7, 6, 4), 2]);
+    const off = pictures.restMark(state, 'all', [1], WIN, 'filled');
+    expect(seen(WIN, off)).toEqual(seen(WIN, pictures.allShapes(state, WIN)));
+    for (const [show, target] of [[1, 1], [2, 0]]) {
+      const mark = pictures.restMark(state, show, [target], WIN, 'ringed');
+      expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.oneHeight(state, show, WIN)));
+    }
+  });
+
+  it('marks each of several, also one inside another', () => {
+    const pictures = createPictures();
+    const solid = [ON, rect(0, 0, 16, 11)];
+    const inner = [ON, rect(4, 3, 8, 5)];
+    for (const [rows, targets] of [[[solid, inner], [0, 1]], [[inner, solid], [0, 1]]]) {
+      const mark = pictures.restMark(stateOf(...rows), 1, targets, WIN, 'outline');
+      // Both outlines: 50 pins round the solid and 22 round the inner one.
+      expect(count(mark)).toBe(50 + 22);
+    }
+  });
+
+  it('can be found on every shape of the test drawings that has an edge in view', () => {
+    const pictures = createPictures();
+    const slight = [];
+    for (const name of DRAWINGS) {
+      const state = inThreeLayers(readDrawing(name));
+      for (const win of windowsOf(pictures.boxOf(state)).slice(1, 3)) {
+        const inView = someOf(state).filter((shape) => count(lineOf(shape, win)));
+        for (const [show, rest, kinds] of [
+          ['all', pictures.allShapes(state, win), ['filled', 'thick', 'ringed']],
+          [1, pictures.oneHeight(state, 1, win), ['outline', 'ringed']],
+        ]) {
+          for (const { index } of inView) {
+            for (const kind of kinds) {
+              const changed = differing(pictures.restMark(state, show, [index], win, kind), rest).length;
+              if (changed < 6) slight.push([name, index, show, kind, changed]);
+            }
+          }
+        }
+      }
+    }
+    expect(slight).toEqual([]);
+  });
+});
+
+describe('what the pictures keep and tell', () => {
+  it('read a path once, and how the paths nest once, until they change', () => {
+    const pictures = createPictures();
+    const twins = stateOf([ON, rect(1, 1, 5, 5)], [ON, rect(1, 1, 5, 5)]);
+    expect(callsOf('ringsFromPathData', () => pictures.allShapes(twins, WIN))).toBe(1);
+
+    const state = inThreeLayers(elementsOf(TRACED));
+    const drawAll = () => {
+      pictures.allShapes(state, WIN);
+      pictures.oneHeight(state, 1, WIN);
+      pictures.oneHeight(withRole(state, 1, OFF), 2, WIN);
+      pictures.restMark(state, 1, [0], WIN, 'ringed');
+    };
+    expect(callsOf('buildNestingTree', drawAll)).toBe(1);
+    expect(callsOf('ringsFromPathData', drawAll)).toBe(0);
+
+    const changed = { ...state, shapes: state.shapes.map((s, i) => (i ? s : { ...s, pathData: rect(0, 0, 99, 99) })) };
+    expect(callsOf('ringsFromPathData', () => pictures.oneHeight(changed, 1, WIN))).toBe(1);
+    // The path that had gone is not kept, so a long session does not pile them up.
+    expect(callsOf('ringsFromPathData', () => pictures.allShapes(state, WIN))).toBe(1);
+    expect(callsOf('buildNestingTree', () => pictures.oneHeight(state, 1, WIN))).toBe(1);
+  });
+
+  it('give the box round every shape, Off or not, or round some rows', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 6, 5)], [OFF, rect(9, 3, 6, 5)]);
+    expect(pictures.boxOf(state)).toEqual({ x: 1, y: 1, w: 14, h: 7 });
+    expect(pictures.boxOf(state, [1])).toEqual({ x: 9, y: 3, w: 6, h: 5 });
+    expect(pictures.boxOf(state, [7])).toBe(null);
+  });
+
+  it('tell how much of a picture is up', () => {
+    const pictures = createPictures();
+    expect(pictures.shareUp(new Uint8Array(8))).toBe(0);
+    expect(pictures.shareUp(Uint8Array.from([1, 0, 0, 1, 0, 0, 0, 0]))).toBe(0.25);
+  });
+});

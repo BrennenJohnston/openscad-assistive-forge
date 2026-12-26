@@ -167,6 +167,7 @@ export const EDITOR_STRINGS = Object.freeze({
    */
   sectionShapes: 'Shapes',
   panelToggleShapes: 'Shapes',
+  sectionDots: 'Braille dot display',
   sectionPlates: 'Plates and paint order',
   sectionWarnings: 'Warnings',
 

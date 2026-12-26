@@ -1,0 +1,323 @@
+/**
+ * The braille dot display section of the drawing editor: what connects a display and
+ * steers its pins, and what is said of it. What is on the pins is up to the follower.
+ *
+ * A page has one display, and it can have two editors, one over the other. The one
+ * opened last has the pins and does the talking. When it closes, the one below goes on.
+ *
+ * @license GPL-3.0-or-later
+ */
+
+import { setBusy } from '../focus-trap.js';
+import {
+  safeGetItem,
+  safeSetItem,
+  STORAGE_KEY_DOT_DISPLAY_FEEL,
+} from '../storage-keys.js';
+import { createDotPad } from './dot-pad.js';
+import { createFollower } from './follow.js';
+import { createMonarch } from './monarch.js';
+import { createOnScreen } from './on-screen.js';
+import { createPictures } from './pictures.js';
+import { DotDisplayError, dotDisplay } from './session.js';
+import { DOT_STRINGS as S } from './strings.js';
+
+/** How long the pins can be left standing to be felt, in ms. */
+const FEELS = [2000, 3000, 4000, 6000];
+/** The first choice, until a person makes their own. No hand has tried it yet. */
+const FIRST_FEEL = 2000;
+
+// These belong to the page, because an editor is built anew whenever a setting changes.
+/** The open panels. The last one has the pins. */
+const panels = [];
+/** The id of the driver whose button was pressed last. */
+let way = null;
+/** Whether the pins are shown on screen. */
+let isShown = false;
+let made = 0;
+
+/** Whether the page has a display, or is about to have one. */
+export const isConnected = () => dotDisplay().state.status !== 'off';
+
+function feelChosen() {
+  const ms = Number(safeGetItem(STORAGE_KEY_DOT_DISPLAY_FEEL));
+  return FEELS.includes(ms) ? ms : FIRST_FEEL;
+}
+
+function make(tag, properties, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+function makeButton(textContent, action, press) {
+  const className = 'btn btn-secondary';
+  const button = make('button', { type: 'button', className, textContent });
+  button.dataset.action = action;
+  button.addEventListener('click', ({ detail }) => {
+    // The second half of a double press may land on a button that has just come.
+    if (detail < 2) press();
+  });
+  return button;
+}
+
+/**
+ * Puts the controls into a section of an editor.
+ *
+ * @param {object} parts
+ * @param {Element} parts.host - Where they go
+ * @param {object} parts.workspace - The editor's shape list
+ * @param {(sentence: string) => void} parts.say - The editor's one voice
+ * @returns {{onPictureState: Function, open: Function, close: Function,
+ *   destroy: Function}} open() when the editor has a drawing, and close() when it has
+ *   none any more. Between the two, onPictureState() hears what the person did, and
+ *   can give one more sentence for it, as in follow.js
+ */
+export function mountPanel({ host, workspace, say }) {
+  const session = dotDisplay();
+  const pictures = createPictures();
+  const uid = ++made;
+  let { status } = session.state;
+
+  // What this panel has while it has the pins.
+  let follower = null;
+  let stopHearing = null;
+  let stopCopy = null;
+
+  async function connect(driver) {
+    if (session.state.status !== 'off') return;
+    way = driver.id;
+    // At once, because a browser shows its list only just after a press.
+    const connecting = session.connect(driver);
+    say(S.connecting(driver.name));
+    try {
+      await connecting;
+      // Every editor may be closed by now, with an old picture still on the pins.
+      if (!panels.length) session.attach().detach();
+    } catch (error) {
+      say(whyNot(driver, error));
+    }
+  }
+
+  function whyNot({ id, name }, error) {
+    if (!(error instanceof DotDisplayError)) {
+      console.error('[DotDisplay] The display did not connect:', error);
+      return S.notConnected.silent(name);
+    }
+    const isMonarch = id === 'monarch' && error.code === 'nothing-chosen';
+    return isMonarch ? S.noMonarch : S.notConnected[error.code](name);
+  }
+
+  async function disconnect() {
+    try {
+      await session.disconnect();
+    } catch (error) {
+      // The display is off all the same, and its pins were down before.
+      console.error('[DotDisplay] The display did not close well:', error);
+    }
+  }
+
+  const listHelp = make('p', {
+    id: `dotDisplayList-${uid}`,
+    textContent: S.listHelp,
+  });
+  const ways = new Map();
+  const connectPart = make('div', { className: 'dot-display-connect' });
+  for (const driver of [
+    createDotPad(),
+    createDotPad({ usb: true }),
+    createMonarch(),
+  ]) {
+    if (!driver.available()) continue;
+    const { id } = driver;
+    const button = makeButton(S.connect[id], `connect-${id}`, () =>
+      connect(driver)
+    );
+    const wayPart = make('div', { className: 'dot-display-way' }, button);
+    let help = listHelp;
+    if (S.help[id]) {
+      const helpId = `dotDisplayHelp-${id}-${uid}`;
+      help = make('p', { id: helpId, textContent: S.help[id] });
+      wayPart.prepend(help);
+    }
+    button.setAttribute('aria-describedby', help.id);
+    ways.set(id, button);
+    connectPart.append(wayPart);
+  }
+  connectPart.prepend(
+    ways.size ? listHelp : make('p', { textContent: S.cannotConnect })
+  );
+
+  const holdButton = makeButton(S.hold, 'dot-hold', () =>
+    session.hold(!session.state.holding)
+  );
+  const againButton = makeButton(S.again, 'dot-again', session.moveAgain);
+  const redrawButton = makeButton(S.redraw, 'dot-redraw', () => {
+    session.redraw();
+    say(S.redrawn);
+  });
+  const disconnectButton = makeButton(
+    S.disconnect,
+    'dot-disconnect',
+    disconnect
+  );
+
+  const feelSelect = make(
+    'select',
+    { id: `dotDisplayFeel-${uid}` },
+    ...FEELS.map((value) =>
+      make('option', { value, textContent: S.seconds(value / 1000) })
+    )
+  );
+  feelSelect.addEventListener('change', () => {
+    safeSetItem(STORAGE_KEY_DOT_DISPLAY_FEEL, feelSelect.value);
+    session.setFeel(Number(feelSelect.value));
+  });
+  const feelPart = make(
+    'div',
+    { className: 'dot-display-feel' },
+    make('label', { htmlFor: feelSelect.id, textContent: S.feel }),
+    feelSelect
+  );
+
+  const controls = make(
+    'div',
+    { className: 'dot-display-controls' },
+    holdButton,
+    againButton,
+    redrawButton,
+    feelPart,
+    disconnectButton
+  );
+
+  const showButton = makeButton(S.show, 'dot-show', () => {
+    isShown = !isShown;
+    if (isShown) startCopy();
+    else stopCopy();
+    render();
+  });
+  const copyPlace = make('div', {});
+  const figure = make(
+    'figure',
+    { className: 'dot-display-copy' },
+    copyPlace,
+    make('figcaption', { textContent: S.caption })
+  );
+
+  const root = make(
+    'div',
+    { className: 'dot-display' },
+    make('p', { textContent: S.intro }),
+    connectPart,
+    controls,
+    showButton,
+    figure
+  );
+  host.append(root);
+
+  /** Shows what a person can do now. */
+  function render() {
+    const { facts, holding } = session.state;
+    const hasDisplay = status === 'ready' || status === 'lost';
+    ways.forEach((button) => setBusy(button, status === 'connecting'));
+    holdButton.setAttribute('aria-pressed', holding);
+    showButton.setAttribute('aria-pressed', isShown);
+
+    const going = [];
+    for (const [part, isHere] of [
+      [connectPart, !hasDisplay],
+      [controls, facts],
+      [redrawButton, hasDisplay],
+      [disconnectButton, hasDisplay],
+      [figure, isShown],
+    ]) {
+      if (isHere) part.hidden = false;
+      else going.push(part);
+    }
+    // A part that goes must not take the keyboard with it. What comes is there by now.
+    if (going.some((part) => part.contains(document.activeElement))) {
+      (hasDisplay ? holdButton : ways.get(way)).focus();
+    }
+    going.forEach((part) => (part.hidden = true));
+  }
+
+  function startCopy() {
+    const stop = session.copyTo(createOnScreen({ host: copyPlace }));
+    stopCopy = () => {
+      stop();
+      copyPlace.replaceChildren();
+    };
+  }
+
+  /** Hears what becomes of the display, and says it. */
+  function hear({ status: now, name, reason }) {
+    const before = status;
+    status = now;
+    render();
+    if (now === before) return;
+    if (now === 'lost') say(S.lost(name));
+    if (now === 'ready' && before === 'lost') say(S.back(name));
+    if (now === 'ready' && before === 'connecting') {
+      const news = follower.news();
+      const sentence = S.connected(name, follower.upCount());
+      say(news ? `${sentence} ${news}` : sentence);
+    }
+    // Why it did not connect is said where it was to be connected.
+    if (now === 'off' && before !== 'connecting') {
+      say(reason ? S.gaveUp(name) : S.disconnected(name));
+    }
+  }
+
+  /** Takes the pins. */
+  function comeForward() {
+    // What happened to the display in the meantime is no news.
+    ({ status } = session.state);
+    follower = createFollower({ workspace, session, pictures, say, words: S });
+    // After the follower, which then knows a new display before this speaks of it.
+    stopHearing = session.subscribe(hear);
+    if (isShown) startCopy();
+    const feel = feelChosen();
+    feelSelect.value = feel;
+    session.setFeel(feel);
+    render();
+  }
+
+  /** Lets go of them. They go down, unless another panel takes them in a moment. */
+  function stepBack() {
+    stopHearing();
+    follower.close();
+    stopCopy?.();
+  }
+
+  const panel = { comeForward, stepBack };
+
+  function close() {
+    const at = panels.indexOf(panel);
+    if (at < 0) return;
+    panels.splice(at, 1);
+    if (at < panels.length) return;
+    stepBack();
+    panels.at(-1)?.comeForward();
+  }
+
+  render();
+
+  return {
+    onPictureState: (reason, rows) =>
+      follower?.onPictureState(reason, rows) ?? null,
+
+    open() {
+      if (panels.includes(panel)) return;
+      panels.at(-1)?.stepBack();
+      panels.push(panel);
+      comeForward();
+    },
+
+    close,
+
+    destroy() {
+      close();
+      root.remove();
+    },
+  };
+}
