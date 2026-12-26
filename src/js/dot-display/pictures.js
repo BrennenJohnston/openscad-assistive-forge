@@ -284,7 +284,7 @@ function readPath(pathData, traced) {
 /** Pictures that keep what they have read, for one editor. */
 export function createPictures() {
   let known = { traced: false, paths: new Map() };
-  let nesting = { paths: [], tree: null };
+  let nesting = { paths: [], tree: buildNestingTree([]) };
 
   /** The state's shapes with what their paths say. A path is read once. */
   function readShapes({ shapes, traced }) {
@@ -320,6 +320,39 @@ export function createPictures() {
     return traced
       ? compoundLayerRows(shapes, layers, show, treeOf(shapes))
       : shapes.filter((shape, i) => isOn(shape) && layers[i] >= show);
+  }
+
+  /** The shapes that stand up at a height. What is cut out of them is blank. */
+  function solidOf(shapes, here, traced) {
+    if (!traced) return here.filter(({ role }) => role === 'foreground');
+    // A row is a hole where an odd number of the others here lie round it.
+    const { nodes } = treeOf(shapes);
+    const isHere = new Set(here);
+    const isHole = (at) => {
+      const { parent } = nodes[at];
+      if (parent === null) return false;
+      return isHere.has(shapes[parent]) !== isHole(parent);
+    };
+    return shapes.filter((shape, at) => isHere.has(shape) && !isHole(at));
+  }
+
+  /**
+   * The rows that have pins in a picture, by their numbers.
+   *
+   * @param {{shapes: Array, traced: boolean}} state
+   * @param {'all'|number} show
+   * @returns {{here: number[], raised: number[]}} All of them, a hole as well, and
+   *   those that stand up
+   */
+  function rowsAt(state, show) {
+    const shapes = readShapes(state);
+    // An Offset that leaves nothing of a shape empties its path.
+    const here = shapesHere(shapes, show, state.traced).filter(
+      ({ pathData }) => pathData !== ''
+    );
+    const raised = show === 'all' ? here : solidOf(shapes, here, state.traced);
+    const numbers = (some) => some.map(({ index }) => index);
+    return { here: numbers(here), raised: numbers(raised) };
   }
 
   /** What is solid at a height, with the pins past the grid. */
@@ -467,6 +500,7 @@ export function createPictures() {
 
   return {
     boxOf,
+    rowsAt,
     closestPart,
     allShapes,
     oneHeight,

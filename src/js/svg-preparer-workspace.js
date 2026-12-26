@@ -75,6 +75,9 @@ const DESIGN_WIDTH_MAX_MM = 200;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** The keys on the picture that ask a host for the next height, and which one. */
+const HEIGHT_KEYS = { PageUp: 'higher', PageDown: 'lower' };
+
 /**
  * The three things a shape can be, in the words a person reads.
  *
@@ -2538,7 +2541,7 @@ export function createSvgPrepWorkspace(containerEl) {
      * The editor's one keyboard for a picture: the arrows walk the shapes,
      * Shift with an arrow moves the picture (the bare arrows do in the Hand
      * tool), plus and minus zoom, 0 fits, Enter or Space chooses the shape
-     * walked to.
+     * walked to. Page Up and Page Down are for a host that shows heights.
      */
     function handleHostedPictureKey(e) {
       if (e.target !== pane || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2569,6 +2572,9 @@ export function createSvgPrepWorkspace(containerEl) {
         taken();
         chooseRow(walkIndex);
         revealChosen(walkIndex, true);
+      } else if (HEIGHT_KEYS[e.key]) {
+        // The view stays as it is. Without an answer the page scrolls, as ever.
+        if (viewFor(HEIGHT_KEYS[e.key], null)) taken();
       }
     }
 

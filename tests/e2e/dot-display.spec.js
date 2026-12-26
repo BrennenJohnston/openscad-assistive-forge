@@ -21,6 +21,7 @@ import {
 } from './helpers/invariants.js';
 import { pretendDotPad, pretendMonarch } from './helpers/pretend-displays.js';
 import { previewSettled } from './helpers/preview-settled.js';
+import { dismissSaveQuestion } from './helpers/save-question.js';
 
 const fixture = (name) => path.join(process.cwd(), 'tests', 'fixtures', 'svg-edit', name);
 const BIRD = fixture('bird-drawing.svg');
@@ -76,22 +77,53 @@ async function openDoor(page, address = FLAG) {
   await openApp(page, address);
   await page.locator('#accessibilitySpotlights > summary').click();
   await page.locator('#svgEditFileInput').setInputFiles(BIRD);
-  // The last thing it says of a drawing that has just opened.
+  // What it says of a drawing that has just opened. Either can be the last.
+  await said(page, 'bird-drawing.svg opened for editing, 7 shapes.');
   await said(page, 'Preview updated: 6 on, 0 cut out.');
 }
 
-/** The editor in the Customizer of the charm maker. */
+/** A setting of the Customizer, with the groups around it open. */
+async function setting(page, name) {
+  const control = page.locator(`#param-${name}`);
+  await expect(control).toBeAttached({ timeout: 120000 });
+  await control.evaluate((element) => {
+    for (let group = element.closest('details'); group; group = group.parentElement.closest('details')) {
+      group.open = true;
+    }
+  });
+  return control;
+}
+
+/** Waits until nothing more is said. */
+async function quiet(page) {
+  await expect(async () => {
+    const before = await announcementMark(page);
+    await page.waitForTimeout(2000);
+    expect(await announcementMark(page)).toBe(before);
+  }).toPass({ timeout: 60000 });
+}
+
+/** Changes a setting of the model, and waits until it has been drawn and nothing more is said of it. */
+async function changeModel(page, act) {
+  await act();
+  await expect(page.locator('.preview-state-indicator')).not.toHaveClass(/state-current/);
+  await previewSettled(page);
+  await quiet(page);
+}
+
+/**
+ * The editor in the Customizer of the charm maker, once the model has been drawn. While
+ * the editor is open the model rests, and only a setting has it drawn again.
+ */
 async function openCharm(page) {
   await openApp(page);
   await page.selectOption('#charmVariantSelect', 'q-charm');
   await page.click('#openCharmMakerBtn');
-  await expect(page.locator('#param-design_file')).toBeAttached({ timeout: 120000 });
-  await page.locator('#param-design_file').evaluate((file) => {
-    for (let group = file.closest('details'); group; group = group.parentElement.closest('details')) group.open = true;
-  });
-  await page.setInputFiles('#param-design_file', BIRD);
+  await dismissSaveQuestion(page);
+  await changeModel(page, async () => (await setting(page, 'design_file')).setInputFiles(BIRD));
   await page.locator('.svg-prep-edit-btn').click();
   await expect(row(page, 0)).toBeVisible({ timeout: 60000 });
+  await quiet(page);
 }
 
 /** On a phone the panel is shut at first. */
@@ -119,11 +151,12 @@ async function expectHeard(page, act, sentences) {
 
 /**
  * The pins that each shape's outline runs over, by its row, while the whole drawing
- * shows: as large as it can be, with one blank pin all round.
+ * shows: as large as it can be, with one blank pin all round. With `isFilled`, the pins
+ * whose middle lies in the shape.
  */
-function outlines(page, { cols, rows }) {
+function outlines(page, { cols, rows }, isFilled = false) {
   return page.evaluate(
-    ([cols, rows]) => {
+    ([cols, rows, isFilled]) => {
       const svg = [...document.querySelectorAll('.svg-prep-result-pane svg')].find((one) => one.checkVisibility());
       const shapes = [...svg.querySelectorAll('.svg-prep-hit-path')];
       const boxes = shapes.map((shape) => shape.getBBox());
@@ -133,10 +166,16 @@ function outlines(page, { cols, rows }) {
       const bottom = Math.max(...boxes.map(({ y, height }) => y + height));
       const pin = Math.max((right - left) / (cols - 2), (bottom - top) / (rows - 2));
       const at = (value, from, to, count) => Math.floor((value - (from + to) / 2) / pin + count / 2);
+      const middle = (place, from, to, count) => (from + to) / 2 + (place + 0.5 - count / 2) * pin;
       const found = {};
       for (const shape of shapes) {
         const pins = new Set();
-        for (let walked = 0; walked <= shape.getTotalLength(); walked += pin / 4) {
+        for (let k = 0; isFilled && k < cols * rows; k++) {
+          const [col, line] = [k % cols, Math.floor(k / cols)];
+          const point = { x: middle(col, left, right, cols), y: middle(line, top, bottom, rows) };
+          if (shape.isPointInFill(point)) pins.add([col, line].join());
+        }
+        for (let walked = 0; !isFilled && walked <= shape.getTotalLength(); walked += pin / 4) {
           const { x, y } = shape.getPointAtLength(walked);
           pins.add([at(x, left, right, cols), at(y, top, bottom, rows)].join());
         }
@@ -144,7 +183,7 @@ function outlines(page, { cols, rows }) {
       }
       return found;
     },
-    [cols, rows]
+    [cols, rows, isFilled]
   );
 }
 
@@ -319,6 +358,110 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
   });
 });
 
+test('a charm is felt one height at a time, from the menu and from the picture', async ({ page }) => {
+  const display = await pretendDotPad(page);
+  await openCharm(page);
+  for (const index of [1, FEATHER]) await row(page, index).locator('.svg-prep-choice-select').selectOption('layer-2');
+  await quiet(page);
+  await connect(page, DOT_PAD.name);
+  const shapes = await outlines(page, DOT_PAD);
+  const areas = await outlines(page, DOT_PAD, true);
+  const height = section(page).getByRole('combobox', { name: 'Height' });
+  const picture = page.locator('.svg-prep-result-pane:visible');
+  /** That these shapes are up, filled, and no other. */
+  const expectFilled = (indexes) =>
+    expect
+      .poll(
+        async () => {
+          const pins = await display.pins();
+          const isUp = ([x, y]) => pins[y][x] === '#';
+          return { blank: indexes.filter((index) => !areas[index].every(isUp)), ...against(pins, areas, indexes) };
+        },
+        { timeout: 15000 }
+      )
+      .toEqual({ blank: [], ...JUST_THESE });
+  const names = ['All shapes', 'Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up', 'Layer 3, 2.4 mm up'];
+  await expect(height.locator('option')).toHaveText(names);
+
+  await test.step('the menu', async () => {
+    await expectHeard(page, () => height.selectOption(names[2]), [`${names[2]}. 2 shapes.`]);
+    await expectFilled([1, FEATHER]);
+    await expectHeard(page, () => height.selectOption('All shapes'), ['All shapes. 6 shapes.']);
+    await expect.poll(async () => against(await display.pins(), shapes, BIRD_ALONE)).toEqual(JUST_THESE);
+  });
+
+  await test.step('Page Up and Page Down, and the menu goes with them', async () => {
+    await picture.focus();
+    await expectHeard(page, () => page.keyboard.press('PageUp'), [`${names[1]}. 6 shapes.`]);
+    await expectFilled(BIRD_ALONE);
+    await page.keyboard.press('PageUp');
+    for (let times = 0; times < 2; times++) {
+      await expectHeard(page, () => page.keyboard.press('PageUp'), [`${names[3]}. Nothing here.`]);
+      await expect(height).toHaveValue('3');
+      await expect.poll(async () => upCount(await display.pins())).toBe(0);
+    }
+    await expectHeard(page, () => page.keyboard.press('PageDown'), [`${names[2]}. 2 shapes.`]);
+    await expect(height).toHaveValue('2');
+    await expectFilled([1, FEATHER]);
+  });
+
+  await test.step('a layer that is cut in says so', async () => {
+    const style = await setting(page, 'design_layer_2_style');
+    await changeModel(page, () => style.selectOption('engraved'));
+    await picture.focus();
+    await page.keyboard.press('PageUp');
+    await expectHeard(page, () => page.keyboard.press('PageDown'), ['Layer 2, 0.8 mm in. 2 shapes.']);
+    await expect(height.locator('option').nth(2)).toHaveText('Layer 2, 0.8 mm in');
+  });
+});
+
+// With the screen to itself, the editor hears Escape on the document, before all that is in it.
+for (const [where, open] of [
+  ['over the model', openCharm],
+  ['with the screen to itself', openDoor],
+]) {
+  test(`any key goes back from the overview and does nothing else, in an editor ${where}`, async ({ page }) => {
+    const display = await pretendDotPad(page);
+    await open(page);
+    await connect(page, DOT_PAD.name);
+    const svg = page.locator('.svg-prep-result-pane:visible svg').first();
+    const zoomIn = page.locator('.drawing-editor-zoom:visible').getByRole('button', { name: 'Zoom in' });
+    await expectHeard(page, () => zoomIn.click(), ['Zoomed to 1.5 times. More to the left.']);
+    await zoomIn.click();
+    await said(page, 'Zoomed to 2.3 times. More to the left, to the right, above and below.');
+    const view = await svg.getAttribute('viewBox');
+    await expect.poll(async () => (await display.pins()).join('').includes('#')).toBe(true);
+    const overview = control(page, 'Overview');
+    const SHOWN = 'Overview. The dashed box is where you were. Press any key, or Overview again, to go back.';
+
+    // The space bar and Enter would press the button once more, and Escape would close the editor.
+    await overview.focus();
+    for (const [show, back] of [
+      ['Space', 'Space'],
+      ['Enter', 'Enter'],
+      ['Space', 'Escape'],
+      ['Enter', 'a'],
+    ]) {
+      await expectHeard(page, () => page.keyboard.press(show), [SHOWN]);
+      expect(await svg.getAttribute('viewBox'), show).not.toBe(view);
+      await expectHeard(page, () => page.keyboard.press(back), ['Back where you were.']);
+      expect(await svg.getAttribute('viewBox'), back).toBe(view);
+      await expect(overview).toBeFocused();
+    }
+
+    // Tab only goes on, and the button goes back as well.
+    await expectHeard(page, () => page.keyboard.press('Space'), [SHOWN]);
+    await expectHeard(page, () => page.keyboard.press('Tab'), []);
+    await expect(control(page, 'Where am I')).toBeFocused();
+    await expectHeard(page, () => overview.click(), ['Back where you were.']);
+    expect(await svg.getAttribute('viewBox')).toBe(view);
+
+    // Without an overview, Escape is the editor's own again.
+    await page.keyboard.press('Escape');
+    await expect(section(page)).toHaveCount(0);
+  });
+}
+
 const controls = (page) => section(page).locator('button:visible, select:visible');
 
 /** Takes a picture of the window, and gives the color at any place in it. */
@@ -425,8 +568,10 @@ for (const { place, size, apart, ...screen } of [
       expect.soft(await brokenRings(page)).toEqual([]);
 
       await test.step('a button that is on has a line inside its edge', async () => {
-        const at = await takePicture(page);
+        // On a phone they do not all show at once.
         const isOn = async (name) => {
+          await control(page, name).scrollIntoViewIfNeeded();
+          const at = await takePicture(page);
           const { x, y, height } = await control(page, name).boundingBox();
           return contrast(at(x + 1.5, y + height / 2), at(x + 5, y + height / 2)) >= 3;
         };

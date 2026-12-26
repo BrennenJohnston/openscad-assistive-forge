@@ -45,6 +45,12 @@ export const DOT_STRINGS = {
   redraw: 'Redraw the pins',
   feel: 'Time to feel',
   seconds: (number) => `${number} seconds`,
+  goToShape: 'Go to the shape',
+  showOverview: 'Overview',
+  whereAmI: 'Where am I',
+  height: 'Height',
+  heightHelp:
+    'While a display is connected, Page Up and Page Down on the picture change the height.',
   disconnect: 'Disconnect',
   show: 'Show the pins on screen',
   caption: 'On-screen copy of the pins, for someone looking at the screen.',
@@ -98,11 +104,22 @@ export const DOT_STRINGS = {
     times > 1 ? `Zoomed to ${times} times.` : 'Not zoomed in.',
 
   overview:
-    'Overview. The dashed box is where you were. Press any key to go back.',
+    'Overview. The dashed box is where you were. Press any key, or Overview again, to go back.',
   returned: 'Back where you were.',
   /** Where a person is: the shape, the height that shows, and how close it is. */
-  here: (name, word, height, zoom) => `${name}, ${word}. ${height}. ${zoom}`,
-  hereNoShape: (height, zoom) => `No shape yet. ${height}. ${zoom}`,
+  here: (name, word, height, zoom) =>
+    `${name}, ${word}. Height: ${height}. ${zoom}`,
+  hereNoShape: (height, zoom) => `No shape yet. Height: ${height}. ${zoom}`,
+  /** The heights, beside the names that the shape list has for its layers. */
   allShapes: 'All shapes',
+  solidParts: 'Solid parts',
+  /** After a change of height: which one it is, and what stands up there. */
+  atHeight(height, shapes) {
+    if (!shapes) return `${height}. Nothing here.`;
+    return `${height}. ${shapes === 1 ? '1 shape' : `${shapes} shapes`}.`;
+  },
+  /** For shapes that are not Off. `layer` is where it is, when it is one alone. */
+  notHere: (layer) =>
+    `Not at this height.${layer ? ` It is on layer ${layer}.` : ''}`,
   noShape: 'No shape yet. Choose one in Shapes first.',
 };

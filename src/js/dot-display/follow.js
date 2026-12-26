@@ -12,6 +12,9 @@
  * brings it into view. navigation.js has the arithmetic. A mouse and fingers move the
  * picture as ever.
  *
+ * The pins show the outlines of all shapes, or what is solid at one height. Another
+ * height leaves the place as it is.
+ *
  * No pins are made here and nothing is sent. pictures.js draws, and session.js
  * decides when a picture goes out.
  *
@@ -47,13 +50,14 @@ const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
 const PANS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 /** How much of the display a pan moves by, in whole pins. */
 const PAN_SHARE = 1 / 4;
+/** Which way a key steps through the heights. */
+const HEIGHT_STEPS = { higher: 1, lower: -1 };
+/** Keys that do not end the overview: these do nothing by themselves, or go on. */
+const PASSING_KEYS = ['Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 /** With more of the pins up than this, shapes are hard to tell apart. */
 const CROWDED = 0.25;
 /** What rounding can make of two numbers that are the same, as a share of them. */
 const HAIR = 1e-6;
-
-/** Whether a shape has pins. An Offset that leaves nothing of it empties its path. */
-const isUp = ({ role, pathData }) => role !== 'ignore' && pathData !== '';
 
 /** A shape that is Off has no mark, so there can be none to compare. */
 const isSamePicture = (a, b) =>
@@ -87,10 +91,25 @@ const joined = (...sentences) => sentences.filter(Boolean).join(' ') || null;
  * @param {object} parts.pictures - What createPictures() gives
  * @param {(sentence: string) => void} parts.say - The editor's one voice
  * @param {object} parts.words - DOT_STRINGS
+ * @param {'all'|number} [parts.show] - The height to begin with
+ * @param {(heights: Map, show: 'all'|number) => void} [parts.onHeights] - Hears which
+ *   heights the drawing has, by their names, and which one shows
  */
-export function createFollower({ workspace, session, pictures, say, words }) {
+export function createFollower({
+  workspace,
+  session,
+  pictures,
+  say,
+  words,
+  show = 'all',
+  onHeights = () => {},
+}) {
   const pins = session.attach();
   let { facts } = session.state;
+  // The names of the heights, the lowest first, and the shapes of the drawing that
+  // they were read from, by their keys.
+  let heights = new Map([['all', words.allShapes]]);
+  let known = new Set();
   // Where the person went last. A row's number changes when one above it is
   // removed, so its shape's key is kept as soon as that has been looked up.
   let anchor = { row: null, key: null };
@@ -102,16 +121,20 @@ export function createFollower({ workspace, session, pictures, say, words }) {
   let wasCrowded = false;
   // While the overview shows, the view to go back to: {view, win, natural}.
   let kept = null;
+  // The key that has ended it, for as long as it is down.
+  let heldKey = null;
   let isOwnMove = false;
 
   // What has come since the last picture:
   //   isChange   what there is to show is another thing now, and that does not wait
   //   isLanding  a person came to a shape, or to several that they selected
+  //   isUntold   and has not been told that it is not at this height
   //   isComing   they came to one, and it has to be in view
   //   isBack     that has ended the overview, and has not been said
   let since = {};
-  // A move that has not been told: {before, kind}, the window before it, and what
-  // onPictureMove() was asked last. A mouse asks nothing.
+  // A move that has not been told: {before, kind, isUntold}, the window before it, what
+  // onPictureMove() was asked last, and what else goes with its message. A mouse asks
+  // nothing.
   let moved = null;
   let timer = null;
 
@@ -126,11 +149,32 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     return { shape, targets: isSet ? selected : shape ? [shape.index] : [] };
   }
 
+  /** Reads which heights the drawing has, and goes to All shapes if this one is gone. */
+  function readHeights(state) {
+    const { shapes, layerWords } = state;
+    // Between two traces there is no drawing, and that is not another one.
+    if (shapes.length) {
+      const names = layerWords.length ? layerWords : [words.solidParts];
+      heights = new Map([
+        ['all', words.allShapes],
+        ...names.map((name, i) => [i + 1, name]),
+      ]);
+      // In another drawing every shape is on the first layer again, and a height
+      // without any would leave a hand on blank pins.
+      const isOther = !shapes.some(({ key }) => known.has(key));
+      if (isOther) known = new Set(shapes.map(({ key }) => key));
+      const isBlank = isOther && !pictures.rowsAt(state, show).raised.length;
+      if (!heights.has(show) || isBlank) show = 'all';
+    }
+    onHeights(heights, show);
+  }
+
   /**
-   * The shapes as they are, with the numbers of those that are up and of those that
-   * are to move, and the part of the drawing that shows. null when there is nothing to
-   * draw on. The person's shape is looked up all the same, so that it is the right one
-   * when a display is connected later.
+   * The shapes as they are, with the numbers of those that have pins at this height, of
+   * those that stand up on them and of those that are to move, and the part of the
+   * drawing that shows. null when there is nothing to draw on. The person's shape is
+   * looked up all the same, so that it is the right one when a display is connected
+   * later.
    */
   function look() {
     const state = workspace.pictureState();
@@ -138,17 +182,18 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     if (!facts) return null;
     // An overview ends with its drawing.
     if (kept && !isSamePage(state.natural, kept.natural)) kept = null;
+    readHeights(state);
     const box = pictures.boxOf(state);
     const win = pinWindow(state.view ?? box ?? NOWHERE, facts, box);
     const whole = box ? pinWindow(box, facts, box) : win;
     const isWhole = isSameWindow(win, whole);
     const shapeBox = box && shape ? pictures.boxOf(state, [shape.index]) : null;
-    const up = state.shapes.filter(isUp).map(({ index }) => index);
+    const { here, raised } = pictures.rowsAt(state, show);
     // Then nothing is left that a moving shape could be told from.
     const isAllSelected =
       targets.length > 1 &&
-      up.length > 0 &&
-      up.every((row) => targets.includes(row));
+      raised.length > 0 &&
+      raised.every((row) => targets.includes(row));
     return {
       state,
       box,
@@ -157,7 +202,8 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       isWhole,
       shape,
       shapeBox,
-      up,
+      here,
+      raised,
       targets,
       isAllSelected,
     };
@@ -278,9 +324,9 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     return words.zoomed(Number(times.toFixed(1)));
   }
 
-  /** Past which edges there is more. What is Off is not up, and does not count. */
-  function beyond({ state, win, up }) {
-    const box = pictures.boxOf(state, up);
+  /** Past which edges there is more that stands up. */
+  function beyond({ state, win, raised }) {
+    const box = pictures.boxOf(state, raised);
     if (!box) return words.noMore;
     const { x, y, w, h } = viewOfWindow(win);
     const hair = HAIR / win.pinsPerUnit;
@@ -301,14 +347,39 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       ? words.whole
       : joined(isZoomNews && zoomOf(scene), beyond(scene));
 
+  /** What is said of a height: its name, and how many shapes stand up there. */
+  const heightNow = ({ raised }) =>
+    words.atHeight(heights.get(show), raised.length);
+
+  /**
+   * What is said of shapes that are On or Cut out and have nothing at this height. One
+   * by itself is told where it is.
+   */
+  function notHere({ state, here }, rows) {
+    if (show === 'all' || rows.some((row) => here.includes(row))) return null;
+    for (let layer = show - 1; layer > 0; layer--) {
+      const lower = pictures.rowsAt(state, layer).here;
+      if (lower.some((row) => rows.includes(row)))
+        return words.notHere(rows.length === 1 && layer);
+    }
+    return null;
+  }
+
+  /** What there is at the height that shows, with no shape pointed out. */
+  const pictureOf = (state, win) =>
+    show === 'all'
+      ? pictures.allShapes(state, win)
+      : pictures.oneHeight(state, show, win);
+
   /** The true picture, and the two others that point out the targets in it. */
-  function planFor({ state, win, up, targets, isAllSelected }) {
-    const { rest, other, own } = pictures.pulsePair(state, 'all', targets, win);
+  function planFor({ state, win, here, targets, isAllSelected }) {
+    const { rest, other, own } = pictures.pulsePair(state, show, targets, win);
     if (isAllSelected)
       return { rest, other: rest, mark: null, times: 0, isOn: true };
-    const isOn = targets.some((row) => up.includes(row));
+    const isOn = targets.some((row) => here.includes(row));
+    const kind = show === 'all' ? MARKS.outlines : MARKS.height;
     const mark = isOn
-      ? pictures.restMark(state, 'all', targets, win, MARKS.outlines)
+      ? pictures.restMark(state, show, targets, win, kind)
       : null;
     // Without a pin of its own to move, a shape gets its mark at once.
     const canMove = own.some((pin) => pin);
@@ -323,7 +394,9 @@ export function createFollower({ workspace, session, pictures, say, words }) {
   function draw(scene, { wait = false, twice = false, landing = false }) {
     const next = planFor(scene);
     shown = scene.win;
-    if (!isCrowded(next.rest)) wasCrowded = false;
+    // Otherwise in between, it is news again, even when nothing is said just now.
+    if (!scene.isAllSelected) wasAllSelected = false;
+    if (show === 'all' && !isCrowded(next.rest)) wasCrowded = false;
     if (plan && isSamePlan(next, plan) && !landing) return;
     const moves = next.isOn || landing;
     const isTrue = plan && isSamePicture(next.rest, plan.rest);
@@ -349,9 +422,12 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     return isNews ? words.allSelected : null;
   }
 
-  /** The same for a picture that is too full. Only a move or a first look says it. */
+  /**
+   * The same for outlines that are too close together. Only a move or a first look says
+   * it. In a height the shapes are filled, and a full picture is no crowd.
+   */
   function crowdedNews(rest) {
-    if (wasCrowded || !isCrowded(rest)) return null;
+    if (show !== 'all' || wasCrowded || !isCrowded(rest)) return null;
     wasCrowded = true;
     return words.crowded;
   }
@@ -370,14 +446,13 @@ export function createFollower({ workspace, session, pictures, say, words }) {
 
   /** Shows what there is, and says what came of it. */
   function catchUp() {
-    const { isChange, isLanding, isComing, isBack } = since;
+    const { isChange, isLanding, isUntold, isComing, isBack } = since;
     since = {};
     let scene = look();
     if (!scene) return;
-    // Otherwise in between, it is news again, even when nothing is said just now.
-    if (!scene.isAllSelected) wasAllSelected = false;
     if (kept) {
       drawOverview(scene);
+      tell(isUntold && notHere(scene, scene.targets));
       return;
     }
     const isFirst = !shown && hasDisplay();
@@ -385,11 +460,13 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     if (isBroughtIn) scene = look();
     draw(scene, { wait: !isChange, landing: isLanding });
     if (moved) {
+      moved.isUntold ||= isUntold;
       timer = setTimeout(tellMove, SETTLE - GATHER);
       return;
     }
     tell(
       isBroughtIn ? words.movedTo(scene.shape.name) : isBack && words.returned,
+      isUntold && notHere(scene, scene.targets),
       newsOf(scene),
       (isBroughtIn || isFirst) && crowdedNews(plan.rest)
     );
@@ -399,7 +476,7 @@ export function createFollower({ workspace, session, pictures, say, words }) {
   function tellMove() {
     // Where am I may have told it by now.
     if (!moved) return;
-    const { before, kind } = moved;
+    const { before, kind, isUntold } = moved;
     moved = null;
     const scene = look();
     if (!scene) return;
@@ -410,6 +487,7 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       kind === 'in' || kind === 'out' || !before || isZoomed(win, before);
     tell(
       isTold && whereabouts(scene, isZoom),
+      isUntold && notHere(scene, scene.targets),
       newsOf(scene),
       isTold && crowdedNews(plan.rest)
     );
@@ -422,8 +500,9 @@ export function createFollower({ workspace, session, pictures, say, words }) {
   }
 
   /** The whole drawing, with a dashed box round what showed before. */
-  function drawOverview({ state, whole }) {
-    const all = pictures.allShapes(state, whole);
+  function drawOverview({ state, whole, isAllSelected }) {
+    const all = pictureOf(state, whole);
+    if (!isAllSelected) wasAllSelected = false;
     plan = null;
     pins.show(frame(pictures.withBox(all, whole, kept.win)));
   }
@@ -447,6 +526,46 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     return true;
   }
 
+  /**
+   * Shows another height in the same place, and says which one it is and what is there.
+   *
+   * @param {'all'|number} next
+   */
+  function setShow(next) {
+    const isBack = goBack();
+    show = next;
+    const scene = look();
+    if (!scene) return;
+    // Where a move went is no news to a person who has gone on.
+    moved = null;
+    soon();
+    tell(isBack && words.returned, heightNow(scene), newsOf(scene));
+  }
+
+  /** The next height up or down. At either end it is the same one, said again. */
+  function stepShow(by) {
+    const all = [...heights.keys()];
+    const at = all.indexOf(show) + by;
+    setShow(all[Math.min(Math.max(at, 0), all.length - 1)]);
+  }
+
+  /** While the overview shows, any key goes back from it and does nothing else. */
+  function onKey(event) {
+    const { type, key, repeat } = event;
+    const isPress = type === 'keydown' && !repeat;
+    const isInOverview = kept && !PASSING_KEYS.includes(key);
+    if (isPress) heldKey = isInOverview ? key : null;
+    // One that is still down from before the overview does nothing in it either.
+    if (key !== heldKey && !(isInOverview && repeat)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (type === 'keyup') heldKey = null;
+    if (isPress) endOverview();
+  }
+  const KEYS = ['keydown', 'keyup'];
+  // The editor hears Escape on the document, and this has to be before it.
+  KEYS.forEach((type) => window.addEventListener(type, onKey, true));
+
   /** A change that a person made to some rows, with what there is to say of it. */
   function change(rows) {
     const { isComing, isBack } = since;
@@ -457,21 +576,27 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     const isBroughtIn = isComing && bringIn(scene);
     if (isBroughtIn) scene = look();
     const came = isBroughtIn ? words.movedToIt : isBack && words.returned;
-    const { state, win, up } = scene;
-    const isOff = !rows.some((row) => up.includes(row));
+    const { state, win, here } = scene;
+    const isOff = !rows.some((row) => here.includes(row));
     if (kept) drawOverview(scene);
     else draw(scene, { twice: isOff });
     const news = newsOf(scene);
     if (!isOff) return joined(came, news);
-    const { stillUp } = pictures.pulsePair(state, 'all', rows, win);
-    return joined(came, stillUp > 0.5 ? words.stillRaised : news);
+    const { stillUp } = pictures.pulsePair(state, show, rows, win);
+    return joined(
+      came,
+      notHere(scene, rows),
+      stillUp > 0.5 ? words.stillRaised : news
+    );
   }
 
   const unsubscribe = session.subscribe((now) => {
     if (now.facts === facts) return;
     goBack();
-    // Another display, or none: the session has forgotten every picture.
+    // Another display, or none: the session has forgotten every picture. What is said
+    // of a new one is about all shapes, so that is what it begins with.
     facts = now.facts;
+    show = 'all';
     plan = null;
     shown = null;
     moved = null;
@@ -512,10 +637,15 @@ export function createFollower({ workspace, session, pictures, say, words }) {
         // Where a move went is no news to a person who has gone on.
         moved = null;
       }
-      // A person who selects several shapes comes to all of them.
-      const isSet = reason === 'select' && rows.length > 1;
-      if (isArrival || (isSet && rows.includes(anchor.row)))
+      // A person who selects several shapes comes to all of them. Their own may have
+      // another number by now, so it is looked up.
+      const isSet =
+        reason === 'select' &&
+        followed(workspace.pictureState().shapes).targets.length > 1;
+      if (isArrival || isSet) {
         since.isLanding = true;
+        since.isUntold = reason !== 'walk';
+      }
       if (reason === 'rows') since.isChange = true;
       soon();
       // At once, before the row the person came to can get another number.
@@ -525,21 +655,28 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       since.isBack = false;
       return joined(
         bringIn(scene) ? words.movedToIt : isBack && words.returned,
+        notHere(scene, scene.targets),
         newsOf(scene)
       );
     },
 
     /**
-     * Gives the view for a key or a button that moves the picture.
+     * Gives the view for a key or a button that moves the picture, or that shows
+     * another height of it. The view stays the same then.
      *
-     * @param {'in'|'out'|'left'|'right'|'up'|'down'|'fit'} kind
+     * @param {'in'|'out'|'left'|'right'|'up'|'down'|'fit'|'higher'|'lower'} kind
      * @returns {{x: number, y: number, w: number, h: number}|null} null for the usual
-     *   rule: without a display, and in a drawing without a shape
+     *   rule: without a display, and for a move in a drawing without a shape
      */
     onPictureMove(kind) {
       if (endOverview()) return workspace.pictureState().view;
       const scene = hasDisplay() && look();
-      if (!scene?.box) return null;
+      if (!scene) return null;
+      if (HEIGHT_STEPS[kind]) {
+        stepShow(HEIGHT_STEPS[kind]);
+        return scene.state.view;
+      }
+      if (!scene.box) return null;
       moved = { before: shown, ...moved, kind };
       return viewAfter(kind, scene);
     },
@@ -570,6 +707,7 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       draw(now, { landing: true });
       tell(
         words.movedTo(shape.name),
+        notHere(now, [shape.index]),
         whereabouts(now, isZoomed(now.win, win)),
         newsOf(now),
         crowdedNews(plan.rest)
@@ -597,6 +735,9 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     /** Goes back from it. False when there is none. */
     endOverview,
 
+    setShow,
+    stepShow,
+
     /** Says the shape, what height shows, how close it is, and what is beyond. */
     whereAmI() {
       if (goBack()) soon();
@@ -604,15 +745,20 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       if (!scene) return;
       moved = null;
       const { shape, isWhole } = scene;
-      const zoom = zoomOf(scene);
+      const place = [heights.get(show), zoomOf(scene)];
       const here = shape
-        ? words.here(shape.name, shape.word, words.allShapes, zoom)
-        : words.hereNoShape(words.allShapes, zoom);
-      tell(here, !isWhole && beyond(scene), newsOf(scene));
+        ? words.here(shape.name, shape.word, ...place)
+        : words.hereNoShape(...place);
+      tell(
+        here,
+        !isWhole && beyond(scene),
+        shape && notHere(scene, [shape.index]),
+        newsOf(scene)
+      );
     },
 
-    /** How many shapes of the drawing are up, those out of view too. */
-    upCount: () => workspace.pictureState().shapes.filter(isUp).length,
+    /** How many shapes the drawing has that are not Off, those out of view too. */
+    upCount: () => pictures.rowsAt(workspace.pictureState(), 'all').here.length,
 
     /**
      * What there is to say of a display that has just been connected, or null. It is
@@ -625,7 +771,7 @@ export function createFollower({ workspace, session, pictures, say, words }) {
       return joined(
         !isWhole && whereabouts(scene, true),
         newsOf(scene),
-        crowdedNews(pictures.allShapes(state, win))
+        crowdedNews(pictureOf(state, win))
       );
     },
 
@@ -633,6 +779,7 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     close() {
       goBack();
       facts = null;
+      KEYS.forEach((type) => window.removeEventListener(type, onKey, true));
       unsubscribe();
       pins.detach();
     },

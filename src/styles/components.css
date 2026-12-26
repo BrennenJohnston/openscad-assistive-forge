@@ -18593,7 +18593,7 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   gap: var(--space-sm);
 }
 
-.dot-display-feel select {
+.dot-display-choice select {
   width: auto;
 }
 
@@ -18934,7 +18934,7 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 }
 
 .drawing-editor-map-show,
-.dot-display-feel {
+.dot-display-choice {
   display: flex;
   align-items: center;
   gap: var(--space-sm);

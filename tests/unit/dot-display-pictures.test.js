@@ -703,6 +703,54 @@ describe('what the pictures keep and tell', () => {
     expect(pictures.boxOf(endless, [1])).toEqual({ x: 9, y: 3, w: 6, h: 5 });
   });
 
+  it('tell which rows have pins at a height, and which of them stand up', () => {
+    const { rowsAt } = createPictures();
+    const box = rect(1, 1, 5, 5);
+    const state = stateOf([ON, box, 1], [ON, box, 2], [CUT, box, 2], [CUT, box], [OFF, box, 3], [ON, '', 3]);
+    // Among outlines a Cut out shape has its own. In a height it is blank.
+    expect(rowsAt(state, 'all')).toEqual({ here: [0, 1, 2, 3], raised: [0, 1, 2, 3] });
+    expect(rowsAt(state, 1)).toEqual({ here: [0, 1, 2, 3], raised: [0, 1] });
+    expect(rowsAt(state, 2)).toEqual({ here: [1, 2], raised: [1] });
+    expect(rowsAt(state, 3)).toEqual({ here: [], raised: [] });
+    // By the number of its row, and not by its place among the shapes.
+    const numbered = { ...state, shapes: state.shapes.slice(1, 3).map((shape, i) => ({ ...shape, index: 7 - i })) };
+    expect(rowsAt(numbered, 2)).toEqual({ here: [7, 6], raised: [7] });
+  });
+
+  it('tell a hole of a traced drawing from what stands up, whatever the roles say', () => {
+    const { rowsAt, oneHeight } = createPictures();
+    const elements = elementsOf(TRACED);
+    const state = inThreeLayers(elements);
+    const on = (...layers) => ({ traced: true, shapes: state.shapes.map((shape, i) => ({ ...shape, layer: layers[i] || 1, role: layers[i] ? ON : OFF })) });
+    // A hole comes with the ring round it, and what stands in the hole comes by itself.
+    expect(rowsAt(on(2, 1, 1), 2)).toEqual({ here: [0, 1], raised: [0] });
+    expect(rowsAt(on(1, 1, 3), 2)).toEqual({ here: [2], raised: [2] });
+    expect(rowsAt(on(0, 2, 1), 2)).toEqual({ here: [1, 2], raised: [1] });
+    expect(rowsAt(on(1, 1, 1), 'all')).toEqual({ here: [0, 1, 2], raised: [0, 1, 2] });
+    // One pin for ten units, and one of them just inside each of the three.
+    const win = { x: 0, y: 0, pinsPerUnit: 0.1, cols: 10, rows: 10 };
+    const inside = [50, 51, 55];
+    const wrong = [];
+    for (let way = 0; way < 64; way++) {
+      const drawing = on(...[1, 4, 16].map((of) => Math.floor(way / of) % 4));
+      drawing.shapes.forEach((shape, i) => shape.role !== OFF && (way + i) % 2 && (shape.role = CUT));
+      for (const layer of [1, 2, 3]) {
+        const { here, raised } = rowsAt(drawing, layer);
+        const pins = oneHeight(drawing, layer, win);
+        if (raised.join() !== here.filter((row) => pins[inside[row]]).join()) wrong.push([way, layer]);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('have nothing at any height when every row of a traced drawing was removed', () => {
+    const { rowsAt, oneHeight, pulsePair } = createPictures();
+    const state = { shapes: [], traced: true };
+    for (const show of ['all', 1, 3]) expect(rowsAt(state, show)).toEqual({ here: [], raised: [] });
+    expect(count(oneHeight(state, 1, WIN))).toBe(0);
+    expect(pulsePair(state, 1, [], WIN).stillUp).toBe(0);
+  });
+
   it('tell where a shape is closest to the middle of the display', () => {
     const pictures = createPictures();
     const closest = (pathData, role = ON) => pictures.closestPart(stateOf([ON, rect(0, 0, 1, 1)], [role, pathData]), 1, WIN);

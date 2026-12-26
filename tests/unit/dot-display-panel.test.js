@@ -26,9 +26,12 @@ const USB_HELP = 'On a Dot Pad X, use the left port, marked with a braille d. If
 const MONARCH_HELP =
   'On the Monarch, open Braille Terminal first. If your screen reader is using the Monarch, set its braille display to none.';
 const CAPTION = 'On-screen copy of the pins, for someone looking at the screen.';
+const HEIGHT_HELP = 'While a display is connected, Page Up and Page Down on the picture change the height.';
 const [PAD, PAD_USB, MONARCH] = ['Connect a Dot Pad', 'Connect a Dot Pad by USB', 'Connect a Monarch'];
 const OFFERS = [LIST, PAD, USB_HELP, PAD_USB, MONARCH_HELP, MONARCH];
 const SHOW = 'Show the pins on screen';
+/** What finds a shape, a place and a height, with a display or with the copy alone. */
+const FIND = ['Go to the shape', 'Overview', 'Where am I', HEIGHT_HELP, 'Height'];
 
 // Three squares side by side. The pins are read as the numbers of those that are up.
 const square = (place) => `M${8 * place + 1} 1 h6 v6 h-6 Z`;
@@ -97,12 +100,14 @@ function pretendList(roles) {
   const list = {
     rows: roles.map((role, place) => ({ key: {}, role, layer: 1, pathData: square(place) })),
     selected: [],
+    layerWords: [],
     view: WHOLE,
     getSelectedIndices: () => list.selected,
+    picture: { setView: (view) => (list.view = view) },
     pictureState: () => ({
       shapes: list.rows.map((row, index) => ({ ...row, index, name: `Square ${index + 1}`, word: row.role })),
       traced: false,
-      layerWords: [],
+      layerWords: list.layerWords,
       natural: WHOLE,
       view: list.view,
     }),
@@ -119,6 +124,7 @@ function edit({ roles = [ON, ON, ON], isOpen = true } = {}) {
   if (isOpen) panel.open();
   const isShown = (element) => !element.closest('[hidden]');
   const button = (name) => [...host.querySelectorAll('button')].find((one) => one.textContent === name && isShown(one));
+  const menu = (name) => [...host.querySelectorAll('select')].find(({ labels }) => labels[0]?.textContent === name);
   const editor = {
     host,
     list,
@@ -127,7 +133,8 @@ function edit({ roles = [ON, ON, ON], isOpen = true } = {}) {
     button,
     /** Everything a person can read, in its order. */
     onShow: () => [...host.querySelectorAll('p, button, label, figcaption')].filter(isShown).map((one) => one.textContent),
-    feel: host.querySelector('select'),
+    feel: menu('Time to feel'),
+    height: menu('Height'),
     copy: () => [...host.querySelectorAll('svg')].find(isShown),
     /** Goes to a button and presses it, as a person at the keyboard does. */
     press: (name) => {
@@ -181,11 +188,12 @@ describe('what a person finds before a display is connected', () => {
     expect(editor.said).toEqual([]);
   });
 
-  it('is help that a screen reader reads with each button, in 25 words or fewer', () => {
-    const { button } = edit();
-    const helpOf = (name) => document.getElementById(button(name).getAttribute('aria-describedby')).textContent;
-    expect([PAD, PAD_USB, MONARCH].map(helpOf)).toEqual([LIST, USB_HELP, MONARCH_HELP]);
-    [LIST, USB_HELP, MONARCH_HELP].forEach((help) => expect(help.split(' ').length).toBeLessThanOrEqual(25));
+  it('is help that a screen reader reads with each control, in 25 words or fewer', () => {
+    const { button, height } = edit();
+    const helpOf = (control) => document.getElementById(control.getAttribute('aria-describedby')).textContent;
+    expect([PAD, PAD_USB, MONARCH].map((name) => helpOf(button(name)))).toEqual([LIST, USB_HELP, MONARCH_HELP]);
+    expect(helpOf(height)).toBe(HEIGHT_HELP);
+    [LIST, USB_HELP, MONARCH_HELP, HEIGHT_HELP].forEach((help) => expect(help.split(' ').length).toBeLessThanOrEqual(25));
   });
 
   it('has its own help in each of two editors', () => {
@@ -193,7 +201,7 @@ describe('what a person finds before a display is connected', () => {
     const ids = [one, other].flatMap(({ host }) => [...host.querySelectorAll('[id]')].map(({ id }) => id));
     expect(new Set(ids).size).toBe(ids.length);
     expect(other.host.querySelector(`#${other.button(MONARCH).getAttribute('aria-describedby')}`)).not.toBeNull();
-    expect(other.host.querySelector('label').htmlFor).toBe(other.feel.id);
+    expect(other.host.contains(other.feel) && other.host.contains(other.height)).toBe(true);
   });
 
   it('is only what the browser can reach', () => {
@@ -264,6 +272,7 @@ describe('connecting', () => {
       'Hold still',
       'Move again',
       'Redraw the pins',
+      ...FIND,
       'Time to feel',
       'Disconnect',
       SHOW,
@@ -563,7 +572,7 @@ describe('when a display goes', () => {
 });
 
 describe('the pins on screen', () => {
-  const STEER = ['Hold still', 'Move again', 'Time to feel'];
+  const STEER = ['Hold still', 'Move again', ...FIND, 'Time to feel'];
 
   it('can be shown without a display, and steered, and taken away again', async () => {
     const editor = edit();
@@ -618,6 +627,130 @@ describe('the pins on screen', () => {
     expect(next.button(SHOW).getAttribute('aria-pressed')).toBe('true');
     expect(next.host.querySelectorAll('svg')).toHaveLength(1);
     expect(next.copy()).toBeDefined();
+  });
+});
+
+describe('the height', () => {
+  const LAYERS = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up', 'Layer 3, 2.4 mm up'];
+  const choices = ({ height }) => [...height.options].map(({ textContent }) => textContent);
+  const chosen = ({ height }) => height.selectedOptions[0].textContent;
+  const choose = ({ height }, name) => {
+    height.value = [...height.options].find(({ textContent }) => textContent === name).value;
+    height.dispatchEvent(new Event('change'));
+  };
+  /** Squares on the layers of a charm, with a display connected. */
+  async function charm(...layers) {
+    const editor = edit();
+    editor.list.layerWords = LAYERS;
+    editor.list.rows.forEach((row, i) => (row.layer = layers[i]));
+    return { ...editor, pad: await editor.connect() };
+  }
+
+  it('can be chosen by the names that the list has, and is said and shown', async () => {
+    const editor = await charm(1, 2, 3);
+    expect(choices(editor)).toEqual(['All shapes', ...LAYERS]);
+    expect(chosen(editor)).toBe('All shapes');
+    choose(editor, LAYERS[1]);
+    expect(editor.said).toEqual(['Layer 2, 1.6 mm up. 2 shapes.']);
+    await run(1000);
+    expect(editor.pad.now()).toBe('2 3');
+    choose(editor, 'All shapes');
+    expect(editor.said.at(-1)).toBe('All shapes. 3 shapes.');
+    await run(1000);
+    expect(editor.pad.now()).toBe('1 2 3');
+  });
+
+  it('is all shapes or the solid parts, without layers', async () => {
+    const editor = edit({ roles: [ON, 'hole', ON] });
+    editor.press(SHOW);
+    await run(1000);
+    expect(choices(editor)).toEqual(['All shapes', 'Solid parts']);
+    choose(editor, 'Solid parts');
+    expect(editor.said).toEqual(['Solid parts. 2 shapes.']);
+  });
+
+  it('can go back to all shapes when the last shape has gone', async () => {
+    const editor = await charm(1, 2, 3);
+    choose(editor, LAYERS[1]);
+    editor.list.rows = [];
+    choose(editor, 'All shapes');
+    expect(editor.said.at(-1)).toBe('All shapes. Nothing here.');
+    expect(chosen(editor)).toBe('All shapes');
+  });
+
+  it('follows the keys on the picture, and leaves its choices alone', async () => {
+    const editor = await charm(1, 2, 3);
+    const before = [...editor.height.options];
+    expect(editor.panel.onPictureMove('higher')).toBe(editor.list.view);
+    expect(chosen(editor)).toBe(LAYERS[0]);
+    editor.panel.onPictureMove('higher');
+    expect(chosen(editor)).toBe(LAYERS[1]);
+    editor.panel.onPictureMove('lower');
+    expect(chosen(editor)).toBe(LAYERS[0]);
+    // The very same ones, or a browser would close a menu that is open.
+    expect([...editor.height.options].every((option, i) => option === before[i])).toBe(true);
+    expect(editor.said).toHaveLength(3);
+    // The model may put its layers somewhere else at any time.
+    editor.list.layerWords = LAYERS.map((name) => name.replace('up', 'in'));
+    editor.come(0);
+    expect(choices(editor)[1]).toBe('Layer 1, 0.8 mm in');
+    expect(chosen(editor)).toBe('Layer 1, 0.8 mm in');
+  });
+
+  it('is all shapes for a display that is connected', async () => {
+    const editor = await charm(1, 2, 3);
+    choose(editor, LAYERS[2]);
+    editor.press('Disconnect');
+    await run(5000);
+    editor.press(PAD);
+    editor.pad.choose();
+    await run(5000);
+    expect(chosen(editor)).toBe('All shapes');
+    expect(editor.pad.now()).toBe('1 2 3');
+  });
+
+  it('is still there when an editor over this one has closed, and not for another drawing', async () => {
+    const editor = await charm(1, 2, 3);
+    choose(editor, LAYERS[1]);
+    await run(1000);
+    const above = edit();
+    await run(5000);
+    expect(chosen(above)).toBe('All shapes');
+    expect(editor.pad.now()).toBe('1 2 3');
+    above.panel.close();
+    await run(5000);
+    expect(chosen(editor)).toBe(LAYERS[1]);
+    expect(editor.pad.now()).toBe('2 3');
+    editor.panel.close();
+    editor.panel.open();
+    await run(5000);
+    expect(chosen(editor)).toBe('All shapes');
+    expect(editor.pad.now()).toBe('1 2 3');
+    // Coming forward again is no news, and three outlines are a crowd here.
+    expect(editor.said).toEqual(['Layer 2, 1.6 mm up. 2 shapes.', 'Crowded here. Zoom in to feel the shapes apart.']);
+  });
+});
+
+describe('the buttons that find a shape and a place', () => {
+  it('go to the shape, show the whole drawing and back again, and say where it is', async () => {
+    const editor = edit();
+    await editor.connect();
+    editor.press('Go to the shape');
+    // The third one is small enough for a display that shows a third of the drawing.
+    editor.list.rows[2].pathData = 'M20 3 h1 v1 h-1 Z';
+    editor.come(2);
+    editor.list.view = { x: 0, y: 0, w: 8, h: 8 / 3 };
+    await run(1000);
+    for (const name of ['Go to the shape', 'Overview', 'Overview', 'Where am I']) editor.press(name);
+    const beyond = 'More to the left, above and below.';
+    expect(editor.said).toEqual([
+      'No shape yet. Choose one in Shapes first.',
+      'Moved to show Square 3.',
+      `Moved to show Square 3. ${beyond}`,
+      'Overview. The dashed box is where you were. Press any key, or Overview again, to go back.',
+      'Back where you were.',
+      `Square 3, ${ON}. Height: All shapes. Zoomed to 3 times. ${beyond}`,
+    ]);
   });
 });
 

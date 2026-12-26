@@ -84,6 +84,8 @@ export function mountPanel({ host, workspace, say }) {
   let follower = null;
   let stopHearing = null;
   let stopCopy = null;
+  // The height it shows, which it still has when a panel over it has closed.
+  let height = 'all';
 
   async function connect(driver) {
     if (session.state.status !== 'off') return;
@@ -157,11 +159,55 @@ export function mountPanel({ host, workspace, say }) {
     session.redraw();
     say(S.redrawn);
   });
+  const goButton = makeButton(S.goToShape, 'dot-go', () =>
+    follower.goToShape()
+  );
+  const overviewButton = makeButton(S.showOverview, 'dot-overview', () =>
+    follower.overview()
+  );
+  const whereButton = makeButton(S.whereAmI, 'dot-where', () =>
+    follower.whereAmI()
+  );
   const disconnectButton = makeButton(
     S.disconnect,
     'dot-disconnect',
     disconnect
   );
+
+  /** A menu with its label. */
+  const choiceOf = (label, select) =>
+    make(
+      'div',
+      { className: 'dot-display-choice' },
+      make('label', { htmlFor: select.id, textContent: label }),
+      select
+    );
+
+  const heightHelp = make('p', {
+    id: `dotDisplayHeightHelp-${uid}`,
+    textContent: S.heightHelp,
+  });
+  const heightSelect = make('select', { id: `dotDisplayHeight-${uid}` });
+  heightSelect.setAttribute('aria-describedby', heightHelp.id);
+  heightSelect.addEventListener('change', () => {
+    const { value } = heightSelect;
+    follower.setShow(value === 'all' ? value : Number(value));
+  });
+
+  /** Keeps the menu at the heights the drawing has, and at the one that shows. */
+  function showHeights(heights, show) {
+    height = show;
+    const names = [...heights.values()];
+    const shown = [...heightSelect.options].map((option) => option.textContent);
+    // Only when it is another list, because someone may be in the menu.
+    if (names.join('|') !== shown.join('|')) {
+      const options = [...heights].map(([value, textContent]) =>
+        make('option', { value, textContent })
+      );
+      heightSelect.replaceChildren(...options);
+    }
+    heightSelect.value = show;
+  }
 
   const feelSelect = make(
     'select',
@@ -174,12 +220,6 @@ export function mountPanel({ host, workspace, say }) {
     safeSetItem(STORAGE_KEY_DOT_DISPLAY_FEEL, feelSelect.value);
     session.setFeel(Number(feelSelect.value));
   });
-  const feelPart = make(
-    'div',
-    { className: 'dot-display-feel' },
-    make('label', { htmlFor: feelSelect.id, textContent: S.feel }),
-    feelSelect
-  );
 
   const controls = make(
     'div',
@@ -187,7 +227,16 @@ export function mountPanel({ host, workspace, say }) {
     holdButton,
     againButton,
     redrawButton,
-    feelPart,
+    goButton,
+    overviewButton,
+    whereButton,
+    make(
+      'div',
+      { className: 'dot-display-way' },
+      heightHelp,
+      choiceOf(S.height, heightSelect)
+    ),
+    choiceOf(S.feel, feelSelect),
     disconnectButton
   );
 
@@ -273,7 +322,15 @@ export function mountPanel({ host, workspace, say }) {
   function comeForward() {
     // What happened to the display in the meantime is no news.
     ({ status } = session.state);
-    follower = createFollower({ workspace, session, pictures, say, words: S });
+    follower = createFollower({
+      workspace,
+      session,
+      pictures,
+      say,
+      words: S,
+      show: height,
+      onHeights: showHeights,
+    });
     // After the follower, which then knows a new display before this speaks of it.
     stopHearing = session.subscribe(hear);
     if (isShown) startCopy();
@@ -312,6 +369,7 @@ export function mountPanel({ host, workspace, say }) {
       if (panels.includes(panel)) return;
       panels.at(-1)?.stepBack();
       panels.push(panel);
+      height = 'all';
       comeForward();
     },
 

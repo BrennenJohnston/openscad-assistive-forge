@@ -5969,6 +5969,37 @@ describe('a host that follows the shapes', () => {
       alone.destroy();
     });
 
+    it.each([
+      ['PageUp', 'higher'],
+      ['PageDown', 'lower'],
+    ])('%s asks for a height, and the browser scrolls when there is none', (name, kind) => {
+      const view = { x: 40, y: 20, w: 80, h: 40 };
+      const onPictureMove = vi.fn(() => view);
+      const { ws, after } = hostOf({}, { onPictureMove });
+      ws.picture.setView(view);
+      const press = (to) => {
+        const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+        to.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      expect(press(pane(ws))).toBe(true);
+      expect(onPictureMove.mock.calls).toEqual([[kind, view]]);
+      onPictureMove.mockReturnValue(null);
+      expect(press(pane(ws))).toBe(false);
+      // Not the picture's keys: those of a row in the list.
+      onPictureMove.mockClear();
+      expect(press(row(ws, 0))).toBe(false);
+      expect(onPictureMove).not.toHaveBeenCalled();
+      // The view is the same one, so there is no move to tell of.
+      onPictureMove.mockReturnValue(view);
+      expect(after(() => press(pane(ws)))).toEqual([]);
+      expect(viewBox(ws)).toBe('40 20 80 40');
+      ws.destroy();
+      const { ws: alone } = hostOf();
+      expect(press(pane(alone))).toBe(false);
+      alone.destroy();
+    });
+
     it('and is not asked by the wheel, a drag or two fingers', () => {
       const onPictureMove = vi.fn();
       const { ws, after } = hostOf({}, { onPictureMove });

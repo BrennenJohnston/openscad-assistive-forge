@@ -49,11 +49,14 @@ const run = (ms) => vi.advanceTimersByTimeAsync(ms);
 const A_WHILE = 120_000;
 
 let start;
+/** The editors of a test. One that stays open would go on hearing the keys of the page. */
+const editors = [];
 beforeEach(() => {
   vi.useFakeTimers();
   start = Date.now();
 });
 afterEach(() => {
+  editors.splice(0).forEach((follower) => follower.close());
   vi.useRealTimers();
   document.body.innerHTML = '';
 });
@@ -84,15 +87,19 @@ function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {})
 /** Counts the calls of everything that createPictures() gives. */
 const countedPictures = () =>
   Object.fromEntries(Object.entries(createPictures()).map(([name, fn]) => [name, vi.fn(fn)]));
-/** How many pictures were worked out. The box round the shapes is none. */
+/** How many pictures were worked out. The box round the shapes is none, nor which of them are up. */
 const callsOf = (pictures) =>
-  Object.entries(pictures).reduce((sum, [name, { mock }]) => sum + (name === 'boxOf' ? 0 : mock.calls.length), 0);
+  Object.entries(pictures).reduce(
+    (sum, [name, { mock }]) => sum + (['boxOf', 'rowsAt'].includes(name) ? 0 : mock.calls.length),
+    0
+  );
 
 /** The shape list as the follower knows it: one square for each role, in its own place. */
 function pretendList(roles) {
   const list = {
     rows: roles.map((role, place) => ({ key: {}, role, layer: 1, pathData: square(place) })),
     selected: [],
+    layerWords: [],
     natural: WHOLE,
     view: WHOLE,
     /** Hears of every view, as the editor does. */
@@ -109,7 +116,7 @@ function pretendList(roles) {
         .map((row, index) => ({ ...row, index, name: `Square ${index + 1}`, word: row.role }))
         .filter(({ isLeftOut }) => !isLeftOut),
       traced: false,
-      layerWords: [],
+      layerWords: list.layerWords,
       natural: list.natural,
       view: list.view,
     })),
@@ -118,7 +125,7 @@ function pretendList(roles) {
 }
 
 /** An editor on a display, some time after the first picture went out. */
-async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {} } = {}) {
+async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {}, ...more } = {}) {
   const session = createSession();
   const display = pretendDisplay({ pulses, facts, name });
   const list = pretendList(roles);
@@ -128,7 +135,8 @@ async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = 
   if (isConnected) await session.connect(display);
   start = Date.now();
   const say = (sentence) => said.push(sentence);
-  const follower = createFollower({ workspace: list, session, pictures, say, words: WORDS });
+  const follower = createFollower({ workspace: list, session, pictures, say, words: WORDS, ...more });
+  editors.push(follower);
   const tell = follower.onPictureState;
   list.tell = tell;
   const all = {
@@ -1149,7 +1157,7 @@ describe('where the picture can go', () => {
   it('is all of the drawing for Fit, with a shape that lies beside the page', async () => {
     const at = await onPage({ rows: [...cornered(), shapeAt(80, 10)] });
     at.follower.whereAmI();
-    expect(at.said).toEqual(['No shape yet. All shapes. Zoomed to 1.5 times. More to the right.']);
+    expect(at.said).toEqual(['No shape yet. Height: All shapes. Zoomed to 1.5 times. More to the right.']);
     at.move('fit');
     expect(await at.heard()).toEqual(['The whole drawing.']);
     near(at.list.view, [0, 0, 88, 40]);
@@ -1167,7 +1175,7 @@ describe('where the picture can go', () => {
     for (const [name, sentence] of [
       ['goToShape', 'Moved to show Square 4. The whole drawing.'],
       ['overview', 'The whole drawing.'],
-      ['whereAmI', 'Square 4, foreground. All shapes. The whole drawing.'],
+      ['whereAmI', 'Square 4, foreground. Height: All shapes. The whole drawing.'],
     ]) {
       at.follower[name]();
       expect(await at.heard()).toEqual([]);
@@ -1861,7 +1869,7 @@ describe('the overview', () => {
     at.display.pictures.length = 0;
     return { ...at, place: at.list.view };
   }
-  const SHOWN = 'Overview. The dashed box is where you were. Press any key to go back.';
+  const SHOWN = 'Overview. The dashed box is where you were. Press any key, or Overview again, to go back.';
   const BACK = 'Back where you were.';
 
   it('is the whole drawing with a dashed box round the place, and nothing moves', async () => {
@@ -1941,6 +1949,20 @@ describe('the overview', () => {
       await run(5000);
     }
     at.follower.endOverview();
+    expect(at.said).toEqual([WORDS.allSelected, SHOWN, `${BACK} ${WORDS.allSelected}`]);
+  });
+
+  it('has it once more after it has shown for another shape, however short that was', async () => {
+    const at = await closeUp();
+    at.set([1], OFF);
+    at.select(0, 2, 3);
+    at.come(3);
+    await run(5000);
+    expect(at.said).toEqual([WORDS.allSelected]);
+    at.come(1);
+    at.follower.overview();
+    at.come(3);
+    await run(5000);
     expect(at.said).toEqual([WORDS.allSelected, SHOWN, `${BACK} ${WORDS.allSelected}`]);
   });
 
@@ -2099,16 +2121,16 @@ describe('Where am I', () => {
       expect(at.said).toHaveLength(1);
       return at.said[0];
     };
-    expect(ask()).toBe('No shape yet. All shapes. The whole drawing.');
+    expect(ask()).toBe('No shape yet. Height: All shapes. The whole drawing.');
     at.move('in');
-    expect(ask()).toBe('No shape yet. All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    expect(ask()).toBe('No shape yet. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
     at.come(3);
-    expect(ask()).toBe('Square 4, hole. All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    expect(ask()).toBe('Square 4, hole. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
     at.move('fit');
-    expect(ask()).toBe('Square 4, hole. All shapes. The whole drawing.');
+    expect(ask()).toBe('Square 4, hole. Height: All shapes. The whole drawing.');
     // Panned from the whole drawing, it is as large as before.
     at.move('left');
-    expect(ask()).toBe('Square 4, hole. All shapes. Not zoomed in. More to the right.');
+    expect(ask()).toBe('Square 4, hole. Height: All shapes. Not zoomed in. More to the right.');
   });
 
   it('goes back to the place first, during the overview', async () => {
@@ -2122,7 +2144,7 @@ describe('Where am I', () => {
     at.said.length = 0;
     at.display.pictures.length = 0;
     at.follower.whereAmI();
-    expect(at.said).toEqual(['Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below.']);
+    expect(at.said).toEqual(['Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below.']);
     expect(at.list.view).toBe(place);
     await run(5000);
     expect(at.said).toHaveLength(1);
@@ -2138,7 +2160,7 @@ describe('Where am I', () => {
     at.follower.whereAmI();
     await run(5000);
     expect(at.said).toEqual([
-      `Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`,
+      `Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`,
     ]);
     expect(at.display.pictures.at(-1)).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
   });
@@ -2170,11 +2192,593 @@ describe('the three commands without a display', () => {
     await run(5000);
     expect(commands()).toEqual([
       'Moved to show Square 1. More to the right and below.',
-      'Overview. The dashed box is where you were. Press any key to go back.',
-      'Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below.',
-      'Overview. The dashed box is where you were. Press any key to go back.',
+      WORDS.overview,
+      'Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below.',
+      WORDS.overview,
       'Back where you were.',
     ]);
+  });
+});
+
+describe('another height', () => {
+  const LAYERS = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up', 'Layer 3, 2.4 mm up'];
+  /** Puts the squares on layers of a charm. */
+  const onLayers = (...layers) => (list) => {
+    list.layerWords = LAYERS;
+    list.rows.forEach((row, place) => (row.layer = layers[place]));
+  };
+  /** At a height already, some time after it was said. */
+  async function atHeight(show, parts) {
+    const at = await visit(parts);
+    at.follower.setShow(show);
+    await run(5000);
+    at.fromNow();
+    return at;
+  }
+
+  it('is one step up or down, with its name and how many shapes stand up there', async () => {
+    const at = await visit({ roles: [ON, ON, CUT], prepare: onLayers(1, 2, 2) });
+    const felt = [];
+    for (const by of [1, 1, 1, 1, -1, -1, -1, -1]) {
+      at.follower.stepShow(by);
+      await run(5000);
+      felt.push(at.display.last());
+    }
+    const [first, second, third, all] = [
+      'Layer 1, 0.8 mm up. 2 shapes.',
+      'Layer 2, 1.6 mm up. 1 shape.',
+      'Layer 3, 2.4 mm up. Nothing here.',
+      'All shapes. 3 shapes.',
+    ];
+    expect(at.said).toEqual([first, second, third, third, second, first, all, all]);
+    expect(felt).toEqual(['(1) (2) -', '- (2) -', '- - -', '- - -', '- (2) -', '(1) (2) -', '1 2 3', '1 2 3']);
+  });
+
+  it('is what is solid, in a drawing without layers', async () => {
+    const at = await visit({ roles: [ON, OFF, CUT] });
+    at.follower.stepShow(1);
+    at.follower.stepShow(1);
+    expect(at.said).toEqual(['Solid parts. 1 shape.', 'Solid parts. 1 shape.']);
+    await run(5000);
+    expect(at.display.last()).toBe('(1) - -');
+  });
+
+  it('is said at once and each time, and goes out when no other is asked for', async () => {
+    const at = await visit({ prepare: onLayers(1, 2, 3) });
+    for (const show of [1, 2, 3]) {
+      at.follower.setShow(show);
+      expect(at.said.at(-1)).toMatch(`Layer ${show}, `);
+      await run(90);
+    }
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(3);
+    expect(at.display.sent).toEqual([`${2 * 90 + 500} - - (3)`]);
+  });
+
+  it('has the same place, and the shape the person is on goes on there', async () => {
+    const at = await visit({ pulses: 3, prepare: onLayers(1, 2, 2) });
+    at.list.view = { ...WHOLE, x: 0 };
+    const { view } = at.list;
+    at.come(1);
+    await run(A_WHILE);
+    at.fromNow();
+    at.follower.setShow(2);
+    await run(A_WHILE);
+    const [rest, other] = ['- (2) (3)', '- - (3)'];
+    // Filled as it is, it rests as an outline.
+    const mark = '- 2 (3)';
+    expect(at.display.sent).toEqual([`500 ${rest}`, ...turns(3500, other, rest, other, rest, other, rest, mark)]);
+    expect(at.list.view).toBe(view);
+  });
+
+  it('has a hole where a shape is Cut out, which comes up and goes down again', async () => {
+    const at = await visit({ pulses: 3, roles: [ON, CUT, ON] });
+    at.follower.setShow(1);
+    await run(5000);
+    at.fromNow();
+    at.come(1);
+    await run(A_WHILE);
+    const [rest, other] = ['(1) - (3)', '(1) (2) (3)'];
+    expect(at.display.sent).toEqual(turns(500, other, rest, other, rest, other, rest, 'another picture'));
+    // Its mark is a wall round it.
+    const { boxOf, restMark } = createPictures();
+    const state = at.list.pictureState();
+    const wall = restMark(state, 1, [1], pinWindow(WHOLE, GRID, boxOf(state)), 'outline');
+    expect(at.display.pictures.at(-1)).toEqual(wall);
+    expect(at.said).toEqual([]);
+  });
+
+  it('does not fill a hole to mark the shape round it', async () => {
+    // All of the first square is cut out but its edge, so its outline would change nothing.
+    const hole = { key: {}, role: CUT, layer: 1, pathData: 'M2 2 h4 v4 h-4 Z' };
+    const at = await atHeight(1, { pulses: 3, prepare: (list) => list.rows.push(hole) });
+    at.come(0);
+    await run(A_WHILE);
+    expect(at.display.sent.slice(0, 2)).toEqual(turns(500, '- (2) (3)', '1 (2) (3)'));
+    const mark = at.display.pictures.at(-1);
+    const inside = [2, 3, 4, 5].flatMap((y) => [2, 3, 4, 5].map((x) => mark[y * GRID.cols + x]));
+    expect(inside).not.toContain(1);
+  });
+
+  it('raises a shape of a lower one three times, and says where it is', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    await run(A_WHILE);
+    const [up, down] = ['(1) - (3)', '- - (3)'];
+    expect(at.display.sent).toEqual(turns(500, up, down, up, down, up, down));
+    expect(at.said).toEqual(['Not at this height. It is on layer 1.']);
+    // Given back where something takes an answer, and not said beside it.
+    at.said.length = 0;
+    expect(at.tell('walk', [1])).toBe('Not at this height. It is on layer 2.');
+    expect(at.set([1], CUT)).toBe('Not at this height. It is on layer 2.');
+    at.list.rows[2].layer = 1;
+    at.tell('rows', []);
+    expect(at.tell('layer', [2])).toBe('Not at this height. It is on layer 1.');
+    await run(A_WHILE);
+    expect(at.said).toEqual([]);
+    // One that is Off says so itself, and one that is there needs no word.
+    expect(at.set([0], OFF)).toBeNull();
+    at.come(0);
+    at.list.rows[2].layer = 3;
+    expect(at.tell('layer', [2])).toBeNull();
+    at.come(2);
+    await run(A_WHILE);
+    expect(at.said).toEqual([]);
+  });
+
+  it('says it of several only when not one of them is there', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    at.select(0, 1);
+    await run(1000);
+    expect(at.said).toEqual(['Not at this height.']);
+    expect(at.tell('layer', [0, 1])).toBe('Not at this height.');
+    at.list.rows[1].layer = 3;
+    expect(at.tell('layer', [0, 1])).toBeNull();
+    at.select(0, 1);
+    await run(1000);
+    expect(at.said).toHaveLength(1);
+  });
+
+  it.each([
+    ['after a zoom', (at) => [at.move('in'), at.select(0, 1)]],
+    ['before a zoom', (at) => [at.select(0, 1), at.move('in')]],
+    ['between two', (at) => [at.move('in'), at.select(0, 1), at.move('in')]],
+    ['before a zoom that has another one after it', async (at) => {
+      at.select(0, 1);
+      at.move('in');
+      await run(200);
+      at.move('in');
+    }],
+  ])('says it of several that are selected just %s, in the message of the move', async (_, act) => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    await run(1000);
+    at.said.length = 0;
+    await act(at);
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(1);
+    expect(at.said[0]).toMatch(/^Zoomed to .* Not at this height\.$/);
+  });
+
+  it('says it once, and not again after a move or with the next picture', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    await run(1000);
+    at.move('in');
+    await run(1000);
+    at.follower.overview();
+    at.tell('rows', []);
+    await run(1000);
+    expect(at.said).toEqual([
+      'Not at this height. It is on layer 1.',
+      'Zoomed to 1.5 times. More to the right, above and below.',
+      WORDS.overview,
+    ]);
+  });
+
+  it('says it of several that are selected while the overview shows', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    at.move('in');
+    at.follower.overview();
+    await run(1000);
+    at.said.length = 0;
+    at.select(0, 1);
+    await run(A_WHILE);
+    expect(at.said).toEqual(['Not at this height.']);
+  });
+
+  it('knows which shape a person is on when a row above it has gone just before that', async () => {
+    const at = await atHeight(3, { prepare: onLayers(3, 1, 2) });
+    at.come(2);
+    await run(1000);
+    at.fromNow();
+    at.list.rows.shift();
+    at.tell('rows', []);
+    at.select(0, 1);
+    await run(A_WHILE);
+    expect(at.said).toEqual(['Not at this height.']);
+    // They are raised for the person, as any that one comes to. Two of three fill the pins more.
+    const [down, up] = ['- - -', 'another picture'];
+    expect(at.display.sent).toEqual(turns(500, down, up, down, up, down, up, down));
+  });
+
+  it('says once where a shape is, for a walk that comes just after the keyboard', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
+    at.come(0);
+    await run(50);
+    expect(at.tell('walk', [1])).toBe('Not at this height. It is on layer 2.');
+    await run(A_WHILE);
+    expect(at.said).toEqual([]);
+  });
+
+  it('keeps a place raised that another shape fills, and says so', async () => {
+    // Two squares in one place, on two layers.
+    const prepare = (list) => {
+      list.rows = [square(0), square(0), square(2)].map((pathData) => ({ key: {}, role: ON, layer: 2, pathData }));
+      list.layerWords = LAYERS;
+    };
+    const at = await atHeight(2, { prepare });
+    expect(at.set([0], OFF)).toBe(WORDS.stillRaised);
+    at.set([0], ON);
+    at.list.rows[0].layer = 1;
+    expect(at.tell('layer', [0])).toBe(`Not at this height. It is on layer 1. ${WORDS.stillRaised}`);
+    await run(A_WHILE);
+    // Both fill the same pins, so not one of them has moved.
+    expect(at.display.sent).toEqual([]);
+    // The outlines of the two are the same as well, and a height without layers too.
+    const parts = await atHeight(1, { prepare: (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) }) });
+    expect(parts.set([3], OFF)).toBe(WORDS.stillRaised);
+    expect(parts.set([0], OFF)).toBeNull();
+  });
+
+  it('has its own news of the selection, in the same message', async () => {
+    const at = await visit({ roles: [CUT, ON, ON], prepare: onLayers(2, 2, 2) });
+    at.come(1);
+    at.select(1, 2);
+    await run(1000);
+    expect(at.said).toEqual([]);
+    // What is Cut out is blank there, so nothing is left to tell the two from.
+    at.follower.setShow(2);
+    expect(at.said).toEqual([`Layer 2, 1.6 mm up. 2 shapes. ${WORDS.allSelected}`]);
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(1);
+    expect(at.display.last()).toBe('- (2) (3)');
+    expect(at.session.state.moving).toBe(false);
+  });
+
+  it('is asked for by a key on the picture, which leaves the view and tells no move', async () => {
+    const at = await visit({ prepare: onLayers(1, 2, 3) });
+    expect(at.follower.onPictureMove('higher')).toBe(at.list.view);
+    expect(at.follower.onPictureMove('higher')).toBe(at.list.view);
+    expect(at.follower.onPictureMove('lower')).toBe(at.list.view);
+    await run(5000);
+    expect(at.said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.', 'Layer 2, 1.6 mm up. 2 shapes.', 'Layer 1, 0.8 mm up. 3 shapes.']);
+    expect(at.display.last()).toBe('(1) (2) (3)');
+  });
+
+  it('is no answer to a key without a display, and the menu works for the copy alone', async () => {
+    const at = await visit({ isConnected: false });
+    expect(at.follower.onPictureMove('higher')).toBeNull();
+    at.follower.setShow(1);
+    at.follower.stepShow(1);
+    const draw = vi.fn();
+    at.session.copyTo({ facts: GRID, pulses: Infinity, draw });
+    await run(1000);
+    expect(at.follower.onPictureMove('higher')).toBeNull();
+    expect(at.said).toEqual([]);
+    at.follower.setShow(1);
+    expect(at.said).toEqual(['Solid parts. 3 shapes.']);
+    await run(1000);
+    expect(nameOf(draw.mock.lastCall[0])).toBe('(1) (2) (3)');
+  });
+
+  it('drops the words of a move from just before', async () => {
+    const at = await visit({ prepare: onLayers(1, 2, 3) });
+    at.move('in');
+    await run(200);
+    at.follower.stepShow(1);
+    await run(5000);
+    expect(at.said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.']);
+  });
+
+  it('counts only what stands up there as more past the edges', async () => {
+    const at = await atHeight(2, { roles: [ON, ON, CUT], prepare: onLayers(1, 2, 2) });
+    at.come(1);
+    at.move('in');
+    await run(1000);
+    // The third square, to the right, is Cut out, and that is blank in a height.
+    expect(at.said).toEqual(['Zoomed to 1.5 times. More below.']);
+    at.follower.setShow(1);
+    at.follower.whereAmI();
+    expect(at.said.at(-1)).toBe(`Square 2, ${ON}. Height: Layer 1, 0.8 mm up. Zoomed to 1.5 times. More to the left and below.`);
+  });
+
+  it('is all shapes before there is a drawing', async () => {
+    const at = await visit({ roles: [] });
+    at.follower.whereAmI();
+    expect(at.said).toEqual(['No shape yet. Height: All shapes. The whole drawing.']);
+    for (const by of [1, -1]) {
+      at.follower.stepShow(by);
+      expect(at.said.at(-1)).toBe('All shapes. Nothing here.');
+    }
+    expect(at.said).toHaveLength(3);
+  });
+
+  it('is named by Where am I', async () => {
+    const at = await atHeight(2, { prepare: onLayers(1, 2, 3) });
+    at.follower.whereAmI();
+    at.come(1);
+    at.follower.whereAmI();
+    expect(at.said).toEqual([
+      'No shape yet. Height: Layer 2, 1.6 mm up. The whole drawing.',
+      `Square 2, ${ON}. Height: Layer 2, 1.6 mm up. The whole drawing.`,
+    ]);
+  });
+
+  it('without the shape the person is on is what Go to the shape and Where am I tell of', async () => {
+    const at = await atHeight(3, { prepare: onLayers(1, 1, 3) });
+    at.come(0);
+    await run(A_WHILE);
+    at.fromNow();
+    at.follower.goToShape();
+    at.follower.whereAmI();
+    const there = 'Not at this height. It is on layer 1.';
+    const height = 'Height: Layer 3, 2.4 mm up.';
+    expect(at.said).toEqual([
+      `Moved to show Square 1. ${there} More to the right.`,
+      `Square 1, ${ON}. ${height} Not zoomed in. More to the right. ${there}`,
+    ]);
+    // Of the shape that is named, and not of the others that are selected with it.
+    at.list.rows[1].layer = 3;
+    at.select(0, 1);
+    await run(A_WHILE);
+    at.said.length = 0;
+    at.follower.whereAmI();
+    at.follower.goToShape();
+    expect(at.said).toEqual([
+      `Square 1, ${ON}. ${height} Not zoomed in. More to the right. ${there}`,
+      `Moved to show Square 1. ${there} More to the right.`,
+    ]);
+    at.said.length = 0;
+    at.come(2);
+    at.follower.whereAmI();
+    at.follower.goToShape();
+    expect(at.said.join(' ')).not.toMatch('Not at this height');
+  });
+
+  it('is no crowd, and a crowd of outlines is still known after it', async () => {
+    // Two outlines are no crowd on the small display, and three are one.
+    const at = await visit({ roles: [ON, ON, OFF] });
+    const fit = async () => {
+      at.move('fit');
+      await run(1000);
+      return at.said.at(-1);
+    };
+    // Filled, two squares take more pins than three outlines.
+    at.follower.setShow(1);
+    await run(1000);
+    expect(await fit()).toBe('The whole drawing.');
+    at.follower.setShow('all');
+    at.set([2], ON);
+    await run(1000);
+    expect(await fit()).toBe(`The whole drawing. ${WORDS.crowded}`);
+    // Not even a height with nothing in it makes it news again.
+    at.list.layerWords = LAYERS;
+    for (const show of [1, 'all', 3, 'all']) {
+      at.follower.setShow(show);
+      await run(1000);
+      expect(await fit()).toBe('The whole drawing.');
+    }
+  });
+
+  it('shows in the overview too', async () => {
+    const at = await atHeight(2, { prepare: onLayers(1, 2, 3) });
+    at.come(1);
+    at.move('in');
+    const place = pinWindow(at.list.view, GRID, null);
+    await run(5000);
+    at.display.pictures.length = 0;
+    at.follower.overview();
+    await run(5000);
+    const { oneHeight, withBox } = createPictures();
+    const state = at.list.pictureState();
+    const whole = pinWindow(WHOLE, GRID, createPictures().boxOf(state));
+    expect(at.display.pictures).toEqual([withBox(oneHeight(state, 2, whole), whole, place)]);
+  });
+
+  it('ends the overview when it is chosen there, in one message', async () => {
+    const at = await visit({ prepare: onLayers(1, 2, 3) });
+    at.come(1);
+    at.move('in');
+    const { view } = at.list;
+    at.follower.overview();
+    await run(5000);
+    at.fromNow();
+    at.follower.setShow(2);
+    expect(at.said).toEqual(['Back where you were. Layer 2, 1.6 mm up. 2 shapes.']);
+    expect(at.list.view).toBe(view);
+    await run(5000);
+    expect(at.said).toHaveLength(1);
+    // The key on the picture does nothing else there.
+    at.follower.overview();
+    at.said.length = 0;
+    expect(at.follower.onPictureMove('higher')).toBe(view);
+    expect(at.said).toEqual(['Back where you were.']);
+  });
+
+  it('is told to the panel by name, with the one that shows', async () => {
+    const onHeights = vi.fn();
+    const heard = () => {
+      const [heights, show] = onHeights.mock.lastCall;
+      return [[...heights], show];
+    };
+    const at = await visit({ onHeights });
+    expect(heard()).toEqual([[['all', 'All shapes'], [1, 'Solid parts']], 'all']);
+    at.follower.stepShow(1);
+    expect(heard()[1]).toBe(1);
+    // The model may put its layers somewhere else at any time.
+    onLayers(1, 1, 1)(at.list);
+    at.come(0);
+    expect(heard()).toEqual([[['all', 'All shapes'], ...LAYERS.map((name, i) => [i + 1, name])], 1]);
+  });
+
+  it('begins with the one it is given', async () => {
+    const at = await visit({ prepare: onLayers(1, 2, 3), show: 2, isConnected: false });
+    expect(at.follower.news()).toBeNull();
+    const session = createSession();
+    const display = pretendDisplay();
+    await session.connect(display);
+    editors.push(createFollower({ workspace: at.list, session, pictures: createPictures(), say: vi.fn(), words: WORDS, show: 2 }));
+    await run(5000);
+    expect(display.last()).toBe('- (2) (3) whole');
+  });
+
+  it('is all shapes again for another display, without a word', async () => {
+    const at = await atHeight(1);
+    at.session.disconnect();
+    await run(1000);
+    const next = pretendDisplay();
+    await at.session.connect(next);
+    await run(5000);
+    expect(next.last()).toBe('1 2 3 whole');
+    expect(at.said).toEqual([WORDS.crowded]);
+    at.follower.whereAmI();
+    expect(at.said.at(-1)).toBe('No shape yet. Height: All shapes. The whole drawing.');
+  });
+
+  it('is the same one when a link has come back', async () => {
+    const at = await atHeight(1);
+    at.display.lose();
+    await run(5000);
+    expect(at.session.state.status).toBe('ready');
+    expect(at.display.last()).toBe('(1) (2) (3) whole');
+  });
+
+  it.each([
+    ['that has no such layer', { layerWords: [], layers: [1, 1, 1] }, '1 2 3', 'All shapes. 3 shapes.'],
+    ['with nothing there', { layerWords: LAYERS, layers: [1, 1, 1] }, '1 2 3', 'All shapes. 3 shapes.'],
+    ['with a shape there', { layerWords: LAYERS, layers: [1, 2, 1] }, '- (2) -', 'Layer 2, 1.6 mm up. 1 shape.'],
+  ])('in another drawing, %s, is without a word what a hand can feel', async (_, { layerWords, layers }, picture, now) => {
+    const at = await atHeight(2, { prepare: onLayers(2, 2, 2) });
+    // Between two traces there is no drawing at all.
+    Object.assign(at.list, { rows: [], layerWords: [] });
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.display.last()).toBe('- - -');
+    const rows = layers.map((layer, place) => ({ key: {}, role: ON, layer, pathData: square(place) }));
+    Object.assign(at.list, { rows, layerWords });
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.display.last()).toBe(picture);
+    expect(at.said).toEqual([]);
+    at.follower.stepShow(0);
+    expect(at.said).toEqual([now]);
+  });
+
+  it('is all shapes again when the same drawing has no such layer any more', async () => {
+    const at = await atHeight(2, { prepare: onLayers(1, 2, 3) });
+    at.list.layerWords = [];
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.display.last()).toBe('1 2 3');
+    expect(at.said).toEqual([]);
+    at.follower.stepShow(1);
+    expect(at.said).toEqual(['Solid parts. 3 shapes.']);
+  });
+
+  it('stays in the same drawing when the last shape has left it', async () => {
+    const at = await atHeight(2, { prepare: onLayers(1, 1, 2) });
+    at.list.rows[2].layer = 1;
+    expect(at.tell('layer', [2])).toBe('Not at this height. It is on layer 1.');
+    await run(5000);
+    // Whatever goes down for good is sent twice.
+    expect(at.display.sent).toEqual(['0 - - -', '1000 - - - whole']);
+    // A row that is removed is no other drawing either.
+    at.list.rows.pop();
+    at.tell('rows', []);
+    at.follower.stepShow(0);
+    expect(at.said).toEqual(['Layer 2, 1.6 mm up. Nothing here.']);
+  });
+});
+
+describe('any key', () => {
+  /** A key as the page hears it. */
+  function press(key, { type = 'keydown', ...more } = {}) {
+    const event = new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...more });
+    const heard = vi.fn();
+    window.addEventListener(type, heard, true);
+    document.body.dispatchEvent(event);
+    window.removeEventListener(type, heard, true);
+    // Taken means that nothing else on the page has heard of it.
+    return heard.mock.calls.length || !event.defaultPrevented ? 'passed on' : 'taken';
+  }
+  async function inOverview() {
+    const at = await visit();
+    at.move('in');
+    at.follower.overview();
+    await run(1000);
+    at.fromNow();
+    return at;
+  }
+  const BACK = 'Back where you were.';
+
+  it.each(['a', 'Escape', 'Enter', ' ', 'ArrowDown', 'PageUp', 'F5', '+'])('ends the overview and does nothing else: %s', async (key) => {
+    const at = await inOverview();
+    expect(press(key)).toBe('taken');
+    expect(at.said).toEqual([BACK]);
+    // For as long as it is down, and when it comes up, too.
+    expect(press(key, { repeat: true })).toBe('taken');
+    expect(press(key, { type: 'keyup' })).toBe('taken');
+    expect(at.said).toEqual([BACK]);
+    // After that it is a key like any other, one that was pressed in another window too.
+    expect(press(key, { repeat: true })).toBe('passed on');
+    expect(press(key)).toBe('passed on');
+    expect(press(key, { type: 'keyup' })).toBe('passed on');
+    expect(at.said).toEqual([BACK]);
+  });
+
+  it.each(['Tab', 'Shift', 'Control', 'Alt', 'Meta'])('does not mean %s', async (key) => {
+    const at = await inOverview();
+    expect(press(key)).toBe('passed on');
+    expect(press(key, { repeat: true })).toBe('passed on');
+    expect(press(key, { type: 'keyup' })).toBe('passed on');
+    expect(at.said).toEqual([]);
+    expect(at.follower.endOverview()).toBe(true);
+  });
+
+  it('is none that has been down since before, until it is pressed again', async () => {
+    const at = await visit();
+    at.move('in');
+    // Enter on the button that shows the overview.
+    expect(press('Enter')).toBe('passed on');
+    at.follower.overview();
+    at.said.length = 0;
+    expect(press('Enter', { repeat: true })).toBe('taken');
+    expect(press('Enter', { type: 'keyup' })).toBe('passed on');
+    expect(at.said).toEqual([]);
+    expect(press('Enter')).toBe('taken');
+    expect(at.said).toEqual([BACK]);
+  });
+
+  it('is a key like any other without an overview, and after the editor has closed', async () => {
+    const at = await visit();
+    expect(press('a')).toBe('passed on');
+    expect(press('a', { repeat: true })).toBe('passed on');
+    const other = await inOverview();
+    other.follower.close();
+    expect(press('Escape')).toBe('passed on');
+    expect(other.said).toEqual([]);
+    expect(at.said).toEqual([]);
+  });
+
+  it('that came up somewhere else is one like any other when it is pressed again', async () => {
+    const at = await inOverview();
+    press('a');
+    expect(press('a')).toBe('passed on');
+    expect(press('a', { repeat: true })).toBe('passed on');
+    expect(at.said).toEqual([BACK]);
   });
 });
 
@@ -2207,6 +2811,16 @@ describe('paths that nobody can measure', () => {
 });
 
 describe('closing', () => {
+  it('leaves nothing on the page that hears its keys', async () => {
+    const [add, remove] = ['addEventListener', 'removeEventListener'].map((name) => vi.spyOn(window, name));
+    const at = await visit();
+    const added = add.mock.calls.filter(([type]) => type.startsWith('key'));
+    expect(added.map(([type]) => type)).toEqual(['keydown', 'keyup']);
+    at.follower.close();
+    expect(remove.mock.calls).toEqual(expect.arrayContaining(added));
+    vi.restoreAllMocks();
+  });
+
   it('lowers every pin, stops everything that waits, and keeps the display', async () => {
     const at = await visit();
     at.come(1);
