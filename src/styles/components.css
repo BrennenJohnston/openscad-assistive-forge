@@ -18565,6 +18565,55 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   padding: var(--space-xs) var(--space-sm);
 }
 
+/* The braille dot display: what connects one and steers its pins, and a copy
+   of the pins for someone who looks at the screen. */
+.dot-display,
+.dot-display-connect,
+.dot-display-way {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-md);
+}
+
+/* Help stands closer to its own button than to the one before it. */
+.dot-display-way {
+  gap: var(--space-sm);
+}
+
+/* Tab scrolls only until a control itself shows. This keeps room for its focus
+   ring at the panel's edge. */
+.drawing-editor-panel:has(.dot-display) {
+  scroll-padding-block: var(--space-sm);
+}
+
+.dot-display-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.dot-display-feel select {
+  width: auto;
+}
+
+.dot-display p,
+.dot-display figcaption {
+  font-size: var(--font-size-sm);
+}
+
+.dot-display-copy {
+  justify-self: stretch;
+}
+
+.dot-display-pins {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+}
+
 .drawing-editor-status {
   margin: 0;
   min-height: 1.4em;
@@ -18877,13 +18926,15 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   min-height: var(--size-touch-target);
 }
 
-.drawing-editor-map-switch[aria-pressed='true'] {
+.drawing-editor-map-switch[aria-pressed='true'],
+.dot-display [aria-pressed='true'] {
   background: var(--color-hover-bg);
   border-color: var(--color-accent);
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
-.drawing-editor-map-show {
+.drawing-editor-map-show,
+.dot-display-feel {
   display: flex;
   align-items: center;
   gap: var(--space-sm);

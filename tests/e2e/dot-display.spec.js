@@ -9,6 +9,8 @@
  */
 
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { PNG } from 'pngjs';
 import path from 'node:path';
 import {
   announcementMark,
@@ -92,8 +94,14 @@ async function openCharm(page) {
   await expect(row(page, 0)).toBeVisible({ timeout: 60000 });
 }
 
-async function connect(page, name) {
+/** On a phone the panel is shut at first. */
+async function openSection(page) {
+  if (!(await section(page).count())) await page.getByRole('button', { name: 'Shapes', exact: true }).click();
   await section(page).locator('summary').click();
+}
+
+async function connect(page, name) {
+  await openSection(page);
   await control(page, `Connect a ${name}`).click();
   await expect(control(page, 'Hold still')).toBeFocused();
 }
@@ -310,6 +318,151 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
     expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
   });
 });
+
+const controls = (page) => section(page).locator('button:visible, select:visible');
+
+/** Takes a picture of the window, and gives the color at any place in it. */
+async function takePicture(page) {
+  const { width, data } = PNG.sync.read(await page.screenshot({ animations: 'disabled' }));
+  // Firefox takes it at 1x, whatever the test asks for.
+  const scale = width / page.viewportSize().width;
+  return (x, y) => {
+    const from = (Math.floor(y * scale) * width + Math.floor(x * scale)) * 4;
+    return [...data.subarray(from, from + 3)];
+  };
+}
+
+function contrast(...colors) {
+  const [less, more] = colors
+    .map((color) => {
+      const [r, g, b] = color.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    })
+    .sort((a, b) => a - b);
+  return more / less;
+}
+
+/** Goes through the section with Tab, and gives the controls whose focus ring does not show whole. */
+async function brokenRings(page) {
+  const broken = [];
+  await section(page).locator('summary').focus();
+  for (const target of await controls(page).all()) {
+    await page.keyboard.press('Tab');
+    await expect(target).toBeFocused();
+    const { name, color, away } = await target.evaluate((element) => {
+      const { outlineColor, outlineOffset, outlineWidth } = getComputedStyle(element);
+      return {
+        name: element.dataset.action ?? element.id,
+        color: outlineColor.match(/\d+/g).map(Number),
+        away: parseFloat(outlineOffset) + parseFloat(outlineWidth) / 2,
+      };
+    });
+    const { x, y, width, height } = await target.boundingBox();
+    const at = await takePicture(page);
+    const isRing = (px, py) => at(px, py).every((value, k) => Math.abs(value - color[k]) < 24);
+    // Along the middle of the ring's four sides, without its round corners.
+    const steps = (from, length) => Array.from({ length: Math.floor(length - 12) }, (_, k) => from + 6 + k);
+    const isWhole =
+      steps(x, width).every((px) => isRing(px, y - away) && isRing(px, y + height + away)) &&
+      steps(y, height).every((py) => isRing(x - away, py) && isRing(x + width + away, py));
+    if (!isWhole) broken.push(name);
+  }
+  return broken;
+}
+
+/** How small the smallest control is, how close two of them stand, and how many run past the section's edge. */
+const layout = (page) =>
+  section(page)
+    .locator('.dot-display')
+    .evaluate((root) => {
+      const edge = root.getBoundingClientRect();
+      const boxes = [...root.querySelectorAll('button, select')]
+        .filter((one) => one.checkVisibility())
+        .map((one) => one.getBoundingClientRect());
+      const apart = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+      return {
+        size: Math.min(...boxes.flatMap(({ width, height }) => [width, height])),
+        apart: Math.min(...boxes.flatMap((a, k) => boxes.slice(k + 1).map((b) => apart(a, b)))),
+        pastEdge: boxes.filter(({ left, right }) => left < edge.left || right > edge.right).length,
+      };
+    });
+
+for (const { place, size, apart, ...screen } of [
+  { place: 'a desktop', size: 36, apart: 6, viewport: { width: 1280, height: 720 } },
+  { place: 'a phone', size: 44, apart: 8, viewport: { width: 412, height: 915 }, hasTouch: true },
+]) {
+  test.describe(`on ${place}`, () => {
+    test.use({ ...screen, colorScheme: 'dark', deviceScaleFactor: 2 });
+
+    test('the section can be read, reached and pressed, whatever it shows', async ({ page }) => {
+      const display = await pretendMonarch(page);
+      await page.addInitScript(() => localStorage.setItem('openscad-forge-theme', 'dark'));
+      const check = async (state) => {
+        const { violations } = await new AxeBuilder({ page })
+          .include('details[data-section="dots"][open]')
+          // These two are left out unless a scan asks for them.
+          .options({ rules: { 'label-content-name-mismatch': { enabled: true }, 'target-size': { enabled: true } } })
+          .analyze();
+        expect.soft(violations, state).toEqual([]);
+        // Firefox gives 5.99995 for 6.
+        const now = await layout(page);
+        expect.soft(now.size, `${state}: the smallest control`).toBeGreaterThan(size - 0.1);
+        expect.soft(now.apart, `${state}: the two that are closest`).toBeGreaterThan(apart - 0.1);
+        expect.soft(now.pastEdge, `${state}: those that run past the edge`).toBe(0);
+      };
+
+      await openDoor(page);
+      await openSection(page);
+      await expect(control(page, 'Connect a Monarch')).toBeVisible();
+      await check('not connected');
+      expect.soft(await brokenRings(page)).toEqual([]);
+
+      await control(page, 'Connect a Monarch').click();
+      await expect(control(page, 'Disconnect')).toBeVisible();
+      await control(page, 'Hold still').click();
+      await control(page, 'Show the pins on screen').click();
+      await check('connected');
+      expect.soft(await brokenRings(page)).toEqual([]);
+
+      await test.step('a button that is on has a line inside its edge', async () => {
+        const at = await takePicture(page);
+        const isOn = async (name) => {
+          const { x, y, height } = await control(page, name).boundingBox();
+          return contrast(at(x + 1.5, y + height / 2), at(x + 5, y + height / 2)) >= 3;
+        };
+        expect(await isOn('Hold still')).toBe(true);
+        expect(await isOn('Move again')).toBe(false);
+        expect(await isOn('Show the pins on screen')).toBe(true);
+      });
+
+      await test.step('the copy is as wide as the section, and each pin that is up stands out in it', async () => {
+        const copy = section(page).locator('.dot-display-pins');
+        await copy.scrollIntoViewIfNeeded();
+        const { x, y, width, height } = await copy.boundingBox();
+        expect(width).toBeCloseTo((await section(page).locator('.dot-display').boundingBox()).width, 0);
+        const at = await takePicture(page);
+        const place = (col, line) => at(x + 1 + (col * (width - 2)) / 96, y + 1 + (line * (height - 2)) / 36);
+        const ground = place(0, 0);
+        // Wherever they fall on the screen's pixels, a pin that is up stands out in a third
+        // of its square or more, and one that is down in an eighth at most.
+        const parts = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((dx) => [0.1, 0.3, 0.5, 0.7, 0.9].map((dy) => [dx, dy]));
+        const standsOut = (col, line) =>
+          parts.filter(([dx, dy]) => contrast(place(col + dx, line + dy), ground) >= 3).length > parts.length / 5;
+        const up = (await display.pins()).slice(0, 36);
+        const seen = up.map((pins, line) => [...pins].map((_, col) => (standsOut(col, line) ? '#' : '.')).join(''));
+        expect(seen).toEqual(up);
+      });
+
+      await control(page, 'Disconnect').click();
+      await page.evaluate(() => {
+        navigator.hid.getDevices = () => new Promise(() => {});
+      });
+      await control(page, 'Connect a Monarch').click();
+      await expect(control(page, 'Connect a Monarch')).toHaveAttribute('aria-disabled', 'true');
+      await check('connecting');
+    });
+  });
+}
 
 test('the section says once when its code does not load, and leaves it there to be read', async ({ page }) => {
   await pretendDotPad(page);

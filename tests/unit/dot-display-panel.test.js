@@ -270,6 +270,21 @@ describe('connecting', () => {
     expect(keyboard()).toBe('Hold still');
   });
 
+  it('takes a double press for one press, whatever its second half lands on', async () => {
+    const editor = edit();
+    const click = (name, detail) => editor.button(name).dispatchEvent(new MouseEvent('click', { detail }));
+    click(MONARCH, 1);
+    page.displays.monarch.choose();
+    await run(200);
+    click('Disconnect', 2);
+    await run(10_000);
+    expect(page.session.state.status).toBe('ready');
+    click('Disconnect', 1);
+    await run(5000);
+    click(MONARCH, 2);
+    expect(page.session.state.status).toBe('off');
+  });
+
   it('leaves the keyboard alone, if the person has gone on in the meantime', async () => {
     const editor = edit();
     editor.press(PAD);

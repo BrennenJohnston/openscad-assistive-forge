@@ -54,7 +54,10 @@ function makeButton(textContent, action, press) {
   const className = 'btn btn-secondary';
   const button = make('button', { type: 'button', className, textContent });
   button.dataset.action = action;
-  button.addEventListener('click', press);
+  button.addEventListener('click', ({ detail }) => {
+    // The second half of a double press may land on a button that has just come.
+    if (detail < 2) press();
+  });
   return button;
 }
 
