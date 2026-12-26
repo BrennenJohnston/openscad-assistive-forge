@@ -36,7 +36,7 @@ const PAUSE = 400;
 /** Why a display could not be connected. */
 export class DotDisplayError extends Error {
   /**
-   * @param {'nothing-chosen'|'busy'|'no-picture'|'silent'} code
+   * @param {'nothing-chosen'|'no-bluetooth'|'busy'|'no-picture'|'silent'} code
    * @param {{cause?: unknown}} [options] - What the browser said, if it did
    */
   constructor(code, options) {

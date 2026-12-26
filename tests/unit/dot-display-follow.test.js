@@ -478,6 +478,24 @@ describe('what is said', () => {
     expect(at.said).toEqual([WORDS.allSelected]);
   });
 
+  it('can be asked for by a host that has something to say itself, and is not said after that', async () => {
+    const at = await visit({ isConnected: false });
+    at.select(0, 1, 2);
+    at.come(1);
+    await run(1000);
+    expect(at.follower.news()).toBeNull();
+    await at.session.connect(at.display);
+    expect(at.follower.news()).toBe(WORDS.allSelected);
+    expect(at.follower.news()).toBeNull();
+    await run(A_WHILE);
+    expect(at.said).toEqual([]);
+    at.select(0, 1);
+    expect(at.follower.news()).toBeNull();
+    at.select(0, 1, 2);
+    at.follower.close();
+    expect(at.follower.news()).toBeNull();
+  });
+
   it('is nothing for all that needs no word', async () => {
     const at = await visit();
     for (const reason of ['focus', 'walk', 'select', 'view', 'rows']) {

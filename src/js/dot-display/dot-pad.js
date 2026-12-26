@@ -75,6 +75,7 @@ const within = (ms, promise) => Promise.race([promise, pause(ms)]);
  *     From then on hear(bytes) is told what it sends, and lose() that it is gone
  *   - close() closes what is open, whole or half. It can be called at any time
  *   - closedMeans is what is most likely wrong when it does not open
+ * Bluetooth has isThere() as well, whether the computer can do it at all.
  */
 function overBluetooth() {
   let device = null;
@@ -90,6 +91,8 @@ function overBluetooth() {
         optionalServices: [SERVICE],
       });
     },
+
+    isThere: () => navigator.bluetooth.getAvailability(),
 
     async open({ hear, lose }) {
       // A link can drop while it is being opened. Then the calls below may never end.
@@ -342,7 +345,10 @@ export function createDotPad({ usb = false } = {}) {
         await way.choose(again);
       } catch (error) {
         if (error.name !== 'NotFoundError') throw error;
-        throw new DotDisplayError('nothing-chosen', { cause: error });
+        // Without Bluetooth the browser says the same as when its list was closed.
+        const isThere = !way.isThere || (await way.isThere());
+        const code = isThere ? 'nothing-chosen' : 'no-bluetooth';
+        throw new DotDisplayError(code, { cause: error });
       }
       // The session makes the tries for a pad that it lost.
       for (let go = again ? TRIES : 1; ; go++) {

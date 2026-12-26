@@ -211,6 +211,15 @@ export function createFollower({ workspace, session, pictures, say, words }) {
     /** How many shapes of the drawing are up, those out of view too. */
     upCount: () => workspace.pictureState().shapes.filter(isUp).length,
 
+    /**
+     * What there is to say of the shapes and has not been said, or null. It is for a
+     * host that has something to say itself and makes one message of the two.
+     */
+    news() {
+      const scene = look();
+      return scene && newsOf(scene);
+    },
+
     /** Lets go of the display, with every pin down. What comes later does nothing. */
     close() {
       facts = null;

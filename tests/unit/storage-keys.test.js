@@ -39,6 +39,7 @@ const EXPECTED_KEYS = {
   STORAGE_KEY_GAMEPAD_MAPPING: 'openscad-forge-gamepad-mapping',
   STORAGE_KEY_JOYCON: 'openscad-forge-joycon',
   STORAGE_KEY_GAMEPAD_PRESETS: 'openscad-forge-gamepad-presets',
+  STORAGE_KEY_DOT_DISPLAY_FEEL: 'openscad-forge-dot-display-feel',
 
   // Preview settings (preview.js)
   STORAGE_KEY_MEASUREMENTS: 'openscad-forge-measurements',

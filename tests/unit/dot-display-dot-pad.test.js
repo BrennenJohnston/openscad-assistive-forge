@@ -117,7 +117,7 @@ function createPad(facts = FACTS) {
  * next tries go: 'fails', 'hangs', 'hangs for good', or 'drops' once it is connected.
  */
 function createRadio(pad, { channels = CHANNELS, most = Infinity, saysSo = true, hearsOn, service = SERVICE } = {}) {
-  const radio = { asked: [], calls: [], connects: [], touched: new Set(), used: [], longest: 0, refuse: null };
+  const radio = { asked: [], calls: [], connects: [], touched: new Set(), used: [], longest: 0, refuse: null, isPresent: true };
   let isBusy = false;
   let cancel = null;
 
@@ -189,9 +189,11 @@ function createRadio(pad, { channels = CHANNELS, most = Infinity, saysSo = true,
   /** The browser's list. */
   radio.requestDevice = async (options) => {
     radio.asked.push(options);
+    if (!radio.isPresent) throw failure('NotFoundError', 'Bluetooth adapter not available.');
     if (radio.refuse) throw radio.refuse;
     return device;
   };
+  radio.getAvailability = async () => radio.isPresent;
   return radio;
 }
 
@@ -337,6 +339,15 @@ describe('a Dot Pad by Bluetooth', () => {
     await run(0);
     expect(barred.error).toBe(radio.refuse);
     expect(radio.calls.filter(([what]) => what === 'connect')).toEqual([]);
+  });
+
+  it('says when the computer has no Bluetooth, which the browser reports like a closed list', async () => {
+    const { radio, driver } = nearby();
+    radio.isPresent = false;
+    const opened = follow(() => driver.open());
+    expect(radio.asked).toHaveLength(1);
+    await run(0);
+    expect([opened.code, opened.error.cause.message]).toEqual(['no-bluetooth', 'Bluetooth adapter not available.']);
   });
 
   it('tries three times, 0.4 s apart, and clears a half-open link in between', async () => {
