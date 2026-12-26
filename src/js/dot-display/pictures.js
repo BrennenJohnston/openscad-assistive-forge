@@ -42,12 +42,15 @@ import {
   pinWindow,
   raisePins,
   spansOf,
+  viewOfWindow,
 } from './pins.js';
 
 /** A shape less than this many pins wide or tall is filled and not outlined. */
 const SMALL = 4;
 /** A mark that changes fewer pins than this is too slight to find by touch. */
 const ENOUGH = 6;
+/** A dashed box is at least this many pins wide and tall, so that a hand can tell it. */
+const LEAST_BOX = 6;
 /** How closely a drawing is read to see whether a cut leaves anything. */
 const CLOSE_READING = { cols: 120, rows: 120 };
 /** A corner past an edge by less than this is lost when the files round it. */
@@ -116,6 +119,62 @@ const outlines = (shapes, win) =>
     ),
     win
   );
+
+/** The point on some rings that is closest to a point. null when there is none. */
+function closestOn(rings, { x, y }) {
+  let closest = null;
+  let least = Infinity;
+  for (const ring of rings) {
+    ring.forEach((to, n) => {
+      const from = ring.at(n - 1);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const long = dx * dx + dy * dy;
+      const along = ((x - from.x) * dx + (y - from.y) * dy) / long;
+      const share = long ? Math.min(Math.max(along, 0), 1) : 0;
+      const point = { x: from.x + share * dx, y: from.y + share * dy };
+      const far = (point.x - x) ** 2 + (point.y - y) ** 2;
+      if (far < least) {
+        least = far;
+        closest = point;
+      }
+    });
+  }
+  return closest;
+}
+
+/**
+ * Where the first and the last pin of one side of a dashed box stand. An edge of it
+ * that lies past the display stands on the display's own edge.
+ */
+function sideOfBox(from, size, most) {
+  const first = Math.max(Math.round(from), 0);
+  const last = Math.min(Math.round(from + size), most) - 1;
+  const short = LEAST_BOX - (last - first + 1);
+  if (short <= 0) return [first, last];
+  const start = first - Math.floor(short / 2);
+  const held = Math.min(Math.max(start, 0), most - LEAST_BOX);
+  return [held, held + LEAST_BOX - 1];
+}
+
+/**
+ * A picture with a dashed box over it, round what another window shows: two pins up
+ * and two down in turn along its edges, whatever stands there.
+ */
+function withBox(pins, win, shown) {
+  const { x, y, w, h } = viewOfWindow(shown);
+  const scale = win.pinsPerUnit;
+  const [left, right] = sideOfBox((x - win.x) * scale, w * scale, win.cols);
+  const [top, bottom] = sideOfBox((y - win.y) * scale, h * scale, win.rows);
+  return pins.map((pin, at) => {
+    const col = at % win.cols;
+    const row = (at - col) / win.cols;
+    const isOver = col >= left && col <= right && row >= top && row <= bottom;
+    const isInside = col > left && col < right && row > top && row < bottom;
+    if (!isOver || isInside) return pin;
+    return (col - left + row - top) % 4 < 2 ? 1 : 0;
+  });
+}
 
 /** Whether a point is inside a shape or on its edge, as the layer files round. */
 const covers = ({ rings, box }, point) =>
@@ -277,15 +336,47 @@ export function createPictures() {
    *
    * @param {{shapes: Array}} state
    * @param {number[]} [targets]
-   * @returns {{x: number, y: number, w: number, h: number}|null}
+   * @returns {{x: number, y: number, w: number, h: number}|null} null for none, and
+   *   for one that is wider than a number can be
    */
   function boxOf(state, targets) {
     const shapes = readShapes(state);
-    return boxAround(
+    const box = boxAround(
       shapes
         .filter(({ index }) => !targets || targets.includes(index))
         .map(({ rings }) => rings)
     );
+    return box && Object.values(box).every(Number.isFinite) ? box : null;
+  }
+
+  /**
+   * The part of a shape's outline that is closest to the middle of a window: at the
+   * closest of its pins there, if it has any.
+   *
+   * @param {{shapes: Array}} state
+   * @param {number} row
+   * @param {object} win
+   * @returns {{x: number, y: number, isInView: boolean}|null} In the drawing's units,
+   *   and whether it can be felt there. null for a shape without an outline
+   */
+  function closestPart(state, row, win) {
+    const shape = readShapes(state).find(({ index }) => index === row);
+    const { x, y, w, h } = viewOfWindow(win);
+    const middle = { x: x + w / 2, y: y + h / 2 };
+    const pins = [...outlines([shape], win).entries()]
+      .filter(([, pin]) => pin)
+      .map(([at]) => ({
+        x: win.x + ((at % win.cols) + 0.5) / win.pinsPerUnit,
+        y: win.y + (Math.floor(at / win.cols) + 0.5) / win.pinsPerUnit,
+      }));
+    // The outline runs up to a pin beside the one it raises. Its own point is given,
+    // because a zoom about that one leaves the outline on the same pin.
+    const pin = closestOn(
+      pins.map((one) => [one]),
+      middle
+    );
+    const point = closestOn(shape.rings, pin ?? middle);
+    return point && { ...point, isInView: !!pin };
   }
 
   /** Every shape that is On or Cut out, as its own outline. */
@@ -374,5 +465,14 @@ export function createPictures() {
     return picture;
   }
 
-  return { boxOf, allShapes, oneHeight, pulsePair, restMark, shareUp };
+  return {
+    boxOf,
+    closestPart,
+    allShapes,
+    oneHeight,
+    pulsePair,
+    restMark,
+    withBox,
+    shareUp,
+  };
 }

@@ -20,8 +20,10 @@ export const PAN_FRACTION = 0.1;
 /** A press on empty ground that travels less than this is a click, not a pan. */
 export const PAN_MIN_PX = 3;
 /** How far two fingers may take the zoom, as shares of the whole drawing. */
-const PINCH_MIN_SHARE = 1 / 64;
+export const PINCH_MIN_SHARE = 1 / 64;
 const PINCH_MAX_SHARE = 8;
+/** A share of a step that is rounding and no distance. */
+const HAIR = 1e-6;
 
 /** Each arrow key as the share of the view it pans, across and down. */
 export const ARROW_PANS = Object.freeze({
@@ -91,14 +93,66 @@ export function keptOnDrawing(view, natural) {
 }
 
 /**
- * A view moved by shares of its own size: a positive x looks further right, a
- * positive y further down.
+ * A view moved by an amount in the drawing's units: a positive x looks further
+ * right, a positive y further down.
  */
+export function movedBy(view, dx, dy, natural = null) {
+  return keptOnDrawing({ ...view, x: view.x + dx, y: view.y + dy }, natural);
+}
+
+/** A view moved by shares of its own size. */
 export function pannedView(view, fx, fy, natural = null) {
+  return movedBy(view, fx * view.w, fy * view.h, natural);
+}
+
+/** A view of the same size with a point in its middle. */
+export function centeredOn(view, { x, y }, natural = null) {
   return keptOnDrawing(
-    { ...view, x: view.x + fx * view.w, y: view.y + fy * view.h },
+    { ...view, x: x - view.w / 2, y: y - view.h / 2 },
     natural
   );
+}
+
+/** How far one side of a view has to move to hold one side of a box. */
+function moveToHold(from, size, start, length, step) {
+  const before = (start - from) / step;
+  const after = (from + size - start - length) / step;
+  if (before >= -HAIR && after >= -HAIR) return 0;
+  if (length + 2 * step > size) return start + length / 2 - from - size / 2;
+  return before < after
+    ? -Math.ceil(1 - before - HAIR) * step
+    : Math.ceil(1 - after - HAIR) * step;
+}
+
+/**
+ * A view moved as little as it can be to hold a box: by whole steps, across and
+ * down, with a step to spare at the edge the box comes in by. A side of the box
+ * that has no room for that comes to the middle.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} view
+ * @param {{x: number, y: number, w: number, h: number}} box
+ * @param {number} step - In the drawing's units
+ * @returns {{x: number, y: number, w: number, h: number}} The same view, if it
+ *   holds the box already
+ */
+export function movedToShow(view, box, step) {
+  const dx = moveToHold(view.x, view.w, box.x, box.w, step);
+  const dy = moveToHold(view.y, view.h, box.y, box.h, step);
+  return dx || dy ? movedBy(view, dx, dy) : view;
+}
+
+/** A view made larger to hold a box as well: the same view, if it holds it. */
+export function grownToHold(view, box) {
+  const x = Math.min(view.x, box.x);
+  const y = Math.min(view.y, box.y);
+  const right = Math.max(view.x + view.w, box.x + box.w);
+  const bottom = Math.max(view.y + view.h, box.y + box.h);
+  const isHeld =
+    x === view.x &&
+    y === view.y &&
+    right === view.x + view.w &&
+    bottom === view.y + view.h;
+  return isHeld ? view : { x, y, w: right - x, h: bottom - y };
 }
 
 /**

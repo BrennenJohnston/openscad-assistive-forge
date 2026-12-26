@@ -43,7 +43,7 @@ const DEFAULT_CLEAR_DELAY_MS = 1500;
 // change, and the screen reader says nothing (a six-key braille cell that
 // repeats the one before it would go unsaid). A repeat waits this long
 // after the clear.
-const REPEAT_GAP_MS = 100;
+export const REPEAT_GAP_MS = 100;
 
 // Politeness levels
 export const POLITENESS = {

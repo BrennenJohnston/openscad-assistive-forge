@@ -54,6 +54,7 @@
 import { createSvgPrepWorkspace } from '../svg-preparer-workspace.js';
 import { createDocumentFocusTrap, disableKeepingFocus } from '../focus-trap.js';
 import { isEnabled } from '../feature-flags.js';
+import { REPEAT_GAP_MS } from '../announcer.js';
 import { NOT_DONE, partNotLoaded } from '../part-not-loaded.js';
 import { parseSvgElements, classifyElements } from '../svg-preparer.js';
 import { boundsOf } from '../svg-nesting.js';
@@ -1304,6 +1305,30 @@ export function createDrawingEditor({
   };
 
   /**
+   * The same voice for the braille dot display, where a key pressed again can have the
+   * same answer. A screen reader may pass over words that stand there already, so the
+   * line is empty for a moment first. It keeps its height, so that the picture below
+   * does not move.
+   */
+  let repeatTimer = null;
+  const sayAnew = (message) => {
+    clearTimeout(repeatTimer);
+    const { height } = status.getBoundingClientRect();
+    if (status.textContent === message) status.textContent = '';
+    if (status.textContent) {
+      status.style.minHeight = '';
+      say(message);
+      return;
+    }
+    status.style.minHeight = `${height}px`;
+    repeatTimer = setTimeout(() => {
+      status.style.minHeight = '';
+      // Something newer may stand there by now, or the editor may be gone.
+      if (statusOnScreen && !status.textContent) say(message);
+    }, REPEAT_GAP_MS);
+  };
+
+  /**
    * A shape chosen on the picture is found in the list, the same way in every
    * purpose: the list opens if it was closed, and its row comes to the middle.
    */
@@ -1341,7 +1366,7 @@ export function createDrawingEditor({
     }
     if (!dots) {
       const { details, content: host } = sections.dots;
-      dots = dotDisplay.mountPanel({ host, workspace, say });
+      dots = dotDisplay.mountPanel({ host, workspace, say: sayAnew });
       // Connected in the editor before this one, whose section stood open.
       if (dotDisplay.isConnected()) details.open = true;
     }
@@ -1668,6 +1693,7 @@ export function createDrawingEditor({
         },
         onPictureState: (reason, changed) =>
           dots?.onPictureState(reason, changed) ?? null,
+        onPictureMove: (kind) => dots?.onPictureMove(kind) ?? null,
         onApply: (...args) => finish('onApply', ...args),
         onKeepOriginal: (...args) => finish('onKeepOriginal', ...args),
       });

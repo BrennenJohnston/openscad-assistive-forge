@@ -7,19 +7,21 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createFollower } from '../../src/js/dot-display/follow.js';
 import { createPictures } from '../../src/js/dot-display/pictures.js';
 import { createSession } from '../../src/js/dot-display/session.js';
+import { DOT_STRINGS as WORDS } from '../../src/js/dot-display/strings.js';
+import { boxAround, outlineOf, pinWindow, raisePins, spansOf, viewOfWindow } from '../../src/js/dot-display/pins.js';
+import { zoomedView } from '../../src/js/drawing-editor/navigation.js';
+import { ringsFromPathData } from '../../src/js/ring-geometry.js';
 import { createSvgPrepWorkspace } from '../../src/js/svg-preparer-workspace.js';
-import { analyzeSvg } from '../../src/js/svg-preparer.js';
+import { analyzeSvg, classifyElements, parseSvgElements } from '../../src/js/svg-preparer.js';
 
 const ON = 'foreground';
 const CUT = 'hole';
 const OFF = 'ignore';
-const WORDS = {
-  allSelected: 'Every raised shape is selected, so the pins hold still.',
-  stillRaised: 'Another shape is still raised here.',
-};
 const GRID = { cols: 24, rows: 8, lineCells: 3, lineInPicture: false, minFeelMs: 0 };
 const WHOLE = { x: 0, y: 0, w: 24, h: 8 };
 
@@ -59,18 +61,23 @@ afterEach(() => {
 /** A display whose pins need a second to move. It keeps each picture as "ms name". */
 function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {}) {
   const sent = [];
+  const pictures = [];
+  const listeners = {};
   return {
     name: 'Pretend',
     pulses,
     sent,
+    pictures,
     last: () => sent.at(-1)?.replace(/^\d+ /, ''),
     open: async () => facts,
     send: async (frame, { whole }) => {
+      pictures.push(frame.pins);
       sent.push(`${Date.now() - start} ${name(frame)}${whole ? ' whole' : ''}`);
       await new Promise((done) => setTimeout(done, 1000));
     },
     close: async () => {},
-    on: () => {},
+    on: (event, fn) => (listeners[event] = fn),
+    lose: () => listeners.lost(),
   };
 }
 
@@ -88,6 +95,14 @@ function pretendList(roles) {
     selected: [],
     natural: WHOLE,
     view: WHOLE,
+    /** Hears of every view, as the editor does. */
+    tell: () => null,
+    picture: {
+      setView(view) {
+        list.view = view;
+        list.tell('view', []);
+      },
+    },
     getSelectedIndices: () => list.selected,
     pictureState: vi.fn(() => ({
       shapes: list.rows
@@ -103,9 +118,9 @@ function pretendList(roles) {
 }
 
 /** An editor on a display, some time after the first picture went out. */
-async function visit({ pulses, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {} } = {}) {
+async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {} } = {}) {
   const session = createSession();
-  const display = pretendDisplay({ pulses, name });
+  const display = pretendDisplay({ pulses, facts, name });
   const list = pretendList(roles);
   prepare(list);
   const pictures = countedPictures();
@@ -115,6 +130,7 @@ async function visit({ pulses, name, roles = [ON, ON, ON], isConnected = true, p
   const say = (sentence) => said.push(sentence);
   const follower = createFollower({ workspace: list, session, pictures, say, words: WORDS });
   const tell = follower.onPictureState;
+  list.tell = tell;
   const all = {
     session,
     display,
@@ -124,6 +140,12 @@ async function visit({ pulses, name, roles = [ON, ON, ON], isConnected = true, p
     follower,
     tell,
     come: (row) => tell('focus', [row]),
+    /** A key or a button that moves the picture, which takes what it is given. */
+    move(kind) {
+      const view = follower.onPictureMove(kind);
+      if (view) list.picture.setView(view);
+      return view;
+    },
     select: (...rows) => {
       list.selected = rows;
       return tell('select', rows);
@@ -467,6 +489,19 @@ describe('what is said', () => {
     expect(at.said).toEqual([]);
   });
 
+  it('is news again after a walk to another shape, however short that was', async () => {
+    const at = await visit({ roles: [ON, ON, OFF] });
+    at.come(0);
+    at.select(0, 1);
+    await run(1000);
+    expect(at.said).toEqual([WORDS.allSelected]);
+    // To the one that is Off, and it joins the others before any picture is worked out.
+    expect(at.tell('walk', [2])).toBeNull();
+    at.select(0, 1, 2);
+    await run(1000);
+    expect(at.said).toEqual([WORDS.allSelected, WORDS.allSelected]);
+  });
+
   it('is said aloud for the keyboard, because nothing takes an answer there', async () => {
     const at = await visit({ roles: [ON, ON, OFF] });
     at.come(2);
@@ -485,7 +520,8 @@ describe('what is said', () => {
     await run(1000);
     expect(at.follower.news()).toBeNull();
     await at.session.connect(at.display);
-    expect(at.follower.news()).toBe(WORDS.allSelected);
+    // Three squares are a lot for so few pins.
+    expect(at.follower.news()).toBe(`${WORDS.allSelected} ${WORDS.crowded}`);
     expect(at.follower.news()).toBeNull();
     await run(A_WHILE);
     expect(at.said).toEqual([]);
@@ -770,6 +806,22 @@ describe('without a display', () => {
     expect(at.display.sent).toEqual(['100 1 2 3 whole', '3100 1 2 -']);
   });
 
+  it('a row that gets its shape there is still known when a row above it is removed', async () => {
+    const at = await visit({ isConnected: false });
+    const wall = at.list.rows[2];
+    wall.isLeftOut = true;
+    at.come(2);
+    await run(200);
+    wall.isLeftOut = false;
+    expect(at.set([2], ON)).toBeNull();
+    at.list.rows.splice(1, 1);
+    at.tell('rows', []);
+    start = Date.now();
+    await at.session.connect(at.display);
+    await run(4000);
+    expect(at.display.sent).toEqual(['100 1 - 3 whole', '3100 1 - -']);
+  });
+
   it('a shape that is Off is not raised again for a display that came later', async () => {
     const at = await visit({ isConnected: false, roles: [ON, OFF, ON] });
     at.come(1);
@@ -810,6 +862,1347 @@ describe('without a display', () => {
     await at.session.connect(other);
     await run(4000);
     expect(other.sent).toEqual(['100 768 whole', '3100 768']);
+  });
+});
+
+const PAD = { cols: 60, rows: 40, lineCells: 20, lineInPicture: false, minFeelMs: 0 };
+const MONARCH = { cols: 96, rows: 36, lineCells: 32, lineInPicture: true, minFeelMs: 0 };
+const DISPLAYS = [
+  ['a Dot Pad', PAD],
+  ['a Monarch', MONARCH],
+];
+
+/** An editor with one of its own test drawings, on a display of the real size. */
+async function lookAt(name, facts, { rows, ...parts } = {}) {
+  const svg = name && readFileSync(resolve('tests/fixtures/svg-edit', name), 'utf8');
+  const read = () => classifyElements(parseSvgElements(svg)).map(({ role, pathData }) => ({ key: {}, role, layer: 1, pathData }));
+  const [x, y, w, h] = svg ? svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number) : [];
+  const prepare = (list) => {
+    list.rows = rows ?? read();
+    list.natural = list.view = svg ? { x, y, w, h } : parts.page;
+  };
+  const at = await visit({ facts, name: ({ pins }) => pins.join(''), prepare, ...parts });
+  const rings = at.list.rows.map(({ pathData }) => ringsFromPathData(pathData));
+  const box = boxAround(rings);
+  const boxes = rings.map((of) => boxAround([of]));
+  const win = () => pinWindow(at.list.view, facts, box);
+  const place = () => viewOfWindow(win());
+  return {
+    ...at,
+    boxes,
+    win,
+    place,
+    /** Whether a shape has a pin on the display, or would have one if it were On. */
+    isFelt: (row) => outlineOf(raisePins(spansOf(rings[row], win()), win()), win(), false).some((pin) => pin),
+    /** Whether all of a shape is in view, and whether it could be. */
+    isWhole: (row) => isIn(boxes[row], place()),
+    couldBe: (row) => boxes[row].w <= place().w && boxes[row].h <= place().h,
+  };
+}
+const isIn = (box, view) => {
+  const hair = 1e-6 * view.w;
+  return (
+    box.x > view.x - hair &&
+    box.y > view.y - hair &&
+    box.x + box.w < view.x + view.w + hair &&
+    box.y + box.h < view.y + view.h + hair
+  );
+};
+/** A few rows of a long drawing, to stand for all of them. */
+const someOf = (rows) => [...rows.keys()].filter((i) => i < 6 || i % 12 === 0);
+
+describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
+  it.each(['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg', 'create-logo-colors-trace.svg'])(
+    'never loses the shape a person is on, ten times in and ten times out: %s',
+    async (name) => {
+      const at = await lookAt(name, facts);
+      const whole = at.win();
+      for (const row of someOf(at.list.rows)) {
+        at.come(row);
+        for (let step = 1; step <= 20; step++) {
+          at.move(step <= 10 ? 'in' : 'out');
+          const zoom = at.win().pinsPerUnit / whole.pinsPerUnit;
+          expect(zoom).toBeCloseTo(1.5 ** (step <= 10 ? step : 20 - step), 6);
+          expect(at.isFelt(row), `row ${row}, step ${step}`).toBe(true);
+          if (at.couldBe(row)) expect(at.isWhole(row), `row ${row}, step ${step}`).toBe(true);
+        }
+        // Out again, it is the whole drawing, and on the screen the whole page.
+        expect(at.win()).toEqual(whole);
+        expect(at.list.view).toEqual(at.list.natural);
+      }
+    }
+  );
+
+  it('keeps the middle of a shape where it is while there is room for it', async () => {
+    const at = await lookAt('bird-drawing.svg', facts);
+    const row = at.boxes.findIndex(({ w, h }) => w < 60 && h < 60);
+    const { x, y, w, h } = at.boxes[row];
+    at.come(row);
+    const before = at.place();
+    at.move('in');
+    const after = at.place();
+    expect((x + w / 2 - after.x) / after.w).toBeCloseTo((x + w / 2 - before.x) / before.w, 9);
+    expect((y + h / 2 - after.y) / after.h).toBeCloseTo((y + h / 2 - before.y) / before.h, 9);
+  });
+
+  it.each(['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg', 'class-styled-strokes.svg'])(
+    'keeps a side of the shape in view whole for as long as that fits, though the other does not: %s',
+    async (name) => {
+      const at = await lookAt(name, facts);
+      let onlyOne = 0;
+      for (const row of at.boxes.keys()) {
+        at.come(row);
+        for (let step = 1; step <= 16; step++) {
+          at.move(step <= 8 ? 'in' : 'out');
+          const [box, view] = [at.boxes[row], at.place()];
+          const [across, down] = [box.w <= view.w, box.h <= view.h];
+          // The other side is taken as if it were there.
+          const seen = { x: across ? box.x : view.x, w: across ? box.w : 0, y: down ? box.y : view.y, h: down ? box.h : 0 };
+          expect(isIn(seen, view), `row ${row}, step ${step}`).toBe(true);
+          if (across !== down) onlyOne += 1;
+        }
+      }
+      expect(onlyOne).toBeGreaterThan(5);
+    }
+  );
+
+  it.each(['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg'])(
+    'leaves the closest part of a shape that is too large in its place, where a hand can find it again: %s',
+    async (name) => {
+      const at = await lookAt(name, facts);
+      const { closestPart } = createPictures();
+      let kept = 0;
+      for (const row of at.boxes.keys()) {
+        at.come(row);
+        for (let step = 0; step < 8; step++) {
+          const [before, box] = [at.win(), at.boxes[row]];
+          const part = closestPart(at.list.pictureState(), row, before);
+          at.move('in');
+          const [after, view] = [at.win(), at.place()];
+          for (const [from, size] of [['x', 'w'], ['y', 'h']]) {
+            if (box[size] <= view[size]) continue;
+            const [was, is] = [before, after].map((win) => (part[from] - win[from]) * win.pinsPerUnit);
+            expect(is, `row ${row}, step ${step}, ${from}`).toBeCloseTo(was, 6);
+            kept += 1;
+          }
+        }
+        at.move('fit');
+      }
+      expect(kept).toBeGreaterThan(15);
+    }
+  );
+
+  it('comes back to the whole drawing when a pan is undone', async () => {
+    const at = await lookAt('bird-drawing.svg', facts);
+    const both = async (there, back) => {
+      at.move(there);
+      const isElsewhere = at.list.view !== at.list.natural;
+      at.move(back);
+      expect(at.list.view).toEqual(at.list.natural);
+      await run(5000);
+      expect(at.said.at(-1)).toBe('The whole drawing.');
+      return isElsewhere;
+    };
+    expect(await both('down', 'up')).toBe(true);
+    // A Monarch is so wide that all of the bird is still on it, so nothing has to move.
+    await both('right', 'left');
+    at.move('right');
+    expect(at.isWhole(0)).toBe(facts === MONARCH);
+  });
+
+  it('pans a quarter of the display, by whole pins, and stays on the drawing', async () => {
+    const at = await lookAt('bird-drawing.svg', facts);
+    const [across, down] = facts === PAD ? [15, 10] : [24, 9];
+    const pan = (kind) => {
+      const before = at.win();
+      at.move(kind);
+      const after = at.win();
+      expect(after.pinsPerUnit).toBeCloseTo(before.pinsPerUnit, 9);
+      return [(after.x - before.x) * after.pinsPerUnit, (after.y - before.y) * after.pinsPerUnit].map((pins) => Number(pins.toFixed(6)));
+    };
+    for (let i = 0; i < 4; i++) at.move('in');
+    expect(pan('right')).toEqual([across, 0]);
+    expect(pan('down')).toEqual([0, down]);
+    expect(pan('left')).toEqual([-across, 0]);
+    expect(pan('up')).toEqual([0, -down]);
+    // At the edge the middle of the display is on the drawing's edge, and stays there.
+    for (let i = 0; i < 40; i++) at.move('right');
+    const { x, w } = at.place();
+    expect(x + w / 2).toBeCloseTo(600, 6);
+    expect(pan('right')).toEqual([0, 0]);
+  });
+
+  it('fits the same pins every time, whatever came before', async () => {
+    const at = await lookAt('create-logo-colors-trace.svg', facts);
+    const whole = at.display.pictures[0];
+    for (const [row, ...moves] of [[3, 'in'], [40, 'in', 'in', 'left', 'up'], [80, 'right', 'down'], [7, 'out', 'out']]) {
+      at.come(row);
+      moves.forEach(at.move);
+      at.move('fit');
+      expect(at.list.view).toEqual(at.list.natural);
+      at.session.hold(true);
+      await run(9000);
+      // Held, the pins show the mark, so a change that shows none asks for the picture.
+      at.list.rows[row].role = OFF;
+      at.tell('rows', []);
+      await run(9000);
+      at.list.rows[row].role = ON;
+      at.come(null);
+      at.tell('rows', []);
+      await run(9000);
+      expect(at.display.pictures.at(-1)).toEqual(whole);
+      at.session.hold(false);
+    }
+  });
+
+  it('shows something else after the first zoom from the whole drawing', async () => {
+    for (const name of ['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg', 'class-styled-strokes.svg']) {
+      const at = await lookAt(name, facts);
+      at.move('in');
+      await run(5000);
+      expect(at.display.pictures).toHaveLength(2);
+      expect(at.display.pictures[1]).not.toEqual(at.display.pictures[0]);
+    }
+  });
+});
+
+// A page where a unit is a pin of a Dot Pad, and a square of 8 x 8 in each corner of it.
+const PAGE = { x: 0, y: 0, w: 60, h: 40 };
+const CORNERS = [
+  [1, 1],
+  [51, 1],
+  [1, 31],
+  [51, 31],
+];
+const shapeAt = (x, y, w = 8, h = w, role = ON) => ({
+  key: {},
+  role,
+  layer: 1,
+  pathData: `M${x} ${y} h${w} v${h} h-${w} Z`,
+});
+const cornered = (role = ON) => CORNERS.map(([x, y]) => shapeAt(x, y, 8, 8, role));
+
+/** That page on a Dot Pad. `at.views` counts how often the picture was moved. */
+async function onPage({ rows = cornered(), facts = PAD, ...parts } = {}) {
+  const at = await lookAt(null, facts, { rows, page: PAGE, ...parts });
+  const setView = vi.spyOn(at.list.picture, 'setView');
+  return {
+    ...at,
+    views: () => setView.mock.calls.length,
+    /** What is said until the pins and the voice are at rest, and from then on nothing. */
+    heard: async () => {
+      at.said.length = 0;
+      await run(5000);
+      return [...at.said];
+    },
+  };
+}
+const near = (view, [x, y, w, h]) => {
+  expect(view.x).toBeCloseTo(x, 6);
+  expect(view.y).toBeCloseTo(y, 6);
+  expect(view.w).toBeCloseTo(w, 6);
+  expect(view.h).toBeCloseTo(h, 6);
+};
+
+describe('where the picture can go', () => {
+  it('is by whole pins on a display of any size', async () => {
+    const at = await onPage({ facts: { ...PAD, cols: 26, rows: 10 } });
+    for (let i = 0; i < 5; i++) at.move('in');
+    const { x, y, pinsPerUnit } = at.win();
+    at.move('right');
+    at.move('down');
+    // A quarter would be 6.5 and 2.5.
+    expect((at.win().x - x) * pinsPerUnit).toBeCloseTo(7, 6);
+    expect((at.win().y - y) * pinsPerUnit).toBeCloseTo(3, 6);
+  });
+
+  it('is by the pins as well while a display that was lost is looked for', async () => {
+    const at = await onPage();
+    at.display.lose();
+    expect(at.session.state.status).toBe('lost');
+    expect(at.follower.onPictureMove('in').w).toBeCloseTo(40, 6);
+  });
+
+  it('is not further out by a key that looks closer, however close a mouse has gone', async () => {
+    const at = await onPage();
+    at.list.picture.setView({ x: 30, y: 20, w: 0.3, h: 0.2 });
+    at.move('in');
+    expect(at.place().w).toBeCloseTo(0.3, 9);
+  });
+
+  it('has the middle of the display on the drawing after a zoom, as after a pan', async () => {
+    const at = await onPage();
+    const middle = () => at.place().x + at.place().w / 2;
+    // The last square on the right, at the left edge of the display.
+    at.come(1);
+    at.list.picture.setView({ x: 50, y: 0, w: 160 / 9, h: 320 / 27 });
+    at.move('out');
+    expect(middle()).toBeCloseTo(59, 6);
+    expect(at.isWhole(1)).toBe(true);
+    // Without a shape, from where a mouse has left the picture.
+    at.come(null);
+    at.list.picture.setView({ x: 55, y: 0, w: 30, h: 20 });
+    at.move('in');
+    expect(middle()).toBeCloseTo(59, 6);
+  });
+
+  it('is all of the drawing for Fit, with a shape that lies beside the page', async () => {
+    const at = await onPage({ rows: [...cornered(), shapeAt(80, 10)] });
+    at.follower.whereAmI();
+    expect(at.said).toEqual(['No shape yet. All shapes. Zoomed to 1.5 times. More to the right.']);
+    at.move('fit');
+    expect(await at.heard()).toEqual(['The whole drawing.']);
+    near(at.list.view, [0, 0, 88, 40]);
+    expect(at.isWhole(4)).toBe(true);
+  });
+
+  it('is nowhere without a view box, and every command says so', async () => {
+    const at = await onPage({ page: null, rows: [...cornered(), shapeAt(1, 1, 58, 38)] });
+    at.list.picture.setView = vi.fn();
+    at.come(4);
+    at.follower.goToShape();
+    expect(at.said).toEqual(['Moved to show Square 5. The whole drawing.']);
+    at.come(3);
+    expect(await at.heard()).toEqual([]);
+    for (const [name, sentence] of [
+      ['goToShape', 'Moved to show Square 4. The whole drawing.'],
+      ['overview', 'The whole drawing.'],
+      ['whereAmI', 'Square 4, foreground. All shapes. The whole drawing.'],
+    ]) {
+      at.follower[name]();
+      expect(await at.heard()).toEqual([]);
+      at.follower[name]();
+      expect(at.said).toEqual([sentence]);
+    }
+  });
+});
+
+describe('what is said of a move', () => {
+  it('is how close the pins are after a zoom, and past which edges there is more', async () => {
+    const at = await onPage();
+    at.move('in');
+    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. More to the left, to the right, above and below.']);
+    at.move('out');
+    expect(await at.heard()).toEqual(['The whole drawing.']);
+    at.come(0);
+    at.move('in');
+    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. More to the right and below.']);
+    at.move('fit');
+    expect(await at.heard()).toEqual(['The whole drawing.']);
+  });
+
+  it('is only the edges after a pan', async () => {
+    const at = await onPage();
+    at.move('in');
+    await run(5000);
+    for (const [kind, sentence] of [
+      ['left', 'More to the right, above and below.'],
+      ['right', 'More to the left, to the right, above and below.'],
+      ['right', 'More to the left, above and below.'],
+      ['up', 'More to the left and below.'],
+      ['down', 'More to the left, above and below.'],
+      ['down', 'More to the left and above.'],
+    ]) {
+      at.move(kind);
+      expect(await at.heard()).toEqual([sentence]);
+    }
+  });
+
+  it('counts only what is up as more', async () => {
+    const at = await onPage({ rows: [shapeAt(26, 16), ...cornered(OFF)] });
+    at.move('in');
+    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. Nothing more past the edges.']);
+    at.set([4], CUT);
+    at.move('left');
+    expect(await at.heard()).toEqual(['More to the right and below.']);
+    at.set([0, 4], OFF);
+    at.move('left');
+    expect(await at.heard()).toEqual(['Nothing more past the edges.']);
+  });
+
+  it('has the same numbers on the way in and on the way out, up to 64 times', async () => {
+    const at = await onPage();
+    at.come(0);
+    const zoom = async (kind) => {
+      at.move(kind);
+      return parseFloat((await at.heard())[0].replace('Zoomed to ', ''));
+    };
+    const heard = { in: [], out: [] };
+    for (const kind of ['in', 'out']) {
+      for (let i = 0; i < 10; i++) heard[kind].push(await zoom(kind));
+    }
+    expect(heard.in).toEqual([1.5, 2.3, 3.4, 5.1, 7.6, 11.4, 17.1, 25.6, 38.4, 57.7]);
+    expect(heard.out).toEqual([...heard.in.slice(0, -1).reverse(), NaN]);
+    for (let i = 0; i < 10; i++) at.move('in');
+    expect([await zoom('in'), await zoom('in')]).toEqual([64, 64]);
+    expect(at.place().w).toBeCloseTo(60 / 64, 9);
+  });
+
+  it('comes once for five quick presses, for the last of them', async () => {
+    const at = await onPage();
+    at.come(0);
+    await run(5000);
+    at.fromNow();
+    for (let i = 0; i < 5; i++) {
+      at.move('in');
+      await run(150);
+    }
+    expect(at.said).toEqual([]);
+    await run(249);
+    expect(at.said).toEqual([]);
+    await run(1);
+    // So close, the square itself goes past every edge.
+    expect(at.said).toEqual(['Zoomed to 7.6 times. More to the left, to the right, above and below.']);
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(1);
+  });
+
+  it('answers a key that cannot go further', async () => {
+    const at = await onPage();
+    for (const kind of ['out', 'fit']) {
+      at.move(kind);
+      expect(await at.heard()).toEqual(['The whole drawing.']);
+    }
+    at.move('in');
+    for (let i = 0; i < 9; i++) at.move('left');
+    await run(5000);
+    at.move('left');
+    expect(await at.heard()).toEqual(['More to the right, above and below.']);
+  });
+
+  it('comes for a mouse only when the pins show something else', async () => {
+    const at = await onPage();
+    const { setView } = at.list.picture;
+    // The screen is wider than the pins: all of the drawing is still there.
+    setView({ x: -20, y: -5, w: 100, h: 50 });
+    expect(await at.heard()).toEqual([]);
+    // One turn of the wheel in many steps, and then a drag.
+    for (let i = 1; i <= 30; i++) {
+      setView({ x: i / 2, y: i / 3, w: 60 - i, h: 40 - (2 * i) / 3 });
+      await run(16);
+    }
+    expect(await at.heard()).toEqual(['Zoomed to 2 times. More to the left, to the right, above and below.']);
+    setView({ x: 0, y: 10, w: 30, h: 20 });
+    expect(await at.heard()).toEqual(['More to the right, above and below.']);
+    setView({ x: 0, y: 10, w: 30, h: 20 });
+    expect(await at.heard()).toEqual([]);
+    // Empty ground looks the same everywhere, and it is another place all the same.
+    for (const x of [22, 24]) {
+      setView({ x, y: 14, w: 15, h: 10 });
+      expect(await at.heard()).toHaveLength(1);
+    }
+    setView({ x: 24, y: 14, w: 15, h: 10 });
+    expect(await at.heard()).toEqual([]);
+    // Nor does a wheel that goes in and out again, although it leaves a hair of it.
+    setView({ x: 3, y: 2, w: 21, h: 14 });
+    expect(await at.heard()).toHaveLength(1);
+    const before = at.win();
+    const about = { x: 7.3, y: 4.9 };
+    setView(zoomedView(at.list.view, 1.5, about));
+    setView(zoomedView(at.list.view, 1 / 1.5, about));
+    expect(at.win().pinsPerUnit).not.toBe(before.pinsPerUnit);
+    expect(at.win().x).not.toBe(before.x);
+    expect(await at.heard()).toEqual([]);
+  });
+
+  it('counts a hair past the edge as nothing', async () => {
+    const at = await onPage();
+    at.list.picture.setView({ x: 1 + 1e-9, y: 0, w: 30, h: 20 });
+    expect(await at.heard()).toEqual(['Zoomed to 2 times. More to the right and below.']);
+  });
+
+  it('has the zoom in it when any of the quick presses was one', async () => {
+    const at = await onPage();
+    at.move('in');
+    await run(150);
+    at.move('right');
+    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. More to the left, above and below.']);
+    at.move('in');
+    await run(150);
+    at.move('out');
+    expect((await at.heard())[0]).toMatch(/^Zoomed to 1\.5 times\. /);
+  });
+
+  it('has the news of the selection in the same message', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.select(0, 1, 2, 3);
+    at.move('in');
+    expect(await at.heard()).toEqual([`Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`]);
+    // It is news again when others were selected in between, however short that was.
+    at.move('out');
+    at.select(0, 1);
+    await run(150);
+    at.select(0, 1, 2, 3);
+    expect(await at.heard()).toEqual([`The whole drawing. ${WORDS.allSelected}`]);
+  });
+
+  it('leaves the news of the selection alone where there is no place to tell', async () => {
+    // Nobody can read these two paths, so there is no outline, and a move goes by the screen.
+    const rows = [shapeAt(1, 1), shapeAt(51, 1)].map((row) => ({ ...row, pathData: 'M1 1' }));
+    const at = await onPage({ rows });
+    at.come(0);
+    at.select(0, 1);
+    at.list.picture.setView({ x: 10, y: 10, w: 20, h: 10 });
+    expect(await at.heard()).toEqual([WORDS.allSelected]);
+  });
+
+  it('is told of a mouse that was quicker than the first picture', async () => {
+    const at = await onPage({ isConnected: false });
+    await at.session.connect(at.display);
+    at.list.picture.setView({ x: 0, y: 0, w: 30, h: 20 });
+    expect(await at.heard()).toEqual(['Zoomed to 2 times. More to the right and below.']);
+  });
+
+  it('is not told of a move from before another display', async () => {
+    const at = await onPage();
+    at.move('in');
+    at.session.disconnect();
+    await run(200);
+    await at.session.connect(pretendDisplay({ facts: MONARCH }));
+    expect(await at.heard()).toEqual([]);
+  });
+
+  it('is nothing in a drawing without a shape, where a move goes by the screen', async () => {
+    const at = await onPage({ rows: [] });
+    for (const kind of ['in', 'left', 'fit']) expect(at.follower.onPictureMove(kind)).toBeNull();
+    at.list.picture.setView({ x: 10, y: 10, w: 20, h: 10 });
+    expect(await at.heard()).toEqual([]);
+  });
+
+  it('is dropped when the person has gone on to something else', async () => {
+    const at = await onPage();
+    at.move('in');
+    at.come(0);
+    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
+    at.move('right');
+    at.set([0], CUT);
+    expect(await at.heard()).toEqual([]);
+    at.tell('rows', []);
+    expect(await at.heard()).toEqual([]);
+  });
+});
+
+describe('a crowded picture', () => {
+  // Three squares are 31 percent of the small display, and two are 21.
+  const CROWDED = 'Crowded here. Zoom in to feel the shapes apart.';
+
+  it('is told of the first one after connecting', async () => {
+    const at = await visit({ isConnected: false });
+    await at.session.connect(at.display);
+    await run(5000);
+    expect(at.said).toEqual([CROWDED]);
+    const sparse = await visit({ isConnected: false, roles: [ON, ON, OFF] });
+    await sparse.session.connect(sparse.display);
+    await run(5000);
+    expect(sparse.said).toEqual([]);
+    // Another display has a first picture of its own, with fewer pins for the same.
+    const other = await visit({ isConnected: false });
+    await other.session.connect(pretendDisplay({ facts: { ...GRID, cols: 48, rows: 16 } }));
+    await run(5000);
+    expect(other.said).toEqual([]);
+    other.session.disconnect();
+    await run(5000);
+    await other.session.connect(other.display);
+    await run(5000);
+    expect(other.said).toEqual([CROWDED]);
+  });
+
+  it('is told again of a display that is connected again, and so is the selection', async () => {
+    const at = await visit({ isConnected: false });
+    at.come(0);
+    at.select(0, 1, 2);
+    const heard = [];
+    for (let i = 0; i < 2; i++) {
+      await at.session.connect(at.display);
+      heard.push(at.follower.news());
+      await run(5000);
+      // With a copy on the page there is still something to draw on, and nothing new to say.
+      const stop = at.session.copyTo({ facts: { ...GRID }, pulses: Infinity, draw: vi.fn() });
+      at.session.disconnect();
+      await run(5000);
+      stop();
+    }
+    expect(heard).toEqual(Array(2).fill(`${WORDS.allSelected} ${CROWDED}`));
+    expect(at.said).toEqual([]);
+  });
+
+  it('is not told of the copy on screen, which is for the eyes', async () => {
+    const at = await visit({ isConnected: false });
+    at.session.copyTo({ facts: GRID, pulses: Infinity, draw: vi.fn() });
+    await run(5000);
+    expect(at.said).toEqual([]);
+  });
+
+  it('is told where a person comes to a shape, and where they go back to it', async () => {
+    // Many small squares close together, and one that stands alone.
+    const many = Array.from({ length: 64 }, (_, i) => shapeAt(39 + 2.5 * (i % 8), 19 + 2.5 * (i >> 3), 2));
+    const at = await onPage({ rows: [shapeAt(1, 1), ...many] });
+    at.come(0);
+    for (let i = 0; i < 3; i++) at.move('in');
+    expect((await at.heard())[0]).not.toContain(CROWDED);
+    at.come(64);
+    expect(await at.heard()).toEqual([`Moved to show Square 65. ${CROWDED}`]);
+    at.come(37);
+    for (let i = 0; i < 8; i++) at.move('left');
+    expect((await at.heard())[0]).not.toContain(CROWDED);
+    at.said.length = 0;
+    at.follower.goToShape();
+    expect(at.said).toEqual([`Moved to show Square 38. More to the left, above and below. ${CROWDED}`]);
+  });
+
+  it('is told once, and again only when it was less in between', async () => {
+    const at = await visit();
+    const heard = async () => {
+      at.said.length = 0;
+      await run(5000);
+      return [...at.said];
+    };
+    at.move('fit');
+    expect(await heard()).toEqual(['The whole drawing.']);
+    expect(at.set([0], OFF)).toBeNull();
+    expect(at.set([0], ON)).toBeNull();
+    // Not for a role: the person has just chosen to raise it. Nor for Undo and Redo.
+    expect(await heard()).toEqual([]);
+    for (const role of [OFF, ON]) {
+      at.putBack(0, role);
+      expect(await heard()).toEqual([]);
+    }
+    at.move('fit');
+    expect(await heard()).toEqual([`The whole drawing. ${CROWDED}`]);
+    at.move('fit');
+    expect(await heard()).toEqual(['The whole drawing.']);
+  });
+});
+
+describe('coming to a shape that is out of view', () => {
+  /** Three steps closer on the first square, where a square is 27 pins wide. */
+  async function closeUp(parts) {
+    const at = await onPage(parts);
+    at.come(0);
+    for (let i = 0; i < 3; i++) at.move('in');
+    await run(5000);
+    at.fromNow();
+    at.display.pictures.length = 0;
+    return at;
+  }
+
+  it('moves the pins as little as can be, by whole pins, and says so once', async () => {
+    const at = await closeUp();
+    const before = at.place();
+    const views = at.views();
+    at.come(3);
+    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
+    expect(at.views()).toBe(views + 1);
+    const { x, y, w, h } = at.place();
+    const pins = (units) => units * at.win().pinsPerUnit;
+    expect(w).toBeCloseTo(before.w, 9);
+    for (const by of [pins(x - before.x), pins(y - before.y)]) expect(by).toBeCloseTo(Math.round(by), 6);
+    // The square ends at 59 across and 39 down: one pin to spare, and no two.
+    for (const spare of [pins(x + w - 59), pins(y + h - 39)]) {
+      expect(spare).toBeGreaterThan(1 - 1e-6);
+      expect(spare).toBeLessThan(2);
+    }
+    // The true picture is felt first, and then the shape moves.
+    await run(5000);
+    const [first, second, third] = at.display.pictures;
+    expect(at.display.sent[0]).toMatch(/^500 /);
+    expect(first).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+    expect(second).not.toEqual(first);
+    expect(third).toEqual(first);
+  });
+
+  it('gives the words back for a walk, because its line is written already', async () => {
+    const at = await closeUp();
+    expect(at.tell('walk', [3])).toBe('Moved to show it.');
+    expect(at.isWhole(3)).toBe(true);
+    expect(at.tell('walk', [3])).toBeNull();
+    expect(await at.heard()).toEqual([]);
+  });
+
+  it('moves nothing for a shape that is in view, or in the whole drawing', async () => {
+    const at = await onPage({ rows: [...cornered(), shapeAt(20, 14)] });
+    for (const row of [3, 0, 4]) at.come(row);
+    expect(at.tell('walk', [1])).toBeNull();
+    at.come(4);
+    at.move('in');
+    await run(5000);
+    const views = at.views();
+    at.come(4);
+    expect(at.tell('walk', [4])).toBeNull();
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views);
+  });
+
+  it('shows the whole drawing again when that is where it is', async () => {
+    const at = await onPage();
+    at.move('right');
+    expect(at.list.view).not.toBe(PAGE);
+    at.come(0);
+    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
+    expect(at.list.view).toBe(PAGE);
+  });
+
+  it.each(DISPLAYS)('ends with all of it in view, or a part that can be felt, on %s', async (_, facts) => {
+    const at = await lookAt('bird-drawing.svg', facts);
+    for (let i = 0; i < 4; i++) at.move('in');
+    let moves = 0;
+    for (const row of [...at.boxes.keys(), ...[...at.boxes.keys()].reverse()]) {
+      const before = at.place();
+      const extra = at.tell('walk', [row]);
+      const after = at.place();
+      expect(at.isFelt(row), `row ${row}`).toBe(true);
+      expect(at.isWhole(row), `row ${row}`).toBe(at.couldBe(row));
+      expect(after.w).toBeCloseTo(before.w, 9);
+      const hasMoved = after.x !== before.x || after.y !== before.y;
+      expect(extra).toBe(hasMoved ? 'Moved to show it.' : null);
+      if (hasMoved) moves += 1;
+    }
+    expect(moves).toBeGreaterThan(9);
+  });
+
+  it('brings in the closest part of a shape that is too large to show whole', async () => {
+    // A frame round the page, and a square in the middle of it.
+    const at = await onPage({ rows: [shapeAt(1, 1, 58, 38), shapeAt(26, 16)] });
+    at.come(1);
+    for (let i = 0; i < 3; i++) at.move('in');
+    expect(at.isFelt(0)).toBe(false);
+    at.come(0);
+    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
+    expect(at.isFelt(0)).toBe(true);
+    // Its upper edge is the closest one. It is a quarter of the display inside, which is
+    // 10 pins, so that a hand comes across it, and the display has not gone sideways.
+    const { x, y, w } = at.place();
+    const inside = (1 - y) * at.win().pinsPerUnit;
+    expect(inside).toBeGreaterThan(10);
+    expect(inside).toBeLessThan(13);
+    expect(x + w / 2).toBeCloseTo(30, 6);
+    // A part of it can be felt now, so there is no reason to move again.
+    const views = at.views();
+    at.come(0);
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views);
+  });
+
+  it('keeps the side of it that fits, when a part of it is brought in', async () => {
+    // Two pieces, far apart: together as wide as the display, and much higher.
+    const pieces = { ...shapeAt(0, 0), pathData: 'M2 0 h56 v4 h-56 Z M2 96 h4 v4 h-4 Z' };
+    const at = await onPage({ page: { x: 0, y: 0, w: 60, h: 100 }, rows: [pieces, shapeAt(20, 60)] });
+    at.come(1);
+    at.list.picture.setView({ x: 0, y: 50, w: 60, h: 40 });
+    await run(5000);
+    expect(at.isFelt(0)).toBe(false);
+    at.come(0);
+    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
+    expect(at.isFelt(0)).toBe(true);
+    near(at.place(), [0, 67, 60, 40]);
+  });
+
+  it('is for a click too, which comes to a shape and changes it in one go', async () => {
+    const at = await closeUp({ rows: [...cornered(), shapeAt(51, 31)] });
+    const views = at.views();
+    for (const [row, role, reason, extra] of [
+      [3, OFF, 'role', 'Moved to show it. Another shape is still raised here.'],
+      [0, CUT, 'role', 'Moved to show it.'],
+      [2, ON, 'layer', 'Moved to show it.'],
+      [2, CUT, 'role', null],
+    ]) {
+      at.come(row);
+      expect(at.set([row], role, reason)).toBe(extra);
+      expect(at.isWhole(row)).toBe(true);
+      const shown = createPictures().allShapes(at.list.pictureState(), at.win());
+      expect(await at.heard()).toEqual([]);
+      expect(at.display.pictures).toContainEqual(shown);
+    }
+    expect(at.views()).toBe(views + 3);
+    // Later it is a change like every other, wherever the picture has gone since.
+    for (let i = 0; i < 9; i++) at.move('right');
+    await run(5000);
+    expect(at.set([2], ON)).toBeNull();
+    expect(at.isWhole(2)).toBe(false);
+  });
+
+  it('moves once for a key held down in the list, to the last shape', async () => {
+    const at = await closeUp();
+    const views = at.views();
+    for (let step = 0; step < 30; step++) {
+      at.come(step % 4);
+      await run(33);
+    }
+    expect(at.views()).toBe(views);
+    at.come(3);
+    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
+    expect(at.views()).toBe(views + 1);
+  });
+
+  it('moves nothing for a part of a large shape, even when one side of it would fit', async () => {
+    // Close up it is 135 pins across and 13 down. Its upper edge is above the display.
+    const at = await closeUp({ rows: [...cornered(), shapeAt(5, 12, 40, 4)] });
+    at.list.picture.setView({ x: 10, y: 13, w: 160 / 9, h: 320 / 27 });
+    await run(5000);
+    const views = at.views();
+    at.come(4);
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views);
+    expect(at.isFelt(4)).toBe(true);
+  });
+
+  it('is not for a change of the selection alone, and brings in the one they came to', async () => {
+    const at = await closeUp();
+    const views = at.views();
+    at.select(1, 2);
+    at.select(0, 1, 2);
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views);
+    at.come(2);
+    expect(await at.heard()).toEqual(['Moved to show Square 3.']);
+    expect(at.isWhole(2)).toBe(true);
+  });
+
+  it('raises a shape that is Off where it can be felt', async () => {
+    const at = await closeUp({ rows: [...cornered().slice(0, 3), shapeAt(51, 31, 8, 8, OFF)] });
+    at.come(3);
+    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
+    await run(A_WHILE);
+    // Three times up and down again: 104 pins are the whole outline of the square.
+    const up = at.display.pictures.map((pins) => pins.reduce((sum, pin) => sum + pin, 0));
+    expect(up.filter((pins) => pins > 0)).toEqual([104, 104, 104]);
+    expect(up.at(-1)).toBe(0);
+  });
+
+  it('gives way to a pan that comes just after it', async () => {
+    const at = await closeUp();
+    at.come(3);
+    at.move('right');
+    const { x, y } = at.place();
+    expect(await at.heard()).toEqual(['More to the left, to the right and below.']);
+    expect([at.place().x, at.place().y]).toEqual([x, y]);
+  });
+
+  it('is not without a display, nor with the copy on screen alone', async () => {
+    const at = await onPage({ isConnected: false });
+    at.list.view = { x: 0, y: 0, w: 20, h: 14 };
+    const views = at.views();
+    at.come(3);
+    expect(at.tell('walk', [3])).toBeNull();
+    for (const kind of ['in', 'right', 'fit']) expect(at.follower.onPictureMove(kind)).toBeNull();
+    await run(5000);
+    const copy = { facts: PAD, pulses: Infinity, draw: vi.fn() };
+    at.session.copyTo(copy);
+    await run(5000);
+    expect(copy.draw).toHaveBeenCalled();
+    at.come(1);
+    expect(at.tell('walk', [3])).toBeNull();
+    for (const kind of ['in', 'right', 'fit']) expect(at.follower.onPictureMove(kind)).toBeNull();
+    at.list.picture.setView({ x: 0, y: 0, w: 30, h: 20 });
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views + 1);
+  });
+});
+
+describe('Go to the shape', () => {
+  it('has it in the middle of the display, and moves it once more', async () => {
+    const at = await onPage({ pulses: 3 });
+    at.come(3);
+    for (let i = 0; i < 3; i++) at.move('in');
+    await run(A_WHILE);
+    at.move('left');
+    await run(A_WHILE);
+    at.fromNow();
+    at.follower.goToShape();
+    expect(at.said).toEqual(['Moved to show Square 4. More to the left and above.']);
+    near(at.place(), [55 - 80 / 9, 35 - 160 / 27, 160 / 9, 320 / 27]);
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(1);
+    // The true picture, three beats, and the mark that it rests on.
+    expect(at.display.sent).toHaveLength(8);
+    at.fromNow();
+    at.follower.goToShape();
+    await run(A_WHILE);
+    expect(at.display.sent.length).toBeGreaterThan(5);
+  });
+
+  it('goes out by whole steps until all of it fits, and says how close that is', async () => {
+    const at = await onPage({ rows: [...cornered(), shapeAt(15, 18, 30, 4)] });
+    at.come(4);
+    for (let i = 0; i < 3; i++) at.move('in');
+    await run(5000);
+    at.follower.goToShape();
+    expect(at.said.at(-1)).toBe('Moved to show Square 5. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    near(at.place(), [10, 20 - 40 / 3, 40, 80 / 3]);
+    // One blank pin all round is what "fits" means, across and down. At 1.5 times that
+    // leaves room for 38.7 across and 25.3 down.
+    const from = async (shape) => {
+      at.list.rows[4].pathData = shape.pathData;
+      at.move('fit');
+      at.move('in');
+      at.move('in');
+      await run(5000);
+      at.follower.goToShape();
+      return at.said.at(-1);
+    };
+    expect(await from(shapeAt(10, 18, 38.5, 4))).toMatch(/^Moved to show Square 5\. Zoomed to 1\.5 times\. /);
+    expect(await from(shapeAt(10.5, 18, 39, 4))).toBe('Moved to show Square 5. The whole drawing.');
+    expect(at.list.view).toBe(PAGE);
+    expect(await from(shapeAt(28, 7, 4, 25))).toMatch(/^Moved to show Square 5\. Zoomed to 1\.5 times\. /);
+    expect(await from(shapeAt(28, 7, 4, 26))).toBe('Moved to show Square 5. The whole drawing.');
+  });
+
+  it('goes no further out than the whole drawing', async () => {
+    const at = await onPage({ rows: [...cornered(), shapeAt(1, 18, 45, 4)] });
+    at.come(4);
+    await run(5000);
+    // Between two steps of the keys, where a mouse can stop.
+    at.list.picture.setView({ x: 2, y: 8, w: 60 / 1.35, h: 40 / 1.35 });
+    await run(5000);
+    at.follower.goToShape();
+    expect(at.said.at(-1)).toBe('Moved to show Square 5. The whole drawing.');
+    expect(at.list.view).toBe(PAGE);
+  });
+
+  it('says no zoom when there was none, whatever is left of it by rounding', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.list.picture.setView({ x: 3, y: 2, w: 16.2, h: 10.8 });
+    await run(5000);
+    const { pinsPerUnit } = at.win();
+    at.follower.goToShape();
+    expect(at.said.at(-1)).toBe('Moved to show Square 1. More to the right and below.');
+    expect(at.win().pinsPerUnit).not.toBe(pinsPerUnit);
+  });
+
+  it('is one message, with what had not been said yet', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.select(0, 1, 2, 3);
+    at.move('right');
+    at.follower.goToShape();
+    expect(at.said).toEqual([`Moved to show Square 1. More to the right and below. ${WORDS.allSelected}`]);
+    await run(5000);
+    expect(at.said).toHaveLength(1);
+  });
+
+  it('ends the overview, with a shape and without one', async () => {
+    const at = await onPage();
+    at.come(3);
+    at.move('in');
+    await run(5000);
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    at.follower.goToShape();
+    expect(at.said).toEqual(['Moved to show Square 4. More to the left and above.']);
+    await run(5000);
+    expect(at.follower.endOverview()).toBe(false);
+    near(at.place(), [35, 35 - 40 / 3, 40, 80 / 3]);
+
+    at.come(null);
+    await run(5000);
+    const before = at.display.pictures.at(-1);
+    at.follower.overview();
+    await run(5000);
+    expect(at.display.pictures.at(-1)).not.toEqual(before);
+    at.follower.goToShape();
+    await run(5000);
+    expect(at.said.at(-1)).toBe('No shape yet. Choose one in Shapes first.');
+    expect(at.display.pictures.at(-1)).toEqual(before);
+  });
+
+  it('is the whole drawing for a shape as large as that', async () => {
+    const at = await onPage({ rows: [shapeAt(1, 1, 58, 38), shapeAt(26, 16)] });
+    at.come(1);
+    for (let i = 0; i < 6; i++) at.move('in');
+    at.come(0);
+    await run(5000);
+    at.follower.goToShape();
+    expect(at.said.at(-1)).toBe('Moved to show Square 1. The whole drawing.');
+    expect(at.list.view).toBe(PAGE);
+  });
+
+  it('needs a shape, and says how to get one', async () => {
+    const at = await onPage();
+    at.move('in');
+    await run(5000);
+    const views = at.views();
+    at.follower.goToShape();
+    expect(await at.heard()).toEqual([]);
+    expect(at.views()).toBe(views);
+    at.follower.goToShape();
+    expect(at.said).toEqual(['No shape yet. Choose one in Shapes first.']);
+    // An Offset has left nothing of the one they chose.
+    at.come(0);
+    at.list.rows[0].pathData = '';
+    await run(5000);
+    at.said.length = 0;
+    at.follower.goToShape();
+    expect(at.said).toEqual(['No shape yet. Choose one in Shapes first.']);
+  });
+
+  it('goes to the one the person is on, of several', async () => {
+    const at = await onPage();
+    at.select(0, 3);
+    at.come(3);
+    at.move('in');
+    await run(5000);
+    at.follower.goToShape();
+    expect(at.said.at(-1)).toMatch(/^Moved to show Square 4\. /);
+    near(at.place(), [35, 35 - 40 / 3, 40, 80 / 3]);
+  });
+});
+
+describe('the overview', () => {
+  /** Three steps closer on the last square. */
+  async function closeUp(parts) {
+    const at = await onPage(parts);
+    at.come(3);
+    for (let i = 0; i < 3; i++) at.move('in');
+    await run(5000);
+    at.fromNow();
+    at.display.pictures.length = 0;
+    return { ...at, place: at.list.view };
+  }
+  const SHOWN = 'Overview. The dashed box is where you were. Press any key to go back.';
+  const BACK = 'Back where you were.';
+
+  it('is the whole drawing with a dashed box round the place, and nothing moves', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    expect(at.said).toEqual([SHOWN]);
+    expect(at.list.view).toBe(PAGE);
+    await run(A_WHILE);
+    expect(at.said).toEqual([SHOWN]);
+    const { allShapes, withBox } = createPictures();
+    const state = at.list.pictureState();
+    const whole = pinWindow(PAGE, PAD, PAGE);
+    const place = pinWindow(at.place, PAD, null);
+    expect(at.display.pictures).toEqual([withBox(allShapes(state, at.win()), at.win(), place)]);
+    expect(at.win().pinsPerUnit).toBeCloseTo(whole.pinsPerUnit, 0);
+  });
+
+  it('ends when it is asked for again, with the same view to the last digit', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.display.pictures.length = 0;
+    at.follower.overview();
+    expect(at.said).toEqual([SHOWN, BACK]);
+    expect(at.list.view).toBe(at.place);
+    await run(5000);
+    expect(at.said).toHaveLength(2);
+    expect(at.display.pictures[0]).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+    expect(at.follower.endOverview()).toBe(false);
+  });
+
+  it.each([0, 200])('is all that is said when it comes %i ms after a move', async (ms) => {
+    const at = await closeUp();
+    at.move('left');
+    await run(ms);
+    at.follower.overview();
+    await run(5000);
+    expect(at.said).toEqual([SHOWN]);
+    // The whole drawing is told once as well, by whichever of the two.
+    at.follower.endOverview();
+    await run(5000);
+    at.said.length = 0;
+    at.display.pictures.length = 0;
+    at.move('fit');
+    await run(ms);
+    at.follower.overview();
+    await run(5000);
+    expect(at.said).toEqual(['The whole drawing.']);
+    expect(at.display.pictures[0]).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+  });
+
+  it('has the news of the selection in the message that ends it', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    at.select(0, 1, 2, 3);
+    await run(5000);
+    expect(at.said).toEqual([SHOWN]);
+    at.follower.endOverview();
+    await run(5000);
+    expect(at.said).toEqual([SHOWN, `${BACK} ${WORDS.allSelected}`]);
+    // And in the one that says that everything shows.
+    const other = await onPage();
+    other.come(0);
+    other.select(0, 1, 2, 3);
+    other.follower.overview();
+    await run(5000);
+    expect(other.said).toEqual([`The whole drawing. ${WORDS.allSelected}`]);
+  });
+
+  it('has it once more when others were selected while it showed', async () => {
+    const at = await closeUp();
+    at.select(0, 1, 2, 3);
+    await run(5000);
+    at.follower.overview();
+    for (const rows of [[0, 3], [0, 1, 2, 3]]) {
+      at.select(...rows);
+      await run(5000);
+    }
+    at.follower.endOverview();
+    expect(at.said).toEqual([WORDS.allSelected, SHOWN, `${BACK} ${WORDS.allSelected}`]);
+  });
+
+  it.each(['in', 'out', 'left', 'right', 'up', 'down', 'fit'])('ends with a key that moves the picture, which does only that: %s', async (kind) => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    expect(at.move(kind)).toBe(at.place);
+    expect(at.list.view).toBe(at.place);
+    await run(5000);
+    expect(at.said).toEqual([BACK]);
+    // The next one is a move again.
+    at.move('left');
+    expect(at.list.view).not.toBe(at.place);
+  });
+
+  it('ends when the person comes to a shape, with one sentence for both', async () => {
+    const at = await closeUp();
+    for (const [act, extra, said] of [
+      [() => at.come(3), undefined, [BACK]],
+      [() => at.come(0), undefined, ['Moved to show Square 1.']],
+      [() => at.tell('walk', [0]), BACK, []],
+      [() => at.tell('walk', [3]), 'Moved to show it.', []],
+      [() => at.come(3) ?? at.set([3], CUT), BACK, []],
+    ]) {
+      at.follower.overview();
+      await run(5000);
+      at.said.length = 0;
+      expect(act() ?? undefined).toBe(extra);
+      await run(5000);
+      expect(at.said).toEqual(said);
+      expect(at.place.w).toBe(at.list.view.w);
+    }
+  });
+
+  it('ends for a mouse that moves the picture, and says where that went', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    const there = { x: 0, y: 0, w: 30, h: 20 };
+    at.list.picture.setView(there);
+    await run(5000);
+    expect(at.said).toEqual(['Zoomed to 2 times. More to the right and below.']);
+    expect(at.list.view).toBe(there);
+    expect(at.follower.endOverview()).toBe(false);
+  });
+
+  it('follows a change of the shapes, and still knows the way back', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.display.pictures.length = 0;
+    expect(at.set([0], OFF)).toBeNull();
+    await run(5000);
+    at.putBack(0, ON);
+    await run(5000);
+    const { allShapes, withBox } = createPictures();
+    const place = pinWindow(at.place, PAD, null);
+    const picture = () => withBox(allShapes(at.list.pictureState(), at.win()), at.win(), place);
+    expect(at.display.pictures.at(-1)).toEqual(picture());
+    at.list.rows[0].role = OFF;
+    expect(at.display.pictures[0]).toEqual(picture());
+    at.follower.overview();
+    expect(at.list.view).toBe(at.place);
+  });
+
+  it('says only that it is the whole drawing when that shows already', async () => {
+    const at = await onPage();
+    at.follower.overview();
+    expect(at.said).toEqual(['The whole drawing.']);
+    await run(5000);
+    expect(at.display.sent).toEqual([]);
+    expect(at.follower.endOverview()).toBe(false);
+  });
+
+  it('is forgotten when another drawing has come', async () => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    const other = { x: 0, y: 0, w: 30, h: 20 };
+    Object.assign(at.list, { rows: [shapeAt(5, 5)], natural: other, view: other });
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.follower.endOverview()).toBe(false);
+    expect(at.list.view).toBe(other);
+    // Also when there is none any more, and when the display goes before anything has
+    // told of the new one.
+    at.move('in');
+    at.follower.overview();
+    Object.assign(at.list, { rows: [], natural: null, view: null });
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.follower.endOverview()).toBe(false);
+    Object.assign(at.list, { rows: [shapeAt(5, 5)], natural: other, view: other });
+    at.tell('rows', []);
+    await run(5000);
+    at.move('in');
+    at.follower.overview();
+    Object.assign(at.list, { natural: PAGE, view: PAGE });
+    at.session.disconnect();
+    await run(5000);
+    expect(at.list.view).toBe(PAGE);
+    expect(at.said.filter((sentence) => sentence === BACK)).toEqual([]);
+  });
+
+  it('takes no key and leaves no box when another drawing has just come', async () => {
+    const other = { x: 0, y: 0, w: 30, h: 20 };
+    const replaced = async () => {
+      const at = await closeUp();
+      at.follower.overview();
+      await run(5000);
+      at.said.length = 0;
+      Object.assign(at.list, { rows: [shapeAt(1, 1), shapeAt(20, 10)], natural: other, view: other });
+      at.tell('rows', []);
+      return at;
+    };
+    const moved = await replaced();
+    moved.move('in');
+    // The shapes are 27 across, and 58 of the 60 pins show them.
+    expect(moved.list.view.w).toBeCloseTo((27 * 60) / 58 / 1.5, 6);
+    await run(5000);
+    expect(moved.said).toEqual(['Zoomed to 1.5 times. More to the left, to the right, above and below.']);
+    const changed = await replaced();
+    expect(changed.set([0], CUT)).toBeNull();
+    await run(5000);
+    expect(changed.display.pictures.at(-1)).toEqual(createPictures().allShapes(changed.list.pictureState(), pinWindow(other, PAD, { x: 1, y: 1, w: 27, h: 17 })));
+    const come = await replaced();
+    expect(come.tell('walk', [0])).toBeNull();
+    expect(await run(5000) && come.said).toEqual([]);
+  });
+
+  it.each([
+    ['the display is disconnected', (at) => at.session.disconnect()],
+    ['the editor closes', (at) => at.follower.close()],
+  ])('gives the screen its view back when %s, without a word', async (_, end) => {
+    const at = await closeUp();
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    end(at);
+    await run(5000);
+    expect(at.list.view).toBe(at.place);
+    expect(at.said).toEqual([]);
+  });
+});
+
+describe('Where am I', () => {
+  it('says the shape, what shows of it, how close it is and where there is more', async () => {
+    const at = await onPage({ rows: [...cornered().slice(0, 3), shapeAt(51, 31, 8, 8, CUT)] });
+    const ask = () => {
+      at.said.length = 0;
+      at.follower.whereAmI();
+      expect(at.said).toHaveLength(1);
+      return at.said[0];
+    };
+    expect(ask()).toBe('No shape yet. All shapes. The whole drawing.');
+    at.move('in');
+    expect(ask()).toBe('No shape yet. All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    at.come(3);
+    expect(ask()).toBe('Square 4, hole. All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    at.move('fit');
+    expect(ask()).toBe('Square 4, hole. All shapes. The whole drawing.');
+    // Panned from the whole drawing, it is as large as before.
+    at.move('left');
+    expect(ask()).toBe('Square 4, hole. All shapes. Not zoomed in. More to the right.');
+  });
+
+  it('goes back to the place first, during the overview', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.move('in');
+    await run(5000);
+    const place = at.list.view;
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    at.display.pictures.length = 0;
+    at.follower.whereAmI();
+    expect(at.said).toEqual(['Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below.']);
+    expect(at.list.view).toBe(place);
+    await run(5000);
+    expect(at.said).toHaveLength(1);
+    expect(at.display.pictures[0]).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+  });
+
+  it.each([0, 200])('is all that is said of the place when it is asked %i ms after a move', async (ms) => {
+    const at = await onPage();
+    at.come(0);
+    at.move('in');
+    at.select(0, 1, 2, 3);
+    await run(ms);
+    at.follower.whereAmI();
+    await run(5000);
+    expect(at.said).toEqual([
+      `Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`,
+    ]);
+    expect(at.display.pictures.at(-1)).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+  });
+
+  it('is said of a display that is connected while the view is closer', async () => {
+    const at = await onPage({ isConnected: false });
+    at.list.view = { x: 0, y: 0, w: 40, h: 80 / 3 };
+    await at.session.connect(at.display);
+    expect(at.follower.news()).toBe('Zoomed to 1.5 times. More to the right and below.');
+    await run(5000);
+    expect(at.said).toEqual([]);
+  });
+});
+
+describe('the three commands without a display', () => {
+  it('work for the copy on screen as well, and do nothing when there is no copy', async () => {
+    const at = await onPage({ isConnected: false });
+    const commands = () => {
+      at.said.length = 0;
+      for (const name of ['goToShape', 'overview', 'whereAmI', 'overview', 'endOverview']) at.follower[name]();
+      return at.said;
+    };
+    at.come(0);
+    at.list.view = { x: 0, y: 0, w: 40, h: 80 / 3 };
+    const before = at.list.view;
+    expect(commands()).toEqual([]);
+    expect(at.list.view).toBe(before);
+    at.session.copyTo({ facts: PAD, pulses: Infinity, draw: vi.fn() });
+    await run(5000);
+    expect(commands()).toEqual([
+      'Moved to show Square 1. More to the right and below.',
+      'Overview. The dashed box is where you were. Press any key to go back.',
+      'Square 1, foreground. All shapes. Zoomed to 1.5 times. More to the right and below.',
+      'Overview. The dashed box is where you were. Press any key to go back.',
+      'Back where you were.',
+    ]);
+  });
+});
+
+describe('paths that nobody can measure', () => {
+  it.each([
+    ['wider than a number can be', 'M-1.7e308 0 h1e308 v5 Z M1.7e308 0 h-1e308 v5 Z'],
+    ['past every number', 'M0 0 H1e999 V9 Z'],
+    ['unreadable', 'M0 0 L foo'],
+    ['empty', ''],
+  ])('stop no key and no command, and leave the picture on the screen alone: %s', async (_, pathData) => {
+    const at = await onPage({ rows: [{ ...shapeAt(0, 0), pathData }, ...cornered()] });
+    const act = () => {
+      for (const row of [0, 1]) {
+        at.come(row);
+        for (const kind of ['in', 'left', 'out', 'fit', 'in']) at.move(kind);
+        at.tell('walk', [row]);
+        for (const name of ['goToShape', 'goToShape', 'overview', 'whereAmI', 'endOverview', 'news']) at.follower[name]();
+        expect(Object.values(at.list.view).every(Number.isFinite)).toBe(true);
+      }
+    };
+    act();
+    await run(5000);
+    act();
+    await run(5000);
+    at.set([1, 2, 3, 4], OFF);
+    act();
+    await run(5000);
+    expect(at.said.join(' ')).not.toMatch(/NaN|Infinity|undefined|null/);
   });
 });
 
@@ -857,6 +2250,7 @@ describe('with the real shape list', () => {
     workspace.open(FOUR, analyzeSvg(FOUR), {
       hosted: true,
       onPictureState: (reason, rows) => follower?.onPictureState(reason, rows),
+      onPictureMove: (kind) => follower?.onPictureMove(kind),
     });
     await workspace.whenReady();
     await workspace.whenCombined();
@@ -865,11 +2259,13 @@ describe('with the real shape list', () => {
     const display = pretendDisplay({ facts: FACTS, name: nameOfFour });
     await session.connect(display);
     const pictures = countedPictures();
-    follower = createFollower({ workspace, session, pictures, say: vi.fn(), words: WORDS });
+    const said = [];
+    follower = createFollower({ workspace, session, pictures, say: (sentence) => said.push(sentence), words: WORDS });
     await run(5000);
     expect(display.last()).toBe('1 2 3 4 whole');
     const fromNow = () => {
       start = Date.now();
+      said.length = 0;
       display.sent.length = 0;
       Object.values(pictures).forEach((fn) => fn.mockClear());
     };
@@ -880,7 +2276,7 @@ describe('with the real shape list', () => {
       radio.checked = true;
       radio.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    return { workspace, display, pictures, row, set, fromNow };
+    return { workspace, display, pictures, said, row, set, fromNow };
   }
 
   it('Off lowers a shape for good, and Undo brings it back with one new picture', async () => {
@@ -934,6 +2330,38 @@ describe('with the real shape list', () => {
     }
     await run(5000);
     expect(display.sent).toHaveLength(1);
+    workspace.destroy();
+  });
+
+  it('the keys on the picture keep the shape on the screen too, and 0 shows all of it', async () => {
+    const { workspace, row, said } = await opened();
+    const pane = workspace._refs.resultPane;
+    const press = (key, more) => pane.dispatchEvent(new KeyboardEvent('keydown', { key, ...more, bubbles: true, cancelable: true }));
+    const view = () => pane.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
+    const page = view();
+    row(3).focus();
+    for (let i = 0; i < 3; i++) press('+');
+    // The fourth square is 1 to 7 across and 9 to 15 down. It fits across, and not down.
+    const [x, , w, h] = view();
+    expect(w).toBeCloseTo(24 / 1.5 ** 3, 6);
+    expect(x).toBeLessThan(1);
+    expect(x + w).toBeGreaterThan(7);
+    expect(h).toBeLessThan(6);
+    await run(5000);
+    expect(said).toEqual(['Zoomed to 3.4 times. More to the right, above and below.']);
+    // A quarter of the display is 6 pins, and 3.375 pins are one unit.
+    press('ArrowRight', { shiftKey: true });
+    expect(view()[0]).toBeCloseTo(x + 6 / 3.375, 6);
+    await run(5000);
+    said.length = 0;
+    // The third one is 17 to 23 across.
+    row(2).focus();
+    await run(5000);
+    expect(said).toEqual([`Moved to show ${row(2).getAttribute('aria-label').split(',')[0]}.`]);
+    expect(view()[0]).toBeLessThan(17);
+    expect(view()[0] + w).toBeGreaterThan(23);
+    press('0');
+    expect(view()).toEqual(page);
     workspace.destroy();
   });
 });

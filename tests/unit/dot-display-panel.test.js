@@ -97,13 +97,14 @@ function pretendList(roles) {
   const list = {
     rows: roles.map((role, place) => ({ key: {}, role, layer: 1, pathData: square(place) })),
     selected: [],
+    view: WHOLE,
     getSelectedIndices: () => list.selected,
     pictureState: () => ({
       shapes: list.rows.map((row, index) => ({ ...row, index, name: `Square ${index + 1}`, word: row.role })),
       traced: false,
       layerWords: [],
       natural: WHOLE,
-      view: WHOLE,
+      view: list.view,
     }),
   };
   return list;
@@ -305,7 +306,20 @@ describe('connecting', () => {
     await run(10_000);
     expect(editor.said).toEqual([
       'Dot Pad connected. 3 shapes are up. Lift your hands each time the pins move. ' +
-        'Every raised shape is selected, so the pins hold still.',
+        'Every raised shape is selected, so the pins hold still. Crowded here. Zoom in to feel the shapes apart.',
+    ]);
+  });
+
+  it('says in the same message where the pins are, when the picture is closer already', async () => {
+    const editor = edit({ roles: [ON, OFF, ON] });
+    editor.list.view = { x: 0, y: 0, w: 16, h: 16 / 3 };
+    editor.press(PAD);
+    editor.said.length = 0;
+    page.displays['dot-pad'].choose();
+    await run(10_000);
+    expect(editor.said).toEqual([
+      'Dot Pad connected. 2 shapes are up. Lift your hands each time the pins move. ' +
+        'Zoomed to 1.5 times. More to the right and below.',
     ]);
   });
 
@@ -609,18 +623,22 @@ describe('the pins on screen', () => {
 
 describe('an editor that opens and closes', () => {
   it('has the pins only while it is open', async () => {
-    const editor = edit({ isOpen: false });
+    const editor = edit({ roles: [ON, OFF, ON], isOpen: false });
     expect(editor.onShow()).toEqual([INTRO, ...OFFERS, SHOW]);
     page.session.connect(page.displays['dot-pad']);
     page.displays['dot-pad'].choose();
     await run(5000);
     expect(page.displays['dot-pad'].sent).toEqual([]);
     expect(editor.panel.onPictureState('walk', [1])).toBeNull();
+    expect(editor.panel.onPictureMove('in')).toBeNull();
     editor.panel.open();
     await run(5000);
-    expect(page.displays['dot-pad'].now()).toBe('1 2 3');
+    expect(page.displays['dot-pad'].now()).toBe('1 3');
     expect(editor.said).toEqual([]);
     expect(editor.onShow()).toContain('Disconnect');
+    expect(editor.panel.onPictureMove('in').w).toBeCloseTo(16, 6);
+    editor.panel.close();
+    expect(editor.panel.onPictureMove('in')).toBeNull();
   });
 
   it('puts the pins down when it closes, with the display still connected, and shows its shapes when it opens again', async () => {

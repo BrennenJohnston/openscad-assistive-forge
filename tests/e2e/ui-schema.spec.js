@@ -10,6 +10,7 @@ import {
   WASM_READY_TIMEOUT,
 } from './helpers/phone-sheets.js';
 import { dismissSaveQuestion } from './helpers/save-question.js';
+import { pretendMonarch } from './helpers/pretend-displays.js';
 
 // The drawer and menu rules in docs/specs/UI_STANDARDS.md ("Drawers, sheets
 // and menus: the schema"), measured on the page as a person meets it: the
@@ -2762,6 +2763,91 @@ for (const size of S9_SIZES) {
     });
   });
 }
+
+// With a braille dot display the picture's keys and buttons go by its pins, because
+// a hand has to find the shape again after each of them. Everyone else keeps the
+// tenth and the middle, which the cases above read.
+const S9_DOTS_DRAWING =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
+  '<rect x="30" y="20" width="60" height="60"/>' +
+  '<rect x="130" y="56" width="8" height="8"/>' +
+  '</svg>';
+
+test.describe('S9 with a braille dot display, 1280 x 720', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('a pan goes a quarter of the pins, and a zoom keeps the chosen shape', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    expectRule('S9');
+    await pretendMonarch(page);
+    await s9Ready(page, '/?example=q-charm&flag_dot_display=true');
+    await page.locator('#param-design_file').setInputFiles({
+      name: 'two.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(S9_DOTS_DRAWING),
+    });
+    await expect(
+      page.locator('.file-upload-container', {
+        has: page.locator('#param-design_file'),
+      })
+    ).toContainText('two.svg', { timeout: 30_000 });
+    await page.locator('#editorDoorBtn').click();
+    const editor = page.locator('#drawingEditorSurface');
+    const dots = editor.locator('details[data-section="dots"]');
+    await dots.locator('summary').click({ timeout: 60_000 });
+    await dots.getByRole('button', { name: 'Connect a Monarch' }).click();
+    await expect(dots.getByRole('button', { name: 'Disconnect' })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The second shape is small, and beside the middle of the drawing. After two zooms
+    // about the middle it would be out of view. A zoom about the shape leaves it at the
+    // same place on the display, where a hand has just felt it.
+    const pane = editor.locator('.svg-prep-result-pane');
+    const svg = pane.locator('svg');
+    await pane
+      .locator('.svg-prep-hit-path[data-index="1"]')
+      .click({ force: true });
+    await expect(
+      editor.locator('.svg-prep-object[data-index="1"]')
+    ).toBeFocused();
+    const zoom = editor.locator('.drawing-editor-zoom');
+    const places = [];
+    for (const times of [1.5, 2.25]) {
+      await zoom.getByRole('button', { name: 'Zoom in' }).click();
+      const [x, y, w, h] = await viewBoxOf(svg);
+      places.push([(134 - x) / w, (60 - y) / h]);
+      expect
+        .soft(
+          [x < 130, x + w > 138, y < 56, y + h > 64],
+          `S9: all of the chosen shape shows at ${times} times`
+        )
+        .toEqual([true, true, true, true]);
+    }
+    for (const side of [0, 1]) {
+      expect
+        .soft(places[1][side], 'S9: the chosen shape stays in its place')
+        .toBeCloseTo(places[0][side], 2);
+    }
+
+    // The view is as wide as the display, which is 96 pins.
+    const pinsBetween = (a, b) => ((b[0] - a[0]) / a[2]) * 96;
+    const before = await viewBoxOf(svg);
+    await zoom.locator('[data-pan="panRight"]').click();
+    const afterButton = await viewBoxOf(svg);
+    expect
+      .soft(pinsBetween(before, afterButton), 'S9: a pan button moves 24 pins')
+      .toBeCloseTo(24, 2);
+    await pane.focus();
+    await page.keyboard.press('Shift+ArrowLeft');
+    const afterKey = await viewBoxOf(svg);
+    expect
+      .soft(pinsBetween(afterButton, afterKey), 'S9: Shift+Arrow moves 24 pins')
+      .toBeCloseTo(-24, 2);
+  });
+});
 
 // S8: a row that is spent breaks, and what is on it is not squeezed. Read in the
 // charm's More, which holds the most: nothing past the panel's edge, a button's

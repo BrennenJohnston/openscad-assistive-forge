@@ -697,6 +697,93 @@ describe('what the pictures keep and tell', () => {
     expect(pictures.boxOf(state)).toEqual({ x: 1, y: 1, w: 14, h: 7 });
     expect(pictures.boxOf(state, [1])).toEqual({ x: 9, y: 3, w: 6, h: 5 });
     expect(pictures.boxOf(state, [7])).toBe(null);
+    // A path that is wider than a number can be leaves the drawing without a box.
+    const endless = stateOf([ON, 'M-1.7e308 0 h1e308 v5 Z M1.7e308 0 h-1e308 v5 Z'], [ON, rect(9, 3, 6, 5)]);
+    expect(pictures.boxOf(endless)).toBe(null);
+    expect(pictures.boxOf(endless, [1])).toEqual({ x: 9, y: 3, w: 6, h: 5 });
+  });
+
+  it('tell where a shape is closest to the middle of the display', () => {
+    const pictures = createPictures();
+    const closest = (pathData, role = ON) => pictures.closestPart(stateOf([ON, rect(0, 0, 1, 1)], [role, pathData]), 1, WIN);
+    // The middle is at 8, 5.5. The outline's own point counts, half a pin past its pin.
+    expect(closest(rect(1, 1, 5, 5))).toEqual({ x: 6, y: 5.5, isInView: true });
+    expect(closest(rect(1, 1, 5, 5), OFF)).toEqual({ x: 6, y: 5.5, isInView: true });
+    expect(closest(rect(3, 3, 2, 2))).toEqual({ x: 5, y: 4.5, isInView: true });
+    // Round the whole display, an edge is closest. Past a corner of it, a corner is.
+    expect(closest(rect(-10, -10, 40, 30))).toEqual({ x: 8, y: 20, isInView: false });
+    expect(closest(rect(20, 15, 5, 5))).toEqual({ x: 20, y: 15, isInView: false });
+    expect(closest(rect(-9, -9, 5, 5))).toEqual({ x: -4, y: -4, isInView: false });
+    // Every ring of a path counts, the hole in a shape too.
+    expect(closest(`${rect(-40, -40, 99, 99)} ${rect(-10, -10, 40, 30)}`)).toEqual({ x: 8, y: 20, isInView: false });
+    // Its upper edge is closer, but only its right one can be felt.
+    expect(closest(rect(-30, -1, 46, 40))).toEqual({ x: 16, y: 5.5, isInView: true });
+    expect(closest('')).toBe(null);
+  });
+
+  it('draw a dashed box where another window is, over all that stands there', () => {
+    const { withBox } = createPictures();
+    const blank = new Uint8Array(WIN.cols * WIN.rows);
+    const box = (x, y, w, h, pins = blank) =>
+      seen(WIN, withBox(pins, WIN, { x, y, pinsPerUnit: 4, cols: 4 * w, rows: 4 * h }));
+    expect(box(2, 1, 8, 5.5)).toEqual([
+      '................',
+      '..OO..OO........',
+      '..O......O......',
+      '.........O......',
+      '................',
+      '..O.............',
+      '..O..OO..O......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ]);
+    expect(box(2, 1, 8, 5.5, blank.map(() => 1))).toEqual([
+      'OOOOOOOOOOOOOOOO',
+      'OOOO..OO..OOOOOO',
+      'OOOOOOOOOOOOOOOO',
+      'OO.OOOOOOOOOOOOO',
+      'OO.OOOOOO.OOOOOO',
+      'OOOOOOOOO.OOOOOO',
+      'OOO..OO..OOOOOOO',
+      'OOOOOOOOOOOOOOOO',
+      'OOOOOOOOOOOOOOOO',
+      'OOOOOOOOOOOOOOOO',
+      'OOOOOOOOOOOOOOOO',
+    ]);
+  });
+
+  it('keep that box on the display, and large enough for a hand to tell', () => {
+    const { withBox } = createPictures();
+    const full = new Uint8Array(WIN.cols * WIN.rows).fill(1);
+    /** The first and last column and row of the box, from the pins it takes away. */
+    const sides = (x, y, w, h) => {
+      const pins = withBox(full, WIN, { x, y, pinsPerUnit: 4, cols: 4 * w, rows: 4 * h });
+      const away = differing(pins, full).map((at) => [at % WIN.cols, Math.floor(at / WIN.cols)]);
+      const reach = (n) => [Math.min(...away.map((p) => p[n])), Math.max(...away.map((p) => p[n]))];
+      return [...reach(0), ...reach(1)];
+    };
+    expect(sides(1, 1, 14, 9)).toEqual([1, 14, 1, 9]);
+    // Where it goes past the display, its edge is the display's.
+    expect(sides(-5, -3, 16, 11)).toEqual([0, 10, 0, 7]);
+    expect(sides(5, 3, 16, 11)).toEqual([5, 15, 3, 10]);
+    const past = { x: -2, y: -1, pinsPerUnit: 4, cols: 32, rows: 28 };
+    expect(seen(WIN, withBox(new Uint8Array(WIN.cols * WIN.rows), WIN, past)).slice(0, 7)).toEqual([
+      'OO..OO..........',
+      'O...............',
+      '................',
+      '.....O..........',
+      'O....O..........',
+      'O..OO...........',
+      '................',
+    ]);
+    // Six pins each way at least, round the same middle.
+    expect(sides(10, 5, 0.25, 0.25)).toEqual([7, 12, 2, 7]);
+    expect(sides(15, 10, 0.25, 0.25)).toEqual([10, 15, 5, 10]);
+    expect(sides(0, 0, 0.25, 0.25)).toEqual([0, 5, 0, 5]);
+    // Far off the display, it says which way.
+    expect(sides(40, 5, 8, 4)).toEqual([10, 15, 4, 9]);
   });
 
   it('tell how much of a picture is up', () => {

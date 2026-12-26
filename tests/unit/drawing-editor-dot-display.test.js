@@ -44,13 +44,17 @@ async function loadPage({ flag = true, fails = false, breaks = false, waits = fa
       mountPanel: (parts) => {
         if (breaks) throw new Error('No controls');
         const calls = [];
-        const panel = { parts, calls, isOpen: false, answer: null };
+        const panel = { parts, calls, isOpen: false, answer: null, view: null };
         panel.open = () => calls.push('open') && (panel.isOpen = true);
         panel.close = () => calls.push('close') && (panel.isOpen = false);
         panel.destroy = () => calls.push('destroy');
         panel.onPictureState = (reason, rows) => {
           calls.push([reason, ...rows]);
           return panel.answer;
+        };
+        panel.onPictureMove = (kind) => {
+          calls.push(['move', kind]);
+          return panel.view;
         };
         mounted.push(panel);
         return panel;
@@ -90,6 +94,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.doUnmock(PANEL);
   document.body.innerHTML = '';
 });
@@ -140,6 +145,55 @@ describe('the code of the display', () => {
     expect(parts.workspace).toBe(editor._workspace);
     parts.say('Dot Pad connected.');
     expect(status()).toBe('Dot Pad connected.');
+  });
+
+  it('has the same answer heard again when a key is pressed again', async () => {
+    await loadPage();
+    const announce = vi.fn();
+    const editor = make({ announce });
+    openOn(editor);
+    await openSection();
+    const [{ parts }] = mounted;
+    vi.useFakeTimers();
+    const [WHOLE, OTHER] = ['The whole drawing.', 'Circle 1, On.'];
+    // On a phone a sentence can take two lines, of 21 px each.
+    const line = surface.querySelector('.drawing-editor-status');
+    const held = () => line.style.minHeight;
+    line.getBoundingClientRect = () => ({ height: parseFloat(held()) || (line.textContent ? 42 : 20) });
+    parts.say(WHOLE);
+    expect([status(), held()]).toEqual([WHOLE, '']);
+    // The line has to be empty for a moment, or a screen reader may find nothing new.
+    parts.say(WHOLE);
+    expect([status(), held()]).toEqual(['', '42px']);
+    vi.advanceTimersByTime(60);
+    parts.say(WHOLE);
+    vi.advanceTimersByTime(60);
+    expect([status(), held()]).toEqual(['', '42px']);
+    vi.advanceTimersByTime(60);
+    expect([status(), held()]).toEqual([WHOLE, '']);
+    // What is said in that moment is newer.
+    parts.say(WHOLE);
+    editor.say(OTHER);
+    vi.advanceTimersByTime(200);
+    expect([status(), held()]).toEqual([OTHER, '']);
+    parts.say(WHOLE);
+    parts.say(WHOLE);
+    parts.say(OTHER);
+    vi.advanceTimersByTime(200);
+    expect(status()).toBe(OTHER);
+    parts.say(OTHER);
+    editor.say(WHOLE);
+    parts.say(OTHER);
+    expect([status(), held()]).toEqual([OTHER, '']);
+    // The editor's own voice is as it was.
+    editor.say(OTHER);
+    expect(status()).toBe(OTHER);
+    // Nothing comes after the editor.
+    parts.say(OTHER);
+    editor.close();
+    announce.mockClear();
+    vi.advanceTimersByTime(200);
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('says once what it means when it does not load, and leaves it to be read', async () => {
@@ -264,6 +318,34 @@ describe('the pins have the shapes of an editor', () => {
     panel.answer = null;
     walk('End');
     expect(status()).toBe(`${[...surface.querySelectorAll('.svg-prep-object')].at(-1).getAttribute('aria-label')}.`);
+  });
+});
+
+describe('a key that moves the picture', () => {
+  const press = (key) =>
+    surface
+      .querySelector('.svg-prep-result-pane')
+      .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const view = () => surface.querySelector('.svg-prep-result-pane svg').getAttribute('viewBox').split(' ').map(Number);
+
+  it('goes where the pins ask, and where it always went when they do not', async () => {
+    await loadPage();
+    openOn(make());
+    press('+');
+    const usual = view();
+    expect(usual[2]).toBeCloseTo(200 / 1.5, 6);
+    press('0');
+    expect(view()).toEqual([0, 0, 200, 100]);
+
+    await openSection();
+    const [panel] = mounted;
+    panel.calls.length = 0;
+    press('+');
+    expect(view()).toEqual(usual);
+    panel.view = { x: 10, y: 20, w: 40, h: 20 };
+    press('-');
+    expect(view()).toEqual([10, 20, 40, 20]);
+    expect(panel.calls).toEqual([['move', 'in'], ['view'], ['move', 'out'], ['view']]);
   });
 });
 

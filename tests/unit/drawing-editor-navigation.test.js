@@ -27,10 +27,14 @@ vi.mock('../../src/js/feature-flags.js', () => ({
 import {
   ARROW_PANS,
   PAN_FRACTION,
+  centeredOn,
   centerInScroller,
   createPinch,
   clientToViewBox,
+  grownToHold,
   keptOnDrawing,
+  movedBy,
+  movedToShow,
   pannedView,
   viewAfterDrag,
   showsWhole,
@@ -61,6 +65,106 @@ describe('the arithmetic of a view', () => {
     expect(about.x).toBe(5);
     expect(about.y).toBe(5);
     expect(about.w).toBe(50);
+  });
+
+  it('moves by an amount, or to a point, and never off the drawing', () => {
+    expect(movedBy(NATURAL, 10, -5, NATURAL)).toEqual({
+      ...NATURAL,
+      x: 10,
+      y: -5,
+    });
+    const far = movedBy(NATURAL, 99, -99, NATURAL);
+    expect(far).toEqual({ ...NATURAL, x: 50, y: -25 });
+    const close = { x: 0, y: 0, w: 20, h: 10 };
+    const middle = centeredOn(close, { x: 60, y: 30 }, NATURAL);
+    expect(middle).toEqual({ x: 50, y: 25, w: 20, h: 10 });
+    const edge = centeredOn(close, { x: 150, y: 30 }, NATURAL);
+    expect(edge).toEqual({ x: 90, y: 25, w: 20, h: 10 });
+    // Without a drawing to stay on, it goes where it is told.
+    expect(movedBy(close, 99, 99).x).toBe(99);
+    expect(centeredOn(close, { x: 150, y: 30 }).x).toBe(140);
+  });
+
+  it('shows a box with the least move, by whole steps, one to spare', () => {
+    const view = { x: 0, y: 0, w: 20, h: 10 };
+    const show = (x, y, w = 4, h = 2, step = 1) =>
+      movedToShow(view, { x, y, w, h }, step);
+    // In view already, up to the edge and a hair past it.
+    expect(show(16, 8)).toBe(view);
+    expect(show(0, 0, 20, 10)).toBe(view);
+    expect(show(16 + 1e-9, 4)).toBe(view);
+    // Past one edge, or two.
+    expect(show(16.5, 4)).toEqual({ ...view, x: 2 });
+    expect(show(-0.5, 4)).toEqual({ ...view, x: -2 });
+    expect(show(17, 4)).toEqual({ ...view, x: 2 });
+    expect(show(8, 9)).toEqual({ ...view, y: 2 });
+    expect(show(30, -20)).toEqual({ ...view, x: 15, y: -21 });
+    // A step is of any size.
+    expect(show(30, 4, 4, 2, 4)).toEqual({ ...view, x: 20 });
+    // No room for a step to spare across, so that side comes to the middle.
+    expect(show(30, 4, 19)).toEqual({ ...view, x: 29.5 });
+    expect(show(30, 4, 40)).toEqual({ ...view, x: 40 });
+    // A side that is in view stays where it is.
+    expect(show(30, 0, 19)).toEqual({ ...view, x: 29.5 });
+  });
+
+  it('never moves further for a box than it has to', () => {
+    // Made-up numbers that are the same every time.
+    let seed = 1;
+    const random = (from, to) => {
+      seed = (seed * 16807) % 2147483647;
+      return from + ((to - from) * seed) / 2147483647;
+    };
+    for (let i = 0; i < 500; i++) {
+      const step = random(0.1, 2);
+      const view = {
+        x: random(-9, 9),
+        y: random(-9, 9),
+        w: 60 * step,
+        h: 40 * step,
+      };
+      const box = {
+        x: random(-200, 200),
+        y: random(-200, 200),
+        w: random(0, 57 * step),
+        h: random(0, 37 * step),
+      };
+      const next = movedToShow(view, box, step);
+      expect([next.w, next.h]).toEqual([view.w, view.h]);
+      for (const [from, size] of [
+        ['x', 'w'],
+        ['y', 'h'],
+      ]) {
+        const steps = (next[from] - view[from]) / step;
+        expect(steps).toBeCloseTo(Math.round(steps), 6);
+        const before = box[from] - next[from];
+        const after = next[size] - before - box[size];
+        expect(Math.min(before, after)).toBeGreaterThan(-1e-6);
+        // One step less would leave no step to spare at the edge it came in by.
+        if (steps > 0.5) expect(after).toBeLessThan(2 * step + 1e-6);
+        if (steps < -0.5) expect(before).toBeLessThan(2 * step + 1e-6);
+        if (Math.abs(steps) > 0.5) {
+          expect(steps > 0 ? after : before).toBeGreaterThan(step - 1e-6);
+        }
+      }
+    }
+  });
+
+  it('grows to hold a box, and stays as it is when it does', () => {
+    const page = { x: 0.1, y: 0, w: 0.2, h: 50 };
+    expect(grownToHold(page, { x: 0.2, y: 10, w: 0.05, h: 5 })).toBe(page);
+    expect(grownToHold(NATURAL, { x: 150, y: 10, w: 20, h: 20 })).toEqual({
+      x: 0,
+      y: 0,
+      w: 170,
+      h: 50,
+    });
+    expect(grownToHold(NATURAL, { x: -20, y: -5, w: 30, h: 90 })).toEqual({
+      x: -20,
+      y: -5,
+      w: 120,
+      h: 90,
+    });
   });
 
   it('drags from the view at the press, however the steps fall', () => {

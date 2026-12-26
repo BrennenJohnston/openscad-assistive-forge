@@ -10,6 +10,14 @@
 
 const BY_USB = 'Connect a Dot Pad by USB';
 
+/** Past which edges of the display there is more. */
+const SIDES = {
+  left: 'to the left',
+  right: 'to the right',
+  above: 'above',
+  below: 'below',
+};
+
 export const DOT_STRINGS = {
   intro:
     'Feel the shapes on a braille dot display. Shapes that are On stand up on the pins.',
@@ -73,4 +81,28 @@ export const DOT_STRINGS = {
   redrawn: 'Pins redrawn.',
   allSelected: 'Every raised shape is selected, so the pins hold still.',
   stillRaised: 'Another shape is still raised here.',
+
+  movedTo: (name) => `Moved to show ${name}.`,
+  /** The same where the shape has just been named. */
+  movedToIt: 'Moved to show it.',
+  /** After a move. `sides` are names of SIDES, one or more. */
+  more(sides) {
+    const others = sides.map((side) => SIDES[side]);
+    const last = others.pop();
+    return `More ${others.length ? `${others.join(', ')} and ` : ''}${last}.`;
+  },
+  noMore: 'Nothing more past the edges.',
+  crowded: 'Crowded here. Zoom in to feel the shapes apart.',
+  whole: 'The whole drawing.',
+  zoomed: (times) =>
+    times > 1 ? `Zoomed to ${times} times.` : 'Not zoomed in.',
+
+  overview:
+    'Overview. The dashed box is where you were. Press any key to go back.',
+  returned: 'Back where you were.',
+  /** Where a person is: the shape, the height that shows, and how close it is. */
+  here: (name, word, height, zoom) => `${name}, ${word}. ${height}. ${zoom}`,
+  hereNoShape: (height, zoom) => `No shape yet. ${height}. ${zoom}`,
+  allShapes: 'All shapes',
+  noShape: 'No shape yet. Choose one in Shapes first.',
 };
