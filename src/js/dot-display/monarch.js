@@ -11,6 +11,7 @@
  * @license GPL-3.0-or-later
  */
 
+import { withLine } from './pictures.js';
 import { DotDisplayError } from './session.js';
 import { monarchReport, readMonarchKeys, readMonarchTouch } from './wire.js';
 
@@ -22,7 +23,7 @@ const PICTURE = 0x21;
 const KEYS = 0x20;
 const TOUCH = 0x40;
 
-/** Its pins. A picture leaves the last four rows to a line of braille. */
+/** Its pins. The last four rows are for a line of braille, which is drawn as pins too. */
 const COLS = 96;
 const ROWS = 40;
 const PICTURE_ROWS = 36;
@@ -163,10 +164,9 @@ export function createMonarch() {
       };
     },
 
-    async send({ pins }) {
-      const all = new Uint8Array(COLS * ROWS);
-      all.set(pins);
-      const report = device.sendReport(PICTURE, monarchReport(all));
+    async send({ pins, line }) {
+      const all = monarchReport(withLine(pins, line));
+      const report = device.sendReport(PICTURE, all);
       await unlessGone(within(HANDING, report).then(() => pause(MOVING)));
     },
 

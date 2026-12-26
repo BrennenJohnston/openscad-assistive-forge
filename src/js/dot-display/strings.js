@@ -123,6 +123,10 @@ export const DOT_STRINGS = {
     `Not at this height.${layer ? ` It is on layer ${layer}.` : ''}`,
   noShape: 'No shape yet. Choose one in Shapes first.',
 
+  /** First on the line of braille, for the shape a person is on. */
+  onShape: (name, word) => `${name}, ${word}.`,
+  noLine: 'The braille line could not be made. The shapes still show.',
+
   /** What a key of the display brings, where the editor itself says nothing. */
   noShapeThere: 'No shape that way.',
   holding: 'Holding still.',

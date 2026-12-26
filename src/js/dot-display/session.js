@@ -13,7 +13,8 @@
  * attached last draws and hears the display's keys: nobody can feel what a key does
  * in another one.
  *
- *   - a frame is {pins, line}: a picture, and the cells of its braille line or null
+ *   - a frame is {pins, line}: a picture, and the cells of its line of braille. An
+ *     editor gives the two apart, because a line can be new when the picture is not
  *   - a driver is a display: {name, pulses, open, send, close, on}. open({again})
  *     gives its facts, {cols, rows, lineCells, lineInPicture, minFeelMs}, and with
  *     `again` it asks nobody. send(frame, {whole}) is done when the pins have
@@ -29,6 +30,8 @@
 const QUIET = 400;
 /** How long a picture stands before the pulse goes on, in ms. */
 const FEEL = 2000;
+/** How long a picture waits for the line that is asked for with it, in ms. */
+const WRITING = 150;
 /** How often a lost display is opened again, and the pause before each time, in ms. */
 const TRIES = 3;
 const PAUSE = 400;
@@ -46,12 +49,11 @@ export class DotDisplayError extends Error {
   }
 }
 
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
 const isSameList = (a, b) =>
   a === b ||
   (a?.length === b?.length && !!a?.every((value, at) => value === b[at]));
-
-const isSameFrame = (a, b) =>
-  isSameList(a.pins, b.pins) && isSameList(a.line, b.line);
 
 /**
  * One connection. The page shares the one that dotDisplay() gives.
@@ -82,11 +84,19 @@ export function createSession() {
   let feel = FEEL;
 
   // The queue. A job is {frame, play, whole, twice, beat}. `current` is the one that
-  // was sent last, and `isThere` says that it stands on the pins.
+  // was sent last, `sent` its frame with the line, and `isThere` says that it stands on
+  // the pins.
   let waiting = null;
   let current = null;
+  let sent = null;
   let isThere = false;
   let working = null;
+
+  // The line of braille under every picture, the promise of a newer one, and another
+  // promise that ends when a picture need not wait for it any longer.
+  let line = [];
+  let coming = null;
+  let inTime = null;
 
   // The link.
   let isBroken = false;
@@ -99,6 +109,7 @@ export function createSession() {
   // `isOwed` is for a pulse that waits until the page is seen again.
   let pulse = null;
   let play = null;
+  // While it runs, a picture is to come.
   let timer = null;
 
   function change(next) {
@@ -107,9 +118,17 @@ export function createSession() {
     listeners.forEach((fn) => fn(state));
   }
 
-  function later(ms, then) {
+  function never() {
     clearTimeout(timer);
-    timer = setTimeout(then, ms);
+    timer = null;
+  }
+
+  function later(ms, then) {
+    never();
+    timer = setTimeout(() => {
+      timer = null;
+      then();
+    }, ms);
   }
 
   const draw = (copy, { frame, beat }) =>
@@ -141,15 +160,24 @@ export function createSession() {
   }
 
   async function send() {
+    if (!waiting.frame.line) {
+      // The words of a change come with it, and not after all its pins have moved.
+      await inTime;
+      // Meanwhile another picture may have come, or none may be wanted any more.
+      if (!waiting || isBroken) return;
+    }
     const job = waiting;
-    const isSame =
-      isThere && !job.whole && isSameFrame(job.frame, current.frame);
+    const { pins } = job.frame;
+    const frame = { pins, line: job.frame.line ?? line };
+    const doMove = !isThere || job.whole || !isSameList(pins, sent.pins);
+    const isSame = !doMove && isSameList(frame.line, sent.line);
     waiting = null;
     current = job;
+    sent = frame;
     copies.forEach((copy) => draw(copy, job));
     if (driver && !isSame) {
       const whole = job.whole || !isThere;
-      const attempt = () => driver.send(job.frame, { whole });
+      const attempt = () => driver.send(frame, { whole });
       isThere = false;
       try {
         // Once more, because one lost message is not yet a lost display.
@@ -159,21 +187,59 @@ export function createSession() {
         return;
       }
       tries = 0;
+      // Another display may have taken its place by now.
+      if (current !== job) return;
     }
     isThere = true;
-    goOn(job);
+    goOn(job, doMove);
   }
 
-  /** What comes after a picture that is there. */
-  function goOn(job) {
-    if (job.twice) waiting ??= { ...job, twice: false, whole: true };
-    if (job.play !== play) return;
-    play.isShowing = false;
-    if (pictureAt(play.step)) {
-      later(Math.max(feel, state.facts.minFeelMs), beat);
-    } else {
-      change({ moving: false });
+  /** What comes after a picture that is there. `didMove` is false for a new line alone. */
+  function goOn(job, didMove) {
+    // Otherwise something else has been asked for since, and may still wait for quiet.
+    if (job.play === play) {
+      if (job.twice) waiting = { ...job, twice: false, whole: true };
+      const isNew = didMove || play.isShowing;
+      play.isShowing = false;
+      if (!pictureAt(play.step)) change({ moving: false });
+      else if (isNew) later(Math.max(feel, state.facts.minFeelMs), beat);
+      // Its time was over while the line was on its way.
+      else if (!timer) beat();
     }
+    showLine();
+  }
+
+  /**
+   * Shows a new line under the picture that is there, unless another picture is to come.
+   * A display that draws its line with its pins moves them all for it, so there the line
+   * waits for the next beat as well.
+   */
+  function showLine() {
+    // With its pins lowered for good, a display has a blank line of its own.
+    if (!isThere || waiting || current.frame.line) return;
+    if (isSameList(line, sent.line)) return;
+    if (timer && state.facts.lineInPicture) return;
+    put({ ...current, whole: false });
+  }
+
+  /** Makes these cells the line as soon as they are known. */
+  function write(cells) {
+    const mine = cells.then((known) => {
+      // Those of an older sentence can come later than those of a newer one.
+      if (coming !== mine) return;
+      coming = null;
+      line = known;
+      showLine();
+    });
+    coming = mine;
+    inTime = Promise.race([mine, pause(WRITING)]);
+  }
+
+  /** Forgets the line, for another editor or another display. */
+  function wipe() {
+    line = [];
+    coming = null;
+    inTime = null;
   }
 
   function lose(cause) {
@@ -191,7 +257,7 @@ export function createSession() {
       return;
     }
     tries++;
-    await new Promise((done) => setTimeout(done, PAUSE));
+    await pause(PAUSE);
     try {
       await driver.open({ again: true });
     } catch (error) {
@@ -219,6 +285,7 @@ export function createSession() {
 
   function drawOn(display, also) {
     stop();
+    wipe();
     current = null;
     isThere = false;
     change({
@@ -230,7 +297,7 @@ export function createSession() {
 
   /** Forgets the pulse and every picture that is still to come. */
   function stop() {
-    clearTimeout(timer);
+    never();
     waiting = null;
     pulse = null;
     play = null;
@@ -246,9 +313,9 @@ export function createSession() {
   }
 
   function lower(how) {
-    const { cols, rows, lineCells } = state.facts;
+    const { cols, rows } = state.facts;
     const pins = new Uint8Array(cols * rows);
-    show({ pins, line: new Uint8Array(lineCells) }, { ...how, whole: true });
+    show({ pins, line: [] }, { ...how, whole: true });
   }
 
   /**
@@ -289,7 +356,7 @@ export function createSession() {
 
   /** Ends the pulse at once. */
   function settle() {
-    clearTimeout(timer);
+    never();
     play = { turns: 0, step: 0, isOwed: document.hidden };
     beat();
   }
@@ -360,19 +427,23 @@ export function createSession() {
      * @param {{onKeys?: Function, onTouch?: Function}} [editor] - What it does with the
      *   names of the keys held down on the display, and with the pin under a finger,
      *   {x, y}, or null for none
-     * @returns {{show: Function, pulse: Function, detach: Function}}
+     * @returns {{show: Function, pulse: Function, write: Function, detach: Function}}
+     *   Its frames have the pins alone.
      *   show(frame, {wait, twice}) ends a pulse and shows a picture: at once, or
      *   with `wait` when nothing new has come for a moment. With `twice` it is sent
      *   again whole, in case a hand held a pin back.
      *   pulse({rest, other, mark, times}) goes from `other` to `rest`, the true
      *   picture, that many times, and ends on `mark` or else on `rest`. A picture
      *   that was shown just before is felt first.
+     *   write(cells) takes the promise of a line of braille, which must not fail. It
+     *   stays under every picture until there is a newer one
      *   detach() lowers every pin, if no other editor attaches in a moment, and the
      *   display stays connected
      */
     attach(editor = {}) {
       // The last picture before a display is closed keeps its place in the queue.
       if (!isClosing) stop();
+      wipe();
       owner = editor;
       const canDraw = () => owner === editor && !!state.facts && !isClosing;
       return {
@@ -383,6 +454,9 @@ export function createSession() {
           if (!canDraw()) return;
           pulse = next;
           begin();
+        },
+        write(cells) {
+          if (canDraw()) write(cells);
         },
         detach() {
           // An editor that is built anew would only redraw what stands there now.
@@ -408,7 +482,7 @@ export function createSession() {
     /** Sends the present picture whole, for pins that stand wrong. */
     redraw() {
       const present = waiting ?? current;
-      if (present) put({ ...present, twice: false, whole: true });
+      if (present) put({ ...present, whole: true });
     },
 
     /** How long a picture stands before the pulse goes on. A display can ask for more. */

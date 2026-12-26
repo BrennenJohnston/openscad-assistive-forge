@@ -1691,8 +1691,8 @@ export function createDrawingEditor({
           const name = `${row?.getAttribute('aria-label') || ''}.`;
           status.textContent = extra ? `${name} ${extra}` : name;
         },
-        onPictureState: (reason, changed) =>
-          dots?.onPictureState(reason, changed) ?? null,
+        onPictureState: (reason, changed, said) =>
+          dots?.onPictureState(reason, changed, said) ?? null,
         onPictureMove: (kind) => dots?.onPictureMove(kind) ?? null,
         onApply: (...args) => finish('onApply', ...args),
         onKeepOriginal: (...args) => finish('onKeepOriginal', ...args),
@@ -2535,12 +2535,18 @@ export function createDrawingEditor({
 
   function undo() {
     const cmd = steps().undo();
-    say(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
+    answer(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
   }
 
   function redo() {
     const cmd = steps().redo();
-    say(cmd ? S.redone(cmd.label) : S.nothingToRedo);
+    answer(cmd ? S.redone(cmd.label) : S.nothingToRedo);
+  }
+
+  /** Says what Undo or Redo did. A braille dot display has it on its line, too. */
+  function answer(sentence) {
+    say(sentence);
+    dots?.onSaid(sentence);
   }
 
   /**

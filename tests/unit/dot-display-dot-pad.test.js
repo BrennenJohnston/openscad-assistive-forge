@@ -981,7 +981,8 @@ describe.each(Object.keys(WAYS))('a Dot Pad on its own, by %s', (name) => {
     expect(told).toEqual([]);
   });
 
-  it('brings the page\'s session back to the whole picture after three refusals', async () => {
+  /** The page's session with a pad on it that shows the square, and the states it goes through. */
+  async function inSession() {
     const pad = createPad();
     const link = name === 'USB' ? createPort(pad) : createRadio(pad);
     if (name === 'USB') inBrowser('serial', createSerial({ allowed: [link] }));
@@ -992,8 +993,27 @@ describe.each(Object.keys(WAYS))('a Dot Pad on its own, by %s', (name) => {
     const connected = follow(() => session.connect(createDotPad({ usb: name === 'USB' })));
     await run(200);
     expect(connected.value?.cols).toBe(60);
-    session.attach().show(SQUARE);
+    const editor = session.attach();
+    editor.show(SQUARE);
     await run(10_000);
+    return { pad, session, editor, states };
+  }
+
+  it('gets a new line of braille as one message, and no line of the picture with it', async () => {
+    const { pad, editor } = await inSession();
+    pad.got.length = 0;
+    editor.write(Promise.resolve([0x01, 0x04, 0x3f]));
+    await run(5000);
+    expect(linesOf(pad)).toEqual([0]);
+    expect(pad.shows[0]).toEqual([0x01, 0x04, 0x3f, ...times(17, 0)]);
+    // It stays there under the next picture.
+    editor.show(BLANK);
+    await run(5000);
+    expect(linesOf(pad)).toEqual([0, 3, 4]);
+  });
+
+  it('brings the page\'s session back to the whole picture after three refusals', async () => {
+    const { pad, session, states } = await inSession();
     // Line 3 is refused six times, which is two whole sends. Then the pad is itself again.
     let left = 6;
     pad.answer = (line) => (line === 3 && left-- > 0 ? 1 : 0);
@@ -1002,8 +1022,9 @@ describe.each(Object.keys(WAYS))('a Dot Pad on its own, by %s', (name) => {
     session.redraw();
     await run(20_000);
     expect(states).toEqual(['connecting', 'ready', 'lost', 'ready']);
-    expect(linesOf(pad)).toEqual([1, 2, 3, 3, 3, 1, 2, 3, 3, 3, ...PICTURE_LINES]);
-    expect(Object.keys(pad.shows)).toHaveLength(10);
+    // The line of braille as well, or what another program wrote there would stay.
+    expect(linesOf(pad)).toEqual([1, 2, 3, 3, 3, 1, 2, 3, 3, 3, ...PICTURE_LINES, 0]);
+    expect(Object.keys(pad.shows)).toHaveLength(11);
     const off = follow(() => session.disconnect());
     await run(20_000);
     expect('value' in off).toBe(true);

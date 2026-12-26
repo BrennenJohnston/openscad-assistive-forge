@@ -62,22 +62,41 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/** A display whose pins need a second to move. It keeps each picture as "ms name". */
+/** Cells that can be read again: each is the number of its letter. A part ends at a space. */
+const readable = {
+  cellsFor: async (text, width) =>
+    (text.match(new RegExp(`\\S.{0,${width - 1}}(?!\\S)`, 'g')) ?? []).map((part) => [...part].map((letter) => letter.charCodeAt(0))),
+};
+/** For what has nothing to do with the line of braille: it stays blank. */
+const blankLine = { cellsFor: async () => [] };
+
+/**
+ * A display whose pins need a second to move, and a line of its own a tenth of that. It
+ * keeps each picture as "ms name", and each line as "ms text".
+ */
 function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {}) {
   const sent = [];
+  const lined = [];
   const pictures = [];
+  let text = '';
   const listeners = {};
   return {
     name: 'Pretend',
     pulses,
     sent,
+    lined,
     pictures,
+    /** What its line says now. */
+    line: () => text,
     last: () => sent.at(-1)?.replace(/^\d+ /, ''),
     open: async () => facts,
     send: async (frame, { whole }) => {
+      const isLineAlone = !whole && !facts.lineInPicture && frame.pins === pictures.at(-1);
       pictures.push(frame.pins);
       sent.push(`${Date.now() - start} ${name(frame)}${whole ? ' whole' : ''}`);
-      await new Promise((done) => setTimeout(done, 1000));
+      text = String.fromCharCode(...frame.line);
+      lined.push(`${Date.now() - start} ${text}`);
+      await new Promise((done) => setTimeout(done, isLineAlone ? 100 : 1000));
     },
     close: async () => {},
     on: (event, fn) => (listeners[event] = fn),
@@ -133,7 +152,7 @@ function pretendList(roles) {
 }
 
 /** An editor on a display, some time after the first picture went out. */
-async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {}, ...more } = {}) {
+async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {}, braille = blankLine, ...more } = {}) {
   const session = createSession();
   const display = pretendDisplay({ pulses, facts, name });
   const list = pretendList(roles);
@@ -143,7 +162,7 @@ async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = 
   if (isConnected) await session.connect(display);
   start = Date.now();
   const say = (sentence) => said.push(sentence);
-  const follower = createFollower({ workspace: list, session, pictures, say, words: WORDS, ...more });
+  const follower = createFollower({ workspace: list, session, pictures, braille, say, words: WORDS, ...more });
   editors.push(follower);
   const tell = follower.onPictureState;
   list.tell = tell;
@@ -183,6 +202,7 @@ async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = 
     fromNow: () => {
       start = Date.now();
       display.sent.length = 0;
+      display.lined.length = 0;
       said.length = 0;
       Object.values(pictures).forEach((fn) => fn.mockClear());
       list.pictureState.mockClear();
@@ -190,7 +210,8 @@ async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = 
   };
   if (isConnected) {
     await run(5000);
-    expect(display.sent).toHaveLength(1);
+    // More than one only for a line that says something.
+    if (braille === blankLine) expect(display.sent).toHaveLength(1);
     all.fromNow();
   }
   return all;
@@ -205,7 +226,7 @@ describe('the first picture', () => {
     const display = pretendDisplay();
     await session.connect(display);
     start = Date.now();
-    createFollower({ workspace: pretendList([ON, OFF, CUT]), session, pictures: createPictures(), say: vi.fn(), words: WORDS });
+    createFollower({ workspace: pretendList([ON, OFF, CUT]), session, pictures: createPictures(), braille: blankLine, say: vi.fn(), words: WORDS });
     await run(A_WHILE);
     expect(display.sent).toEqual(['100 1 - 3 whole']);
   });
@@ -769,7 +790,7 @@ describe('what there is to draw', () => {
     await session.connect(display);
     const list = pretendList([ON, ON, CUT]);
     prepare(list);
-    const { onPictureState, upCount } = createFollower({ workspace: list, session, pictures: createPictures(), say: vi.fn(), words: WORDS });
+    const { onPictureState, upCount } = createFollower({ workspace: list, session, pictures: createPictures(), braille: blankLine, say: vi.fn(), words: WORDS });
     for (const row of [0, 1, 2]) {
       onPictureState('focus', [row]);
       await run(1000);
@@ -1450,10 +1471,31 @@ describe('a crowded picture', () => {
     expect(at.said).toEqual([]);
   });
 
+  // Many small squares close together, and one that stands alone.
+  const crowd = () => [
+    shapeAt(1, 1),
+    ...Array.from({ length: 64 }, (_, i) => shapeAt(39 + 2.5 * (i % 8), 19 + 2.5 * (i >> 3), 2)),
+  ];
+
+  it('is no message of its own after a walk that ends an overview, even the very first', async () => {
+    const prepare = (list) => {
+      list.rows = crowd();
+      list.natural = PAGE;
+      list.view = { x: 30, y: 20, w: 30, h: 20 };
+    };
+    const at = await visit({ isConnected: false, facts: PAD, prepare });
+    await at.session.connect(at.display);
+    // Before there was a picture of anything else.
+    at.follower.overview();
+    await run(200);
+    at.said.length = 0;
+    expect(at.tell('walk', [37])).toBe('Back where you were.');
+    await run(5000);
+    expect(at.said).toEqual([]);
+  });
+
   it('is told where a person comes to a shape, and where they go back to it', async () => {
-    // Many small squares close together, and one that stands alone.
-    const many = Array.from({ length: 64 }, (_, i) => shapeAt(39 + 2.5 * (i % 8), 19 + 2.5 * (i >> 3), 2));
-    const at = await onPage({ rows: [shapeAt(1, 1), ...many] });
+    const at = await onPage({ rows: crowd() });
     at.come(0);
     for (let i = 0; i < 3; i++) at.move('in');
     expect((await at.heard())[0]).not.toContain(CROWDED);
@@ -2638,7 +2680,7 @@ describe('another height', () => {
     const session = createSession();
     const display = pretendDisplay();
     await session.connect(display);
-    editors.push(createFollower({ workspace: at.list, session, pictures: createPictures(), say: vi.fn(), words: WORDS, show: 2 }));
+    editors.push(createFollower({ workspace: at.list, session, pictures: createPictures(), braille: blankLine, say: vi.fn(), words: WORDS, show: 2 }));
     await run(5000);
     expect(display.last()).toBe('- (2) (3) whole');
   });
@@ -2910,7 +2952,7 @@ describe('the keys of a display', () => {
     const prepare = (list) => (list.layerWords = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up']);
     const { session, display, list, said, follower } = await visit({ prepare });
     follower.close();
-    createFollower({ workspace: list, session, pictures: createPictures(), say: (sentence) => said.push(sentence), words: WORDS });
+    createFollower({ workspace: list, session, pictures: createPictures(), braille: blankLine, say: (sentence) => said.push(sentence), words: WORDS });
     display.press('dot1', 'dot3', 'dot6');
     expect(said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.']);
   });
@@ -3310,7 +3352,7 @@ describe('the keys of a display', () => {
     });
   });
 
-  it.each(COMMANDS.map(({ id }) => id))('%s only goes back while the overview shows', async (id) => {
+  it.each(COMMANDS.map(({ id }) => id).filter((id) => id !== 'nextPart'))('%s only goes back while the overview shows', async (id) => {
     const at = await atKeys();
     at.move('in');
     at.move('in');
@@ -3360,6 +3402,531 @@ describe('the keys of a display', () => {
     COMMANDS.forEach(({ id }) => at.press(id));
     expect(at.asked).toEqual([]);
     expect(at.said).toEqual([]);
+  });
+});
+
+describe('the line of braille', () => {
+  const WIDE = { ...GRID, lineCells: 200 };
+  const DRAWN = { ...WIDE, lineInPicture: true };
+  // Nothing is said of these when a display is connected. More would be a crowd.
+  const FEW = [ON, OFF, OFF];
+  const keysOf = (id) => [...COMMANDS.find((one) => one.id === id).dots].map((dot) => `dot${dot}`);
+
+  /** An editor on a display with a line, some time after a person came to a shape, or to none. */
+  async function atLine({ row = 1, ...more } = {}) {
+    const at = await visit({ facts: WIDE, pulses: 3, braille: readable, ...more });
+    if (row !== null) at.come(row);
+    await run(A_WHILE);
+    at.fromNow();
+    return { ...at, line: at.display.line, press: (id) => at.display.press(...keysOf(id)) };
+  }
+
+  describe('has the shape that a person comes to', () => {
+    it('at once, on a display with a line of its own', async () => {
+      const at = await atLine({ row: 0 });
+      at.come(1);
+      await run(1000);
+      expect(at.display.lined).toEqual([`100 Square 2, ${ON}.`, `500 Square 2, ${ON}.`]);
+      expect(at.display.sent).toEqual(['100 (1) 2 3', '500 1 - 3']);
+    });
+
+    it('with its first picture, where the line is drawn with the pins', async () => {
+      const at = await atLine({ row: 0, facts: DRAWN });
+      at.come(1);
+      await run(1000);
+      expect(at.display.lined).toEqual([`500 Square 2, ${ON}.`]);
+      expect(at.display.sent).toEqual(['500 1 - 3']);
+    });
+
+    it('with what the picture says of it after a walk', async () => {
+      const at = await atLine({ row: 2, roles: [ON, ON, OFF] });
+      at.select(0, 1);
+      await run(A_WHILE);
+      expect(at.tell('walk', [0])).toBe(WORDS.allSelected);
+      await run(200);
+      expect(at.line()).toBe(`Square 1, ${ON}. ${WORDS.allSelected}`);
+      expect(at.tell('walk', [1])).toBeNull();
+      await run(200);
+      expect(at.line()).toBe(`Square 2, ${ON}.`);
+    });
+
+    const inLayers = (list) => {
+      list.layerWords = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up', 'Layer 3, 2.4 mm up'];
+      list.rows.forEach((row, i) => (row.layer = i + 1));
+    };
+
+    it('with what the section says of it', async () => {
+      const at = await atLine({ row: null, roles: [ON, ON, OFF], prepare: inLayers });
+      at.follower.setShow(2);
+      await run(A_WHILE);
+      at.come(0);
+      await run(200);
+      expect(at.said.at(-1)).toBe('Not at this height. It is on layer 1.');
+      expect(at.line()).toBe(`Square 1, ${ON}. Not at this height. It is on layer 1.`);
+    });
+
+    it('and that it was brought into view, without its name a second time', async () => {
+      const at = await atLine({ row: null, prepare: (list) => (list.view = { x: 0, y: 0, w: 12, h: 4 }) });
+      at.come(2);
+      await run(200);
+      expect(at.said).toEqual(['Moved to show Square 3.']);
+      expect(at.line()).toBe(`Square 3, ${ON}. Moved to show it.`);
+      // Something else can have come in between, which had the name or needed none.
+      for (const [between, before] of [
+        [() => at.press('where'), ''],
+        [() => at.follower.onSaid('Nothing to undo.'), 'Nothing to undo. '],
+      ]) {
+        at.come(0);
+        await run(A_WHILE);
+        at.come(2);
+        between();
+        await run(200);
+        expect(at.said.at(-1)).toBe('Moved to show Square 3.');
+        expect(at.line()).toBe(`Square 3, ${ON}. ${before}Moved to show it.`);
+      }
+    });
+
+    it('and what a command brings, if that is faster', async () => {
+      const at = await atLine({ row: 0, prepare: inLayers });
+      at.come(1);
+      at.press('higher');
+      await run(200);
+      expect(at.said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.']);
+      expect(at.line()).toBe(`Square 2, ${ON}. Layer 1, 0.8 mm up. 3 shapes.`);
+      // Two of them name the shape themselves.
+      for (const id of ['goTo', 'where']) {
+        at.come(0);
+        at.press(id);
+        await run(1000);
+        expect(at.line(), id).toBe(at.said.at(-1));
+      }
+    });
+
+    it('and where a move went that came with it', async () => {
+      const at = await atLine({ row: 0 });
+      at.come(1);
+      await run(50);
+      at.move('in');
+      await run(1000);
+      expect(at.said).toEqual([expect.stringMatching(/^Zoomed to /)]);
+      expect(at.line()).toBe(`Square 2, ${ON}. ${at.said[0]}`);
+    });
+
+    it('and is the fifth one after five of them in a hurry, whichever cells come last', async () => {
+      const waits = [];
+      const slow = {
+        async cellsFor(...asked) {
+          await new Promise((done) => setTimeout(done, waits.shift() ?? 0));
+          return readable.cellsFor(...asked);
+        },
+      };
+      const at = await atLine({ row: null, braille: slow });
+      waits.push(900, 700, 500, 300, 100);
+      for (const row of [0, 1, 2, 0, 1]) {
+        at.come(row);
+        await run(150);
+      }
+      await run(A_WHILE);
+      expect(waits).toEqual([]);
+      expect(at.line()).toBe(`Square 2, ${ON}.`);
+    });
+  });
+
+  describe('has every message, whole', () => {
+    it.each([
+      ['higher', 'Solid parts. 3 shapes.'],
+      ['redraw', 'Pins redrawn.'],
+      ['goTo', 'Moved to show Square 2. The whole drawing.'],
+      ['overview', 'The whole drawing.'],
+      ['where', `Square 2, ${ON}. Height: All shapes. The whole drawing.`],
+      ['hold', 'Moving again.'],
+      ['next', 'No shape that way.'],
+    ])('of %s', async (id, message) => {
+      const at = await atLine({ prepare: (list) => (list.walkBy = () => false) });
+      at.press(id);
+      await run(200);
+      expect(at.said).toEqual([message]);
+      expect(at.line()).toBe(message);
+    });
+
+    it('of a shape that is held, and of no shape at all', async () => {
+      const at = await atLine();
+      at.press('hold');
+      await run(1000);
+      at.press('hold');
+      await run(1000);
+      expect(at.line()).toBe('Holding still.');
+      const nowhere = await atLine({ row: null });
+      for (const id of ['goTo', 'toggle']) {
+        nowhere.press('redraw');
+        await run(2000);
+        nowhere.press(id);
+        await run(2000);
+        expect(nowhere.said.at(-1), id).toBe(WORDS.noShape);
+        expect(nowhere.line(), id).toBe(WORDS.noShape);
+      }
+    });
+
+    it('of a move, and the shape is no part of it when the person was there before', async () => {
+      const at = await atLine();
+      at.move('in');
+      await run(1000);
+      expect(at.said).toEqual([expect.stringMatching(/^Zoomed to /)]);
+      expect(at.line()).toBe(at.said[0]);
+    });
+
+    it('of a drawing that cannot be moved', async () => {
+      const withoutViews = (list) => {
+        const { pictureState } = list;
+        list.pictureState = vi.fn(() => ({ ...pictureState(), natural: null, view: null }));
+      };
+      const at = await atLine({ prepare: withoutViews });
+      at.press('left');
+      await run(200);
+      expect(at.said).toEqual([WORDS.whole]);
+      expect(at.line()).toBe(WORDS.whole);
+    });
+
+    it('that another part of the section has for it', async () => {
+      const at = await atLine();
+      at.follower.tell('Dot Pad connected.', null, 'Crowded here.');
+      await run(200);
+      expect(at.said).toEqual(['Dot Pad connected. Crowded here.']);
+      expect(at.line()).toBe('Dot Pad connected. Crowded here.');
+    });
+  });
+
+  describe('has what the editor says by itself', () => {
+    it('of a new role, with what there is to say besides', async () => {
+      const prepare = (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
+      const at = await atLine({ prepare });
+      at.list.rows[1].role = OFF;
+      expect(at.tell('role', [1], 'Square 2 set to Off.')).toBe(WORDS.stillRaised);
+      await run(200);
+      expect(at.line()).toBe(`Square 2 set to Off. ${WORDS.stillRaised}`);
+      expect(at.said).toEqual([]);
+    });
+
+    it('or the shape as it is now, when a control has said it already', async () => {
+      const at = await atLine();
+      for (const role of [OFF, CUT]) {
+        at.list.rows[1].role = role;
+        at.tell('role', [1], '');
+        await run(5000);
+        expect(at.line()).toBe(`Square 2, ${role}.`);
+      }
+      // It is there again after another message, even when it is what it was.
+      at.press('redraw');
+      await run(5000);
+      at.tell('role', [1], '');
+      await run(200);
+      expect(at.line()).toBe(`Square 2, ${CUT}.`);
+    });
+
+    it('of several shapes that are selected, and of one with its name', async () => {
+      const at = await atLine({ row: 0 });
+      const select = async (...rows) => {
+        at.list.selected = rows;
+        at.tell('select', rows, `${rows.length} of 3 shapes selected.`);
+        await run(200);
+        return at.line();
+      };
+      expect(await select(0, 1)).toBe('2 of 3 shapes selected.');
+      at.list.selected = [];
+      at.come(2);
+      expect(await select(2)).toBe(`Square 3, ${ON}. 1 of 3 shapes selected.`);
+      // One that nobody has asked for is no message.
+      at.press('redraw');
+      at.tell('select', [2], '');
+      await run(5000);
+      expect(at.line()).toBe('Pins redrawn.');
+    });
+
+    it('of Undo, and it stays when that changes the shape', async () => {
+      const at = await atLine();
+      at.list.rows[1].role = OFF;
+      at.tell('rows', []);
+      at.follower.onSaid('Undone: Square 2 set to On.');
+      await run(1000);
+      expect(at.line()).toBe('Undone: Square 2 set to On.');
+      expect(at.said).toEqual([]);
+      // Nothing has come of it, and it is told all the same.
+      at.follower.onSaid('Nothing to undo.');
+      await run(1000);
+      expect(at.line()).toBe('Nothing to undo.');
+    });
+
+    it('of Undo, with what there is to say besides', async () => {
+      const at = await atLine({ roles: [ON, ON, OFF] });
+      at.select(0, 1, 2);
+      await run(1000);
+      at.set([2], ON);
+      await run(1000);
+      at.select(0, 1);
+      await run(1000);
+      at.fromNow();
+      at.putBack(2, OFF);
+      at.follower.onSaid('Undone: Square 3 set to On.');
+      await run(1000);
+      expect(at.said).toEqual([WORDS.allSelected]);
+      expect(at.line()).toBe(`Undone: Square 3 set to On. ${WORDS.allSelected}`);
+    });
+  });
+
+  it('has the name again when the shape has become something else without a word', async () => {
+    const at = await atLine();
+    at.putBack(1, OFF);
+    await run(5000);
+    expect(at.line()).toBe(`Square 2, ${OFF}.`);
+    // The row itself has gone.
+    at.list.rows.splice(1, 1);
+    at.tell('rows', []);
+    await run(200);
+    expect(at.line()).toBe('');
+    expect(at.said).toEqual([]);
+  });
+
+  it('has the name also when the shape was away at first', async () => {
+    const at = await atLine({ row: null, roles: FEW });
+    at.come(1);
+    const gone = at.list.rows.splice(1, 1);
+    at.tell('rows', []);
+    await run(5000);
+    expect(at.line()).toBe('');
+    at.list.rows.splice(1, 0, ...gone);
+    at.tell('rows', []);
+    await run(200);
+    expect(at.line()).toBe(`Square 2, ${OFF}.`);
+  });
+
+  /** An editor that shows the overview of a drawing which it was zoomed into. */
+  async function inOverview(more) {
+    const at = await atLine(more);
+    at.move('in');
+    at.move('in');
+    await run(5000);
+    at.press('overview');
+    await run(5000);
+    return at;
+  }
+
+  it('has every message while the overview shows', async () => {
+    const at = await inOverview();
+    expect(at.line()).toBe(WORDS.overview);
+    at.select(0, 1);
+    at.tell('select', [0, 1], '2 of 3 shapes selected.');
+    await run(200);
+    expect(at.line()).toBe('2 of 3 shapes selected.');
+  });
+
+  describe('that is short', () => {
+    const NARROW = { ...GRID, lineCells: 22 };
+    const PARTS = [`Square 2, ${ON}.`, 'Height: All shapes.', 'The whole drawing.'];
+
+    it('goes on to the next part, and after the last one begins again', async () => {
+      const at = await atLine({ facts: NARROW });
+      at.press('where');
+      const read = [];
+      for (let k = 0; k < 7; k++) {
+        await run(200);
+        read.push(at.line());
+        at.press('nextPart');
+      }
+      expect(read).toEqual([...PARTS, ...PARTS, PARTS[0]]);
+      expect(at.said).toHaveLength(1);
+    });
+
+    it('begins a new message with its first part', async () => {
+      const at = await atLine({ facts: NARROW });
+      at.press('where');
+      at.press('nextPart');
+      at.press('nextPart');
+      await run(200);
+      expect(at.line()).toBe(PARTS[2]);
+      at.press('goTo');
+      await run(200);
+      expect(at.line()).toBe('Moved to show Square');
+      at.press('nextPart');
+      await run(200);
+      expect(at.line()).toBe('2. The whole drawing.');
+    });
+
+    it('does not leave the overview to read on, as any other key does', async () => {
+      const at = await inOverview({ facts: NARROW });
+      at.said.length = 0;
+      const read = [at.line()];
+      for (let k = 0; k < 6; k++) {
+        at.press('nextPart');
+        await run(200);
+        read.push(at.line());
+      }
+      expect(read.join(' ')).toContain(WORDS.overview);
+      expect(at.said).toEqual([]);
+      expect(at.follower.endOverview()).toBe(true);
+    });
+
+    it('has no other part before the first message, and none after one that is short', async () => {
+      const at = await atLine({ row: null, facts: NARROW, roles: FEW });
+      at.press('nextPart');
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual([]);
+      at.press('redraw');
+      await run(5000);
+      at.fromNow();
+      at.press('nextPart');
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual([]);
+    });
+
+    it('forgets its parts with the display that had them', async () => {
+      const at = await atLine({ facts: NARROW });
+      at.press('where');
+      await run(5000);
+      at.session.disconnect();
+      await run(5000);
+      await at.session.connect(at.display);
+      await run(5000);
+      at.fromNow();
+      at.press('nextPart');
+      await run(5000);
+      expect(at.display.lined.map((one) => one.replace(/^\d+ /, ''))).not.toContain(PARTS[1]);
+    });
+  });
+
+  it('has nothing from the time before the display', async () => {
+    const at = await visit({ facts: WIDE, braille: readable, roles: FEW, isConnected: false });
+    at.come(1);
+    at.follower.onSaid('Nothing to undo.');
+    await run(5000);
+    await at.session.connect(at.display);
+    at.follower.tell('Pretend connected.');
+    await run(5000);
+    expect(at.display.line()).toBe('Pretend connected.');
+  });
+
+  describe('that cannot be made', () => {
+    const failing = { cellsFor: () => Promise.reject(new Error('no engine')) };
+    /** One that fails some time after it was asked. */
+    const failingLate = {
+      async cellsFor() {
+        await new Promise((done) => setTimeout(done, 5000));
+        throw new Error('no engine');
+      },
+    };
+    const roles = FEW;
+    let log;
+    beforeEach(() => (log = vi.spyOn(console, 'error').mockImplementation(() => {})));
+    afterEach(() => log.mockRestore());
+
+    it('is told once in a visit, stays blank, and is no secret for the log', async () => {
+      const at = await atLine({ row: null, roles, braille: failing });
+      at.press('redraw');
+      await run(2000);
+      expect(at.said).toEqual(['Pins redrawn.', `Pins redrawn. ${WORDS.noLine}`]);
+      expect(at.line()).toBe('');
+      at.press('redraw');
+      await run(2000);
+      expect(at.said.slice(2)).toEqual(['Pins redrawn.']);
+      expect(log).toHaveBeenCalledTimes(2);
+    });
+
+    it('is told after a shape that the editor has said itself', async () => {
+      const at = await atLine({ row: null, roles, braille: failing });
+      at.come(1);
+      await run(2000);
+      expect(at.said).toEqual([WORDS.noLine]);
+    });
+
+    it('is not missed when a newer message has come since', async () => {
+      const at = await atLine({ row: null, roles, braille: failingLate });
+      at.press('redraw');
+      await run(3000);
+      at.press('overview');
+      await run(4000);
+      const both = ['Pins redrawn.', 'The whole drawing.'];
+      expect(at.said).toEqual(both);
+      await run(5000);
+      expect(at.said).toEqual([...both, `The whole drawing. ${WORDS.noLine}`]);
+    });
+
+    it('is not missed when the newer message has its line', async () => {
+      let isBroken = true;
+      const mended = { cellsFor: (...asked) => (isBroken ? failingLate : readable).cellsFor(...asked) };
+      const at = await atLine({ row: null, roles, braille: mended });
+      at.press('redraw');
+      isBroken = false;
+      at.press('overview');
+      await run(9000);
+      expect(at.said).toEqual(['Pins redrawn.', 'The whole drawing.']);
+      expect(at.line()).toBe('The whole drawing.');
+      // The next one that fails is the first that is missed.
+      isBroken = true;
+      at.press('redraw');
+      await run(9000);
+      expect(at.said.slice(2)).toEqual(['Pins redrawn.', `Pins redrawn. ${WORDS.noLine}`]);
+    });
+
+    it('is not missed on a display that has gone, and is told of the next one', async () => {
+      const at = await atLine({ row: null, roles, braille: failingLate });
+      at.session.copyTo({ facts: GRID, pulses: 3, draw() {} });
+      at.press('redraw');
+      await run(1000);
+      at.session.disconnect();
+      await run(9000);
+      expect(at.said).toEqual(['Pins redrawn.']);
+      await at.session.connect(at.display);
+      await run(1000);
+      at.press('redraw');
+      await run(9000);
+      expect(at.said.slice(1)).toEqual(['Pins redrawn.', `Pins redrawn. ${WORDS.noLine}`]);
+    });
+
+    it('has no other part', async () => {
+      const at = await atLine({ row: null, roles, braille: failing });
+      at.press('redraw');
+      await run(2000);
+      at.press('nextPart');
+      await run(2000);
+      expect(at.line()).toBe('');
+      expect(at.session.state.status).toBe('ready');
+    });
+
+    it('is tried again with the next message', async () => {
+      let isBroken = true;
+      const mended = { cellsFor: (...asked) => (isBroken ? failing : readable).cellsFor(...asked) };
+      const at = await atLine({ row: null, roles, braille: mended });
+      at.press('redraw');
+      await run(2000);
+      isBroken = false;
+      at.press('overview');
+      await run(2000);
+      expect(at.line()).toBe('The whole drawing.');
+    });
+
+    it('is not told any more when the editor or the display has gone', async () => {
+      const at = await atLine({ row: null, roles, braille: failingLate });
+      at.press('redraw');
+      at.follower.close();
+      await run(9000);
+      expect(at.said).toEqual(['Pins redrawn.']);
+    });
+  });
+
+  it.each([
+    ['a display without one', { facts: { ...GRID, lineCells: 0 } }],
+    ['the copy on screen alone', { isConnected: false }],
+  ])('is not made for %s', async (_, more) => {
+    const cellsFor = vi.fn(readable.cellsFor);
+    const at = await visit({ braille: { cellsFor }, ...more });
+    if (!at.session.state.facts) at.session.copyTo({ facts: GRID, pulses: 3, draw() {} });
+    at.come(1);
+    at.follower.whereAmI();
+    await run(5000);
+    at.set([1], OFF);
+    at.follower.onSaid('Nothing to undo.');
+    await run(5000);
+    expect(at.said).toHaveLength(1);
+    expect(cellsFor).not.toHaveBeenCalled();
   });
 });
 
@@ -3456,7 +4023,7 @@ describe('with the real shape list', () => {
     const pictures = countedPictures();
     const said = [];
     const undo = vi.fn(() => workspace.undo());
-    follower = createFollower({ workspace, session, pictures, say: (sentence) => said.push(sentence), words: WORDS, undo });
+    follower = createFollower({ workspace, session, pictures, braille: blankLine, say: (sentence) => said.push(sentence), words: WORDS, undo });
     await run(5000);
     expect(display.last()).toBe('1 2 3 4 whole');
     const fromNow = () => {

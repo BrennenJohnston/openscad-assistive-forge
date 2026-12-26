@@ -9,7 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createPictures } from '../../src/js/dot-display/pictures.js';
+import { createPictures, withLine } from '../../src/js/dot-display/pictures.js';
 import {
   boxAround,
   cropped,
@@ -432,6 +432,11 @@ describe('the pair of pictures that moves a shape', () => {
     expect(createPictures().pulsePair(state, 'all', [2], WIN).stillUp).toBe(1);
   });
 
+  it('counts every pin of a shape, also the last one of the display', () => {
+    const { own, stillUp } = createPictures().pulsePair(stateOf([ON, rect(15, 10, 1, 1)]), 'all', [0], WIN);
+    expect([count(own), own.at(-1), stillUp]).toEqual([1, 1, 1]);
+  });
+
   it('moves the raised ones of several together, or all of them when all are Off', () => {
     const pictures = createPictures();
     const state = stateOf([ON, rect(1, 1, 4, 4)], [ON, rect(6, 1, 4, 4)], [OFF, rect(11, 1, 4, 4)], [OFF, rect(1, 6, 4, 4)]);
@@ -838,5 +843,35 @@ describe('what the pictures keep and tell', () => {
     const pictures = createPictures();
     expect(pictures.shareUp(new Uint8Array(8))).toBe(0);
     expect(pictures.shareUp(Uint8Array.from([1, 0, 0, 1, 0, 0, 0, 0]))).toBe(0.25);
+  });
+});
+
+describe('the line of braille under a Monarch\'s picture', () => {
+  const MONARCH = { cols: 96, rows: 40 };
+  const FULL = new Uint8Array(96 * 36).fill(1);
+  const [ALL_UP, ALL_DOWN] = ['O'.repeat(96), '.'.repeat(96)];
+
+  it('has a blank row above it, and nothing of the picture in its place', () => {
+    for (const cells of [null, [], [0, 0x3f, 0], Array(32).fill(0x3f)]) {
+      const rows = seen(MONARCH, withLine(FULL, cells));
+      expect(rows.slice(0, 36)).toEqual(Array(36).fill(ALL_UP));
+      expect(rows[36]).toBe(ALL_DOWN);
+      if (!cells?.length) expect(rows.slice(37)).toEqual(Array(3).fill(ALL_DOWN));
+    }
+    expect(count(FULL)).toBe(96 * 36);
+  });
+
+  it('has every dot in its place, and a column between two cells', () => {
+    // A cell for each of dots 1 to 6, a blank one, and one with all of them.
+    const cells = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0, 0x3f];
+    const start = seen(MONARCH, withLine(FULL, cells)).slice(37).map((row) => row.slice(0, 24));
+    expect(start.map((row) => row.match(/.../g).join(' '))).toEqual([
+      'O.. ... ... .O. ... ... ... OO.',
+      '... O.. ... ... .O. ... ... OO.',
+      '... ... O.. ... ... .O. ... OO.',
+    ]);
+    // All 32 fit, also when they come as bytes.
+    const full = seen(MONARCH, withLine(FULL, new Uint8Array(32).fill(0x3f))).slice(37);
+    expect(full).toEqual(Array(3).fill('OO.'.repeat(32)));
   });
 });

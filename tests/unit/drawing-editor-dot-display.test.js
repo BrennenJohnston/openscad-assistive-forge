@@ -44,14 +44,16 @@ async function loadPage({ flag = true, fails = false, breaks = false, waits = fa
       mountPanel: (parts) => {
         if (breaks) throw new Error('No controls');
         const calls = [];
-        const panel = { parts, calls, isOpen: false, answer: null, view: null };
+        const panel = { parts, calls, heard: [], isOpen: false, answer: null, view: null };
         panel.open = () => calls.push('open') && (panel.isOpen = true);
         panel.close = () => calls.push('close') && (panel.isOpen = false);
         panel.destroy = () => calls.push('destroy');
-        panel.onPictureState = (reason, rows) => {
+        panel.onPictureState = (reason, rows, said) => {
           calls.push([reason, ...rows]);
+          if (said) panel.heard.push(said);
           return panel.answer;
         };
+        panel.onSaid = (sentence) => panel.heard.push(sentence);
         panel.onPictureMove = (kind) => {
           calls.push(['move', kind]);
           return panel.view;
@@ -110,10 +112,13 @@ describe('the section', () => {
     expect(section().querySelector('summary').textContent).toBe('Braille dot display');
   });
 
-  it('is not there without the flag', async () => {
+  it('is not there without the flag, and Undo does not miss it', async () => {
     await loadPage({ flag: false });
     openOn(make());
     expect(section()).toBeNull();
+    const row = surface.querySelector('.svg-prep-object');
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(status()).toBe('Nothing to undo.');
   });
 
   it.each(['map', 'stencil'])('is not for a %s', async (purpose) => {
@@ -322,6 +327,25 @@ describe('the pins have the shapes of an editor', () => {
     panel.calls.length = 0;
     surface.querySelectorAll('.svg-prep-object')[1].focus();
     expect(panel.calls).toEqual([['focus', 1]]);
+  });
+
+  it('and what the list says of it, and the answer to Undo and Redo, word for word', () => {
+    const list = surface.querySelector('.svg-prep-workspace [aria-live="polite"][aria-atomic="true"]');
+    const press = (name, more) => surface.querySelectorAll('.svg-prep-object')[1].dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more }));
+    const heard = () => panel.heard.splice(0);
+    press('Delete');
+    expect(list.textContent).toMatch(/ set to Off\.$/);
+    expect(heard()).toEqual([list.textContent]);
+    for (const [words, more] of [
+      [/^Undone: .+ set to Off\.$/, {}],
+      ['Nothing to undo.', {}],
+      [/^Redone: .+ set to Off\.$/, { shiftKey: true }],
+      ['Nothing to redo.', { shiftKey: true }],
+    ]) {
+      press('z', { ctrlKey: true, ...more });
+      expect(status()).toMatch(words);
+      expect(heard()).toEqual([status()]);
+    }
   });
 
   it('and can add a sentence to the name of a shape that a person walks to', () => {

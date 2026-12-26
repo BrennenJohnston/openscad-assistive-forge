@@ -37,6 +37,8 @@ function putDotPad() {
     kept.changedAt = Math.round(performance.now());
     kept.pictures.push({ at: kept.changedAt, pins: kept.pins() });
   };
+  /** Its line of braille, one number for each cell, with dots 1 to 8 as bits 0 to 7. */
+  kept.line = () => kept.text;
 
   const sum = (bytes) => bytes.reduce((all, byte) => all ^ byte, 0xa5);
   let say = () => {};
@@ -136,6 +138,7 @@ function putDotPad() {
   /** It is switched off, and its pins go down. */
   kept.drop = () => {
     lines.forEach((line) => line.fill(0));
+    kept.text = [];
     gatt.disconnect();
   };
 
@@ -160,14 +163,22 @@ function putMonarch() {
     throw new DOMException(message, name);
   };
 
-  /** The pins as they stand, in the order of braille dots: 1 2 3 7 down, then 4 5 6 8. */
-  kept.pins = () =>
+  /** Every pin as it stands, in the order of braille dots: 1 2 3 7 down, then 4 5 6 8. */
+  const allPins = () =>
     Array.from({ length: 40 }, (_, y) =>
       Array.from({ length: 96 }, (_, x) => {
         const bit = [0, 1, 2, 6, 3, 4, 5, 7][(y % 4) + (x % 2 ? 4 : 0)];
         return (cells[(y >> 2) * 48 + (x >> 1)] >> bit) & 1 ? '#' : '.';
       }).join('')
     );
+  /** The picture, without the braille below it. */
+  kept.pins = () => allPins().slice(0, 36);
+  /** The braille in the last three rows, in cells of 2 x 3 pins with one pin between them. */
+  kept.line = () => {
+    const rows = allPins().slice(37);
+    const dots = (at) => [0, 1, 2, 3, 4, 5].filter((dot) => rows[dot % 3][3 * at + (dot > 2 ? 1 : 0)] === '#');
+    return Array.from({ length: 32 }, (_, at) => dots(at).reduce((all, dot) => all | (1 << dot), 0));
+  };
 
   const report = (reportId, reportSize, reportCount) => ({ reportId, items: [{ reportSize, reportCount }] });
   const device = {
@@ -195,8 +206,10 @@ function putMonarch() {
     },
     async sendReport(id, data) {
       if (!device.opened) refuse('InvalidStateError', 'The device must be opened first.');
-      if (id !== 0x21 || data.length !== 480) kept.bad++;
       cells = Uint8Array.from(data);
+      const [above, ...rows] = allPins().slice(36);
+      const isApart = !above.includes('#') && rows.every((row) => [...row].every((pin, x) => x % 3 < 2 || pin === '.'));
+      if (id !== 0x21 || data.length !== 480 || !isApart) kept.bad++;
       kept.changedAt = Math.round(performance.now());
       kept.pictures.push({ at: kept.changedAt, pins: kept.pins() });
     },
@@ -234,6 +247,12 @@ function putMonarch() {
 const inPage = (page, name) => ({
   /** The pins as they stand now. */
   pins: () => page.evaluate((key) => window[key].pins(), name),
+  /** The cells of its line of braille up to the last one that is not blank. */
+  line: () =>
+    page.evaluate((key) => {
+      const cells = window[key].line();
+      return cells.slice(0, cells.findLastIndex((cell) => cell) + 1);
+    }, name),
   /** What the pins looked like after each message that changed them, {at, pins}, at in ms. */
   pictures: () => page.evaluate((key) => window[key].pictures, name),
   /** The pictures that stood still for a second or more, which is what a hand can feel. */

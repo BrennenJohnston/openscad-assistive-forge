@@ -51,19 +51,29 @@ const SMALL = 4;
 const ENOUGH = 6;
 /** A dashed box is at least this many pins wide and tall, so that a hand can tell it. */
 const LEAST_BOX = 6;
+/** The pins of a Monarch, with the row where its line of braille begins. */
+const MONARCH = { cols: 96, rows: 40, lineTop: 37 };
 /** How closely a drawing is read to see whether a cut leaves anything. */
 const CLOSE_READING = { cols: 120, rows: 120 };
 /** A corner past an edge by less than this is lost when the files round it. */
 const ROUNDING = 0.9 / SCALE;
 
-const countUp = (pins) => pins.reduce((sum, pin) => sum + pin, 0);
+// Loops, because a call for each pin is slow, and 1,000 shapes ask this thousands of times.
+function countUp(pins) {
+  let count = 0;
+  for (const pin of pins) count += pin;
+  return count;
+}
 
 /** How much of a picture is up, from 0 to 1. */
 const shareUp = (pins) => countUp(pins) / pins.length;
 
 /** How much of one picture's raised pins are up in another, from 0 to 1. */
-const shareOf = (pins, picture) =>
-  countUp(pins.map((pin, at) => pin & picture[at])) / (countUp(pins) || 1);
+function shareOf(pins, picture) {
+  let both = 0;
+  for (let at = 0; at < pins.length; at++) both += pins[at] & picture[at];
+  return both / (countUp(pins) || 1);
+}
 
 /** What is up in any of the pictures. */
 function together(pictures, { cols, rows }) {
@@ -248,6 +258,21 @@ function movingOf(shapes, here, targets) {
 }
 
 /**
+ * Each shape's own pins, the largest shape first, so that one inside another comes
+ * later. They are counted once, because a drawing can have 1,000 shapes.
+ */
+function largestFirst(shapes, win) {
+  return shapes
+    .map((shape) => {
+      const raised = raisedOf(shape, win);
+      const area = cropped(raised, win);
+      const isFilled = isSmall(shape, win);
+      return { raised, area, isFilled, size: countUp(area) };
+    })
+    .sort((a, b) => b.size - a.size);
+}
+
+/**
  * The marks that can point out one shape in a picture at rest, the wanted one
  * first. A mark lowers some pins, or none, and then raises some.
  */
@@ -279,6 +304,28 @@ function readPath(pathData, traced) {
   const read = ringsFromPathData(pathData);
   const rings = traced ? read : read.map((ring) => fromPath64(toPath64(ring)));
   return { rings, box: boxAround([rings]) };
+}
+
+/**
+ * A Monarch's picture with the line of braille under it, which is pins as well. A row
+ * of pins between the two stays down, and a column after each cell.
+ *
+ * @param {Uint8Array} pins - 96 across and 36 down
+ * @param {Iterable<number>|null} cells - At most 32, with dots 1 to 6 as bits 0 to 5.
+ *   null for a blank line
+ * @returns {Uint8Array} 96 across and 40 down
+ */
+export function withLine(pins, cells) {
+  const { cols, rows, lineTop } = MONARCH;
+  const all = new Uint8Array(cols * rows);
+  all.set(pins);
+  Array.from(cells ?? []).forEach((cell, at) => {
+    for (let dot = 0; dot < 6; dot++) {
+      const col = 3 * at + Math.floor(dot / 3);
+      all[(lineTop + (dot % 3)) * cols + col] = (cell >> dot) & 1;
+    }
+  });
+  return all;
 }
 
 /** Pictures that keep what they have read, for one editor. */
@@ -448,16 +495,19 @@ export function createPictures() {
       return { rest, other, own, stillUp: shareOf(line, rest) };
     }
     const rest = cropped(solidAt(here, state.traced, win), win);
-    const areas = moving.map((shape) => cropped(raisedOf(shape, win), win));
+    const parts = largestFirst(moving, win);
     const other = rest.slice();
-    // The largest first, so that one inside another still moves by itself.
-    for (const area of areas.sort((a, b) => countUp(b) - countUp(a))) {
+    // One inside another still moves by itself.
+    for (const { area } of parts) {
       const isUp = shareOf(area, rest) > 0.5;
       area.forEach((pin, at) => {
         if (pin) other[at] = isUp ? 0 : 1;
       });
     }
-    const own = together(areas, win);
+    const own = together(
+      parts.map(({ area }) => area),
+      win
+    );
     return { rest, other, own, stillUp: shareOf(own, rest) };
   }
 
@@ -473,14 +523,10 @@ export function createPictures() {
     const here = shapesHere(readShapes(state), show, state.traced);
     const solid = show === 'all' ? null : solidAt(here, state.traced, win);
     const rest = solid ? cropped(solid, win) : outlines(here, win);
-    const marked = here
-      .filter(({ index }) => targets.includes(index))
-      .map((shape) => {
-        const raised = raisedOf(shape, win);
-        const area = cropped(raised, win);
-        return { raised, area, isFilled: isSmall(shape, win) };
-      })
-      .sort((a, b) => countUp(b.area) - countUp(a.area));
+    const marked = largestFirst(
+      here.filter(({ index }) => targets.includes(index)),
+      win
+    );
     let picture = rest;
     for (const shape of marked) {
       const drawn = marksFor(shape, { rest, solid }, win, kind)

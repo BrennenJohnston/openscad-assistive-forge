@@ -19,6 +19,9 @@
  * the editor's buttons and keys do, and leave the keyboard of the computer where it is.
  * What a person then does in the row that has the keyboard brings them back to it.
  *
+ * Whoever cannot hear the editor reads it on the display's line of braille: the shape
+ * they are on, and every sentence that comes of what they do.
+ *
  * No pins are made here and nothing is sent. pictures.js draws, and session.js
  * decides when a picture goes out.
  *
@@ -63,6 +66,8 @@ const PASSING_KEYS = ['Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 const CROWDED = 0.25;
 /** What rounding can make of two numbers that are the same, as a share of them. */
 const HAIR = 1e-6;
+/** A line of braille that nothing has been written on, for a person who is on no shape. */
+const NO_LINE = { parts: null, at: 0, name: null };
 
 /** A shape that is Off has no mark, so there can be none to compare. */
 const isSamePicture = (a, b) =>
@@ -71,7 +76,7 @@ const isSamePicture = (a, b) =>
 const isSamePlan = (a, b) =>
   ['rest', 'other', 'mark'].every((name) => isSamePicture(a[name], b[name]));
 
-const frame = (pins) => pins && { pins, line: null };
+const frame = (pins) => pins && { pins };
 
 const isSamePage = (a, b) => ['x', 'y', 'w', 'h'].every((k) => a?.[k] === b[k]);
 
@@ -98,6 +103,7 @@ const joined = (...sentences) => sentences.filter(Boolean).join(' ') || null;
  *   getSelectedIndices(), setRole(), its two walks, and `picture`, which moves it
  * @param {object} parts.session - The page's session, as in session.js
  * @param {object} parts.pictures - What createPictures() gives
+ * @param {object} parts.braille - What createBrailleLine() gives
  * @param {(sentence: string) => void} parts.say - The editor's one voice
  * @param {object} parts.words - DOT_STRINGS
  * @param {() => void} parts.undo - Takes the last change back, and says so
@@ -109,6 +115,7 @@ export function createFollower({
   workspace,
   session,
   pictures,
+  braille,
   say,
   words,
   undo,
@@ -155,6 +162,13 @@ export function createFollower({
   let timer = null;
   // What each shape was last, other than Off, by the shape's key.
   const lastRoles = new WeakMap();
+  // The line of braille: the promise of its parts, which of them shows, and what the
+  // person's shape was called when it was written.
+  let line = NO_LINE;
+  let isLineMissing = false;
+  // What the editor has said by itself and the line does not have yet: {said, isNamed}.
+  // With isNamed the name of the person's shape goes before it.
+  let unwritten = null;
 
   /** The shape the person is on, and the rows that the next change would reach. */
   function followed(shapes) {
@@ -236,6 +250,49 @@ export function createFollower({
 
   /** Whether there are pins to feel. The copy on screen alone is for the eyes. */
   const hasDisplay = () => ['ready', 'lost'].includes(session.state.status);
+
+  /** The name of the person's shape and what it is, or null when they are on none. */
+  function nameNow() {
+    const { shape } = followed(workspace.pictureState().shapes);
+    return shape ? words.onShape(shape.name, shape.word) : null;
+  }
+
+  /**
+   * Puts sentences on the line of braille, after what the editor has said by itself. It
+   * begins with their first part. Without any it stays as it is, unless the person's
+   * shape has become something else, as after Undo.
+   *
+   * @param {string|null} sentences
+   * @param {string|null} [message] - What has just been said here, if anything
+   */
+  function write(sentences, message = null) {
+    if (!hasDisplay() || !facts?.lineCells) return;
+    const name = nameNow();
+    const { said, isNamed } = unwritten ?? {};
+    unwritten = null;
+    const text = joined(isNamed && name, said, sentences);
+    if (!text && name === line.name) return;
+    const asked = braille.cellsFor(text ?? name ?? '', facts.lineCells);
+    const parts = asked.catch((error) => {
+      console.error('[DotDisplay] The braille line could not be made:', error);
+      // Nobody misses that of an older message, or of a display that has gone.
+      if (line.parts === parts && !isLineMissing) {
+        isLineMissing = true;
+        // Of two sentences close together only the second is heard, so it has both.
+        say(joined(message, words.noLine));
+      }
+      return [];
+    });
+    line = { parts, at: 0, name };
+    pins.write(parts.then(([first = []]) => first));
+  }
+
+  /** Shows the next part of the line, and after the last one the first again. */
+  function nextPart() {
+    if (!line.parts) return;
+    const at = ++line.at;
+    pins.write(line.parts.then((parts) => parts[at % parts.length] ?? []));
+  }
 
   /** Shows a view on the screen as well. That the list then tells of it is no news. */
   function moveTo(view) {
@@ -467,6 +524,7 @@ export function createFollower({
   function tell(...sentences) {
     const message = joined(...sentences);
     if (message) say(message);
+    write(message, message);
   }
 
   /** Shows what there is, and says what came of it. */
@@ -489,12 +547,18 @@ export function createFollower({
       timer = setTimeout(tellMove, SETTLE - GATHER);
       return;
     }
-    tell(
-      isBroughtIn ? words.movedTo(scene.shape.name) : isBack && words.returned,
+    const more = joined(
       isUntold && notHere(scene, scene.targets),
       newsOf(scene),
       (isBroughtIn || isFirst) && crowdedNews(plan.rest)
     );
+    if (isBroughtIn) {
+      const message = joined(words.movedTo(scene.shape.name), more);
+      say(message);
+      // The line begins with its name, as whenever a person comes to a shape.
+      unwritten = { ...unwritten, isNamed: true };
+      write(joined(words.movedToIt, more), message);
+    } else tell(isBack && words.returned, more);
   }
 
   /** What a mouse does is told only when the pins show something else after it. */
@@ -596,7 +660,7 @@ export function createFollower({
     const { shape } = followed(workspace.pictureState().shapes);
     const from = anchor;
     if (workspace[way](by, shape ? shape.index : null)) keyboardAt ??= from;
-    else say(words.noShapeThere);
+    else tell(words.noShapeThere);
   }
 
   /**
@@ -617,7 +681,7 @@ export function createFollower({
   function move(how) {
     const { state, box } = look();
     if (state.view && box) workspace.picture[how]();
-    else say(words.whole);
+    else tell(words.whole);
   }
 
   /** Turns what the next change would reach Off, or back to what it was. */
@@ -625,7 +689,7 @@ export function createFollower({
     const { shapes } = readState();
     const { targets } = followed(shapes);
     const those = shapes.filter(({ index }) => targets.includes(index));
-    if (!those.length) say(words.noShape);
+    if (!those.length) tell(words.noShape);
     const isAnyUp = those.some(({ role }) => role !== 'ignore');
     const next = ({ key }) =>
       isAnyUp ? 'ignore' : (lastRoles.get(key) ?? 'foreground');
@@ -640,14 +704,14 @@ export function createFollower({
       );
     }
     // On for some and Cut out for others is two changes, and one message.
-    if (roles.size > 1) say(words.asBefore(those.length));
+    if (roles.size > 1) tell(words.asBefore(those.length));
   }
 
   /** Holds a shape that moves, and moves one that rests. */
   function holdOrMove() {
     if (session.state.moving) {
       session.hold(true);
-      say(words.holding);
+      tell(words.holding);
     } else {
       session.hold(false);
       follower.moveAgain();
@@ -675,25 +739,29 @@ export function createFollower({
     hold: holdOrMove,
     redraw() {
       session.redraw();
-      say(words.redrawn);
+      tell(words.redrawn);
     },
     goTo: () => follower.goToShape(),
     overview: () => follower.overview(),
     where: () => follower.whereAmI(),
     undo,
-    nextPart() {},
+    nextPart,
   };
 
   /**
    * Does what keys of the display ask for. While the overview shows, any key only goes
-   * back from it, as a key of the computer does, and one that means nothing as well.
+   * back from it, as a key of the computer does, and one that means nothing as well. But
+   * to read on is not to go on: what the overview says is longer than a line.
    */
   function run(id) {
-    if (!endOverview() && id) ACTIONS[id]();
+    if (id === 'nextPart' || (!endOverview() && id)) ACTIONS[id]();
   }
 
-  /** A change that a person made to some rows, with what there is to say of it. */
-  function change(rows) {
+  /**
+   * A change that a person made to some rows, with what the editor says of it by itself,
+   * or ''. Gives what there is to say besides.
+   */
+  function change(rows, said) {
     const { isComing, isBack } = since;
     forget();
     let scene = look();
@@ -707,13 +775,16 @@ export function createFollower({
     if (kept) drawOverview(scene);
     else draw(scene, { twice: isOff });
     const news = newsOf(scene);
-    if (!isOff) return joined(came, news);
-    const { stillUp } = pictures.pulsePair(state, show, rows, win);
-    return joined(
+    const isStillUp =
+      isOff && pictures.pulsePair(state, show, rows, win).stillUp > 0.5;
+    const more = joined(
       came,
-      notHere(scene, rows),
-      stillUp > 0.5 ? words.stillRaised : news
+      isOff && notHere(scene, rows),
+      isStillUp ? words.stillRaised : news
     );
+    unwritten = { said, isNamed: !said };
+    write(more);
+    return more;
   }
 
   const unsubscribe = session.subscribe((now) => {
@@ -723,6 +794,8 @@ export function createFollower({
     // of a new one is about all shapes, so that is what it begins with.
     facts = now.facts;
     chords = createChords(run);
+    line = NO_LINE;
+    unwritten = null;
     show = 'all';
     plan = null;
     shown = null;
@@ -745,14 +818,16 @@ export function createFollower({
      *
      * @param {'focus'|'walk'|'select'|'role'|'layer'|'view'|'rows'} reason
      * @param {number[]} rows
+     * @param {string} [said] - What the editor says of it by itself, for a role, a layer
+     *   or a selection. It is '' when a control has said it already
      * @returns {string|null} One more sentence, for a role, a layer or a walk
      */
-    onPictureState(reason, rows) {
+    onPictureState(reason, rows, said = '') {
       const isArrival = reason === 'focus' || reason === 'walk';
       if (reason === 'focus') keyboardAt = null;
       const back = isArrival ? null : rowAtKeyboard(rows);
       if (back !== null) follower.onPictureState('focus', [back]);
-      if (reason === 'role' || reason === 'layer') return change(rows);
+      if (reason === 'role' || reason === 'layer') return change(rows, said);
       if (reason === 'view') {
         if (isOwnMove) return null;
         // When a mouse moves the picture of the overview, that ends it.
@@ -764,9 +839,13 @@ export function createFollower({
         if (goBack()) since.isBack = true;
         anchor = { row: rows[0], key: null };
         since.isComing = true;
+        unwritten = { said: null, isNamed: true };
         // Where a move went is no news to a person who has gone on.
         moved = null;
       }
+      // Several are counted, and one is named as well.
+      if (reason === 'select' && said)
+        unwritten = { said, isNamed: rows.length < 2 };
       // A person who selects several shapes comes to all of them. Their own may have
       // another number by now, so it is looked up.
       const isSet =
@@ -783,11 +862,13 @@ export function createFollower({
       if (reason !== 'walk' || !scene) return null;
       const { isBack } = since;
       since.isBack = false;
-      return joined(
+      const more = joined(
         bringIn(scene) ? words.movedToIt : isBack && words.returned,
         notHere(scene, scene.targets),
         newsOf(scene)
       );
+      unwritten.said = more;
+      return more;
     },
 
     /**
@@ -818,7 +899,7 @@ export function createFollower({
       if (!scene) return;
       const { shape, shapeBox, win, whole } = scene;
       if (!shapeBox) {
-        say(words.noShape);
+        tell(words.noShape);
         return;
       }
       const from = centeredOn(viewOfWindow(win), middleOf(shapeBox));
@@ -833,6 +914,8 @@ export function createFollower({
       const isFar = view.w > viewOfWindow(whole).w * (1 + HAIR);
       moveTo(isFar ? wholeView(scene) : orWhole(view, scene));
       forget();
+      // The message names it.
+      unwritten = null;
       const now = look();
       draw(now, { landing: true });
       tell(
@@ -856,10 +939,11 @@ export function createFollower({
       }
       const { state, win } = scene;
       kept = { view: state.view, win, natural: state.natural };
+      shown = win;
       moveTo(wholeView(scene));
       forget();
       drawOverview(look());
-      say(words.overview);
+      tell(words.overview);
     },
 
     /** Goes back from it. False when there is none. */
@@ -894,6 +978,8 @@ export function createFollower({
       const scene = look();
       if (!scene) return;
       moved = null;
+      // The message names it.
+      unwritten = null;
       const { shape, isWhole } = scene;
       const place = [heights.get(show), zoomOf(scene)];
       const here = shape
@@ -905,6 +991,14 @@ export function createFollower({
         shape && notHere(scene, [shape.index]),
         newsOf(scene)
       );
+    },
+
+    tell,
+
+    /** Hears what Undo and Redo did, in the editor's own words. */
+    onSaid(sentence) {
+      unwritten = { said: sentence, isNamed: false };
+      soon();
     },
 
     /** How many shapes the drawing has that are not Off, those out of view too. */
@@ -929,6 +1023,7 @@ export function createFollower({
     close() {
       goBack();
       facts = null;
+      line = NO_LINE;
       KEYS.forEach((type) => window.removeEventListener(type, onKey, true));
       unsubscribe();
       pins.detach();

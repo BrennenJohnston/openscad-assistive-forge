@@ -380,6 +380,18 @@ describe('a picture', () => {
     expect(pinsOf(noise)).toEqual([...NOISE.pins, ...times(4 * 96, 0)]);
   });
 
+  it('has its line of braille below it, as pins, and a blank row between them', async () => {
+    const { monarch, driver } = await connected();
+    // Dots 1 2 5, a blank cell, and all six in the last cell.
+    follow(() => driver.send({ ...NOISE, line: [0x13, 0, ...times(29, 0), 0x3f] }));
+    await run(5000);
+    const pins = pinsOf(monarch.got[0]);
+    const row = (at) => pins.slice(96 * at, 96 * (at + 1)).join('');
+    const line = (first, last) => first + '0'.repeat(96 - first.length - last.length) + last;
+    expect(pins.slice(0, 96 * 36)).toEqual([...NOISE.pins]);
+    expect([36, 37, 38, 39].map(row)).toEqual([line('', ''), line('10', '110'), line('11', '110'), line('00', '110')]);
+  });
+
   it('is done three seconds after the display took it, and not before', async () => {
     const { monarch, driver } = await connected();
     monarch.takesIn = 110;

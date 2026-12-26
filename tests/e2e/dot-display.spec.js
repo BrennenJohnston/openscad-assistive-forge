@@ -1,7 +1,8 @@
 /**
  * Shapes on a braille dot display, from the drawing editor of the real page to the pins
  * of a pretend display. Where each shape has to stand is worked out here once more, from
- * the outlines on the screen and with the browser's own geometry.
+ * the outlines on the screen and with the browser's own geometry. What the line of braille
+ * has to say comes from the app's own liblouis, which runs here a second time.
  *
  * What a pretend display proves is the page's half. How it feels takes a hand.
  *
@@ -11,7 +12,10 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { PNG } from 'pngjs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { installTables, loadLiblouis, translate } from '../../src/js/liblouis-engine.js';
 import {
   announcementMark,
   announcementsSince,
@@ -34,8 +38,8 @@ const NOT_LOADED =
   'Part of the app did not load, so the braille dot display is not available. Check your connection, then reload the page.';
 
 // `moves` is how long the pins of a display move, in ms. In a pulse they stand for FEEL then.
-const DOT_PAD = { name: 'Dot Pad', pretend: pretendDotPad, cols: 60, rows: 40, moves: 300 };
-const MONARCH = { name: 'Monarch', pretend: pretendMonarch, cols: 96, rows: 36, moves: 3000 };
+const DOT_PAD = { name: 'Dot Pad', pretend: pretendDotPad, cols: 60, rows: 40, lineCells: 20, moves: 300 };
+const MONARCH = { name: 'Monarch', pretend: pretendMonarch, cols: 96, rows: 36, lineCells: 32, moves: 3000 };
 const FEEL = 2000;
 
 // The bird, by its rows: the page behind it, one of its feathers, and its own six shapes.
@@ -60,11 +64,13 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(async ({ page }) => expectNoPageErrors(page));
 
-/** Waits for a sentence that the page says of its own accord. */
-const said = (page, sentence) =>
+/** Waits for a sentence that the page says of its own accord, and in this live region. */
+const said = (page, region, text) =>
   expect
-    .poll(() => page.evaluate(() => window.__announcements.map(({ text }) => text)), { timeout: 60000 })
-    .toContain(sentence);
+    .poll(() => page.evaluate(() => window.__announcements.map(({ region, text }) => ({ region, text }))), {
+      timeout: 60000,
+    })
+    .toContainEqual({ region, text });
 
 /** Its loading screen lies over the page until the engine is there. */
 async function openApp(page, address = FLAG) {
@@ -77,9 +83,10 @@ async function openDoor(page, address = FLAG) {
   await openApp(page, address);
   await page.locator('#accessibilitySpotlights > summary').click();
   await page.locator('#svgEditFileInput').setInputFiles(BIRD);
-  // What it says of a drawing that has just opened. Either can be the last.
-  await said(page, 'bird-drawing.svg opened for editing, 7 shapes.');
-  await said(page, 'Preview updated: 6 on, 0 cut out.');
+  // What it says of a drawing that has just opened. Either can be the last, and the
+  // first of them is in the editor's status line before that.
+  await said(page, '#srAnnouncer', 'bird-drawing.svg opened for editing, 7 shapes.');
+  await said(page, 'div.sr-only', 'Preview updated: 6 on, 0 cut out.');
 }
 
 /** A setting of the Customizer, with the groups around it open. */
@@ -217,6 +224,34 @@ function against(pins, shapes, indexes) {
 }
 const JUST_THESE = { notUp: [], elsewhere: 0 };
 
+/** liblouis with the table that the line is made from. */
+async function loadBraille() {
+  const from = (...parts) => path.join(process.cwd(), ...parts);
+  const engine = await loadLiblouis(() => import(pathToFileURL(from('vendor', 'liblouis', 'liblouis.mjs')).href), {
+    wasmUrl: from('public', 'wasm', 'liblouis', 'liblouis.wasm'),
+  });
+  const { closure } = JSON.parse(readFileSync(from('public', 'liblouis', 'tables.json'), 'utf8'));
+  const read = (name) => ({ name, bytes: readFileSync(from('public', 'liblouis', 'tables', name)) });
+  installTables(engine, closure.map(read));
+  return engine;
+}
+
+/** The parts in which a line of so many cells has a sentence: as many whole words as there is room for. */
+async function partsOf(sentence, { lineCells }) {
+  const { braille } = translate(await loadBraille(), 'en-ueb-g1.ctb', sentence);
+  const parts = [];
+  for (const word of braille.split('\u2800')) {
+    const longer = parts.length ? `${parts.at(-1)}\u2800${word}` : word;
+    if (parts.length && longer.length <= lineCells) parts.pop();
+    parts.push(longer.length <= lineCells ? longer : word);
+  }
+  return parts.map((part) => [...part].map((cell) => cell.charCodeAt(0) - 0x2800));
+}
+
+/** Waits until the line of braille begins this sentence, as far as it has room. */
+const expectOnLine = async (display, kind, sentence) =>
+  expect.poll(display.line, { message: sentence, timeout: 15000 }).toEqual((await partsOf(sentence, kind))[0]);
+
 for (const kind of [DOT_PAD, MONARCH]) {
   const { name, rows } = kind;
   test(`a ${name} has the shapes that are up, moves the one a person is on, and lowers it when it is Off`, async ({
@@ -232,7 +267,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await openDoor(page);
       shapes = await outlines(page, kind);
       await row(page, PAGE).getByRole('radio', { name: 'Cut out' }).check();
-      await said(page, 'Preview updated: 6 on, 1 cut out.');
+      await said(page, 'div.sr-only', 'Preview updated: 6 on, 1 cut out.');
       expect(asked, 'the code of the display waits until its section opens').toEqual([]);
       await expectHeard(page, () => connect(page, name), [
         `Connecting to the ${name}.`,
@@ -242,6 +277,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expect.poll(async () => against(await display.pins(), shapes, ALL)).toEqual(JUST_THESE);
       whole = await display.pins();
       expect(whole[0] + whole[rows - 1], 'one blank pin above and below').not.toContain('#');
+      await expectOnLine(display, kind, `${name} connected. 7 shapes are up. Lift your hands each time the pins move.`);
     });
 
     let without;
@@ -253,6 +289,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       expect(against(down, shapes, ALL).notUp).toEqual([FEATHER]);
       expect(up).toEqual(whole);
       without = down;
+      await expectOnLine(display, kind, 'Path 4, On.');
     });
 
     await test.step('turned Off it goes down and stays down, and Undo brings it back', async () => {
@@ -262,11 +299,13 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await display.forget();
       await atRest(display, kind);
       for (const { pins } of await display.pictures()) expect(pins).toEqual(without);
+      await expectOnLine(display, kind, 'Path 4, Off.');
       await expectHeard(page, () => page.keyboard.press('Control+z'), [
         'Undone: Path 4 set to Off.',
         'Preview updated: 6 on, 1 cut out.',
       ]);
       await expect.poll(display.pins, { timeout: 15000 }).toEqual(whole);
+      await expectOnLine(display, kind, 'Undone: Path 4 set to Off.');
     });
 
     await test.step('a link that breaks is made again, with the same shapes', async () => {
@@ -277,6 +316,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
         `${name} connected again.`,
       ]);
       await expect.poll(async () => against(await display.pins(), shapes, ALL).notUp, { timeout: 15000 }).toEqual([]);
+      await expectOnLine(display, kind, `${name} connected again.`);
       expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
     });
 
@@ -284,6 +324,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expectHeard(page, () => control(page, 'Disconnect').click(), [`${name} disconnected. All pins are down.`]);
       await expect(control(page, `Connect a ${name}`)).toBeFocused();
       expect(upCount(await display.pins())).toBe(0);
+      expect(await display.line()).toEqual([]);
       expect(await display.state()).toEqual({ isOpen: false, lists: 1, bad: 0 });
 
       await openDoor(page);
@@ -329,6 +370,8 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
   await expect
     .poll(async () => against(await display.pins(), shapes, BIRD_ALONE), { timeout: 15000 })
     .toEqual(JUST_THESE);
+  // A line that comes later than its picture brings the picture once more.
+  await expectOnLine(display, MONARCH, 'Monarch connected. 6 shapes are up. Lift your hands each time the pins move.');
 
   await test.step('another value', async () => {
     await display.forget();
@@ -344,10 +387,12 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
   });
 
   await test.step('another drawing, after a reset', async () => {
+    // While the pins move, a blank picture would give way to the next one unseen.
+    await atRest(display, MONARCH, MONARCH.moves + 500);
     await page.locator('#resetAllBtn').click();
     await page.getByRole('button', { name: 'Reset', exact: true }).last().click();
     await page.setInputFiles('#param-design_file', TWO_PAPERS);
-    await expect(row(page, 3)).toHaveAccessibleName(/^Path 4,/, { timeout: 60000 });
+    await said(page, 'div.sr-only', 'Preview updated: 2 on, 2 cut out.');
     await expect(section(page)).toHaveAttribute('open', '');
     const next = await outlines(page, MONARCH);
     await expect
@@ -428,7 +473,11 @@ for (const [where, open] of [
     const zoomIn = page.locator('.drawing-editor-zoom:visible').getByRole('button', { name: 'Zoom in' });
     await expectHeard(page, () => zoomIn.click(), ['Zoomed to 1.5 times. More to the left.']);
     await zoomIn.click();
-    await said(page, 'Zoomed to 2.3 times. More to the left, to the right, above and below.');
+    await said(
+      page,
+      'p.drawing-editor-status',
+      'Zoomed to 2.3 times. More to the left, to the right, above and below.'
+    );
     const view = await svg.getAttribute('viewBox');
     await expect.poll(async () => (await display.pins()).join('').includes('#')).toBe(true);
     const overview = control(page, 'Overview');
@@ -470,8 +519,18 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await openDoor(page);
     await connect(page, kind.name);
     const holdStill = control(page, 'Hold still');
-    const press = (dots, sentences) => expectHeard(page, () => display.press(dots), sentences);
     const WHOLE = 'The whole drawing.';
+    /** What a key brings is heard, and stands on the line of braille as well. */
+    const press = async (dots, sentences) => {
+      await expectHeard(page, () => display.press(dots), sentences);
+      await expectOnLine(display, kind, sentences[0]);
+    };
+    /** Only a shape that moves can be held. */
+    const holdIt = async () => {
+      await display.forget();
+      await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
+      await press('125', ['Holding still.']);
+    };
 
     // Letters are pressed as on a braille keyboard: u 1 3 6, w 2 4 5 6, z 1 3 5 6, and so on.
     // The first press begins at the first row, which is the page behind the bird.
@@ -486,10 +545,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await press('2456', [`Path 2, On. Height: All shapes. ${WHOLE}`]);
     await press('136', ['Solid parts. 6 shapes.']);
     await press('145', ['All shapes. 6 shapes.']);
-    // Held only while it moves.
-    await display.forget();
-    await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
-    await press('125', ['Holding still.']);
+    await holdIt();
     await expect(holdStill).toHaveAttribute('aria-pressed', 'true');
     await press('125', ['Moving again.']);
     await expect(holdStill).toHaveAttribute('aria-pressed', 'false');
@@ -501,6 +557,21 @@ for (const kind of [DOT_PAD, MONARCH]) {
     };
     await expectHeard(page, twiceIn, [expect.stringMatching(/^Zoomed to 2\.3 times\. More /)]);
     await press('124', [WHOLE]);
+
+    // A sentence that is longer than the line goes on, part by part, and then begins again.
+    const here = `Path 2, On. Height: All shapes. ${WHOLE}`;
+    await holdIt();
+    await press('2456', [here]);
+    await atRest(display, kind, kind.moves + 500);
+    await display.forget();
+    const [first, ...others] = await partsOf(here, kind);
+    expect(others).not.toEqual([]);
+    for (const part of [...others, first]) {
+      await expectHeard(page, () => display.press('2345'), []);
+      await expect.poll(display.line, { timeout: 15000 }).toEqual(part);
+    }
+    // A Dot Pad's line has a place of its own, so no pin of the picture has moved for it.
+    if (kind === DOT_PAD) expect(await display.pictures()).toEqual([]);
     await expect(holdStill).toBeFocused();
     expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
   });
@@ -637,7 +708,7 @@ for (const { place, size, apart, ...screen } of [
         const parts = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((dx) => [0.1, 0.3, 0.5, 0.7, 0.9].map((dy) => [dx, dy]));
         const standsOut = (col, line) =>
           parts.filter(([dx, dy]) => contrast(place(col + dx, line + dy), ground) >= 3).length > parts.length / 5;
-        const up = (await display.pins()).slice(0, 36);
+        const up = await display.pins();
         const seen = up.map((pins, line) => [...pins].map((_, col) => (standsOut(col, line) ? '#' : '.')).join(''));
         expect(seen).toEqual(up);
       });

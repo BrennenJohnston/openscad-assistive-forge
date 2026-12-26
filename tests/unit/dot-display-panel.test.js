@@ -8,17 +8,28 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// The page: its code, its one session, and the displays that its drivers reach.
-const page = vi.hoisted(() => ({ displays: {} }));
+// The page: its code, its one session, the displays that its drivers reach, and what its
+// braille engine is asked for.
+const page = vi.hoisted(() => ({ displays: {}, asked: [], hasBraille: true }));
 vi.mock('../../src/js/dot-display/dot-pad.js', () => ({
   createDotPad: ({ usb = false } = {}) => page.displays[usb ? 'dot-pad-usb' : 'dot-pad'],
 }));
 vi.mock('../../src/js/dot-display/monarch.js', () => ({ createMonarch: () => page.displays.monarch }));
+// Each cell has the number of its letter, so that the line can be read again.
+vi.mock('../../src/js/braille-translator.js', () => ({
+  translateText: async (...asked) => {
+    page.asked.push(asked);
+    if (!page.hasBraille) throw new Error('It did not load');
+    const letters = [...asked[0]];
+    const cellOf = (letter) => String.fromCharCode(0x2800 + (letter === ' ' ? 0 : letter.charCodeAt(0)));
+    return { braille: letters.map(cellOf).join(''), inputPos: letters.map((_, at) => at) };
+  },
+}));
 
 const ON = 'foreground';
 const OFF = 'ignore';
 const FEEL_KEY = 'openscad-forge-dot-display-feel';
-const GRID = { cols: 24, rows: 8, lineCells: 3, lineInPicture: false, minFeelMs: 0 };
+const GRID = { cols: 24, rows: 8, lineCells: 0, lineInPicture: false, minFeelMs: 0 };
 
 const INTRO = 'Feel the shapes on a braille dot display. Shapes that are On stand up on the pins.';
 const LIST = 'Your browser will show a list of displays. Press Tab, then Down Arrow, to hear them.';
@@ -45,7 +56,7 @@ async function loadPage() {
   vi.resetModules();
   const { dotDisplay, DotDisplayError } = await import('../../src/js/dot-display/session.js');
   const { isConnected, mountPanel } = await import('../../src/js/dot-display/panel.js');
-  Object.assign(page, { session: dotDisplay(), DotDisplayError, isConnected, mountPanel });
+  Object.assign(page, { session: dotDisplay(), DotDisplayError, isConnected, mountPanel, asked: [], hasBraille: true });
   page.displays = {
     'dot-pad': pretendDisplay('dot-pad', 'Dot Pad', Infinity),
     'dot-pad-usb': pretendDisplay('dot-pad-usb', 'Dot Pad', Infinity),
@@ -64,22 +75,26 @@ const since = () => Date.now() - start;
 /** A display whose pins need a second to move, and whose list waits for the person. */
 function pretendDisplay(id, name, pulses) {
   const listeners = {};
+  let line = [];
   const display = {
     id,
     name,
     pulses,
+    facts: GRID,
     isThere: true,
     /** Whether it answers when it is opened again. */
     isNear: true,
     sent: [],
     available: () => display.isThere,
     open: vi.fn(({ again = false } = {}) => {
-      if (!again) return new Promise((choose, refuse) => Object.assign(display, { choose: () => choose(GRID), refuse }));
-      return display.isNear ? Promise.resolve(GRID) : Promise.reject(new Error('It is out of reach'));
+      const { facts } = display;
+      if (!again) return new Promise((choose, refuse) => Object.assign(display, { choose: () => choose(facts), refuse }));
+      return display.isNear ? Promise.resolve(facts) : Promise.reject(new Error('It is out of reach'));
     }),
     send: vi.fn(async (frame, { whole }) => {
       if (!display.isNear) throw new Error('It is out of reach');
       display.sent.push(`${since()} ${read(frame)}${whole ? ' whole' : ''}`);
+      line = [...frame.line];
       await new Promise((done) => setTimeout(done, 1000));
     }),
     close: vi.fn(async () => {}),
@@ -95,6 +110,8 @@ function pretendDisplay(id, name, pulses) {
     },
     /** What the pins show now. */
     now: () => display.sent.at(-1)?.split(' ').slice(1).join(' ').replace(' whole', ''),
+    /** What the line of braille says now. */
+    line: () => String.fromCharCode(...line.map((cell) => cell || 32)),
   };
   return display;
 }
@@ -784,6 +801,114 @@ describe('the buttons that find a shape and a place', () => {
   });
 });
 
+describe('the line of braille on a display', () => {
+  const CONNECTED = 'Dot Pad connected. 1 shape is up. Lift your hands each time the pins move.';
+
+  /** An editor on a display that has room for every sentence. With one shape there is no crowd. */
+  async function onLine() {
+    const display = page.displays['dot-pad'];
+    display.facts = { ...GRID, lineCells: 200 };
+    const editor = edit({ roles: [ON, OFF, OFF] });
+    editor.press(PAD);
+    display.choose();
+    await run(5000);
+    return { ...editor, display };
+  }
+
+  it('has what is said of the display and by the section\'s buttons, in the same words', async () => {
+    const { said, press, display } = await onLine();
+    const both = () => [said.at(-1), display.line()];
+    expect(both()).toEqual([CONNECTED, CONNECTED]);
+    for (const [name, sentence] of [
+      ['Redraw the pins', 'Pins redrawn.'],
+      ['Where am I', 'No shape yet. Height: All shapes. The whole drawing.'],
+      ['Overview', 'The whole drawing.'],
+    ]) {
+      press(name);
+      await run(5000);
+      expect(both()).toEqual([sentence, sentence]);
+    }
+    display.lose();
+    display.isNear = true;
+    await run(5000);
+    expect(said.at(-2)).toBe('The Dot Pad stopped answering. Trying again.');
+    expect(both()).toEqual(['Dot Pad connected again.', 'Dot Pad connected again.']);
+  });
+
+  it('has the shape that a person is on, and what the editor says by itself', async () => {
+    const { list, panel, come, said, display } = await onLine();
+    come(0);
+    await run(5000);
+    expect(display.line()).toBe(`Square 1, ${ON}.`);
+    list.rows[0].role = OFF;
+    panel.onPictureState('role', [0], 'Square 1 set to Off.');
+    await run(5000);
+    expect(display.line()).toBe('Square 1 set to Off.');
+    panel.onSaid('Undone: Square 1 set to Off.');
+    await run(5000);
+    expect(display.line()).toBe('Undone: Square 1 set to Off.');
+    expect(said).toEqual(['Connecting to the Dot Pad.', CONNECTED]);
+    // With the editor closed there is nobody to tell.
+    panel.close();
+    expect(() => panel.onSaid('Nothing to undo.')).not.toThrow();
+  });
+
+  it('goes on to its next part with a key of the display', async () => {
+    const display = page.displays['dot-pad'];
+    display.facts = { ...GRID, lineCells: 20 };
+    const editor = edit();
+    await editor.connect();
+    expect(display.line()).toBe('Dot Pad connected. 3');
+    display.press('dot2', 'dot3', 'dot4', 'dot5');
+    await run(1000);
+    expect(display.line()).toBe('shapes are up. Lift');
+    expect(editor.said).toEqual([]);
+  });
+
+  it('is English braille without contractions, with its capitals', async () => {
+    await onLine();
+    expect(page.asked.at(-1)).toEqual([CONNECTED, 'en-ueb-g1.ctb', { preserveCaps: true }]);
+  });
+
+  it('has its braille on the way when a person connects, and not before', async () => {
+    const editor = edit();
+    editor.press(SHOW);
+    editor.come(1);
+    editor.press('Where am I');
+    await run(5000);
+    expect(page.asked).toEqual([]);
+    editor.press(PAD);
+    expect(page.asked).toEqual([['', 'en-ueb-g1.ctb', { preserveCaps: true }]]);
+  });
+
+  it('asks for no words on a display without one', async () => {
+    const editor = edit();
+    await editor.connect();
+    editor.come(1);
+    editor.press('Where am I');
+    await run(5000);
+    expect(editor.said.at(-1)).toMatch(/^Square 2, /);
+    expect(page.asked.filter(([text]) => text)).toEqual([]);
+  });
+
+  it('is told once when its braille does not load, and the pins do not wait for it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    page.hasBraille = false;
+    const { said, display } = await onLine();
+    expect(said).toEqual([
+      'Connecting to the Dot Pad.',
+      CONNECTED,
+      `${CONNECTED} The braille line could not be made. The shapes still show.`,
+    ]);
+    expect(display.now()).toBe('1');
+    expect(display.line()).toBe('');
+    expect(log.mock.calls.map(([text]) => text)).toEqual([
+      '[DotDisplay] The braille did not load yet:',
+      '[DotDisplay] The braille line could not be made:',
+    ]);
+  });
+});
+
 describe('an editor that opens and closes', () => {
   it('has the pins only while it is open', async () => {
     const editor = edit({ roles: [ON, OFF, ON], isOpen: false });
@@ -794,6 +919,7 @@ describe('an editor that opens and closes', () => {
     expect(page.displays['dot-pad'].sent).toEqual([]);
     expect(editor.panel.onPictureState('walk', [1])).toBeNull();
     expect(editor.panel.onPictureMove('in')).toBeNull();
+    expect(() => editor.panel.onSaid('Nothing to undo.')).not.toThrow();
     editor.panel.open();
     await run(5000);
     expect(page.displays['dot-pad'].now()).toBe('1 3');

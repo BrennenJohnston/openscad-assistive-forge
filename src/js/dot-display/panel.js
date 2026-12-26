@@ -8,12 +8,14 @@
  * @license GPL-3.0-or-later
  */
 
+import { translateText } from '../braille-translator.js';
 import { setBusy } from '../focus-trap.js';
 import {
   safeGetItem,
   safeSetItem,
   STORAGE_KEY_DOT_DISPLAY_FEEL,
 } from '../storage-keys.js';
+import { createBrailleLine } from './braille-line.js';
 import { createDotPad } from './dot-pad.js';
 import { createFollower } from './follow.js';
 import { createMonarch } from './monarch.js';
@@ -38,6 +40,10 @@ let made = 0;
 
 /** Whether the page has a display, or is about to have one. */
 export const isConnected = () => dotDisplay().state.status !== 'off';
+
+/** English braille without contractions, so that whoever reads braille can read it. */
+const translate = (text) =>
+  translateText(text, 'en-ueb-g1.ctb', { preserveCaps: true });
 
 function feelChosen() {
   const ms = Number(safeGetItem(STORAGE_KEY_DOT_DISPLAY_FEEL));
@@ -78,6 +84,7 @@ function makeButton(textContent, action, press) {
 export function mountPanel({ host, workspace, say, undo }) {
   const session = dotDisplay();
   const pictures = createPictures();
+  const braille = createBrailleLine({ translate });
   const uid = ++made;
   let { status } = session.state;
 
@@ -94,6 +101,11 @@ export function mountPanel({ host, workspace, say, undo }) {
     // At once, because a browser shows its list only just after a press.
     const connecting = session.connect(driver);
     say(S.connecting(driver.name));
+    // So that the first picture has its words: braille takes a moment to load. The line
+    // tries again, and tells the person when it cannot be made.
+    translate('').catch((error) =>
+      console.error('[DotDisplay] The braille did not load yet:', error)
+    );
     try {
       await connecting;
       // Every editor may be closed by now, with an old picture still on the pins.
@@ -160,7 +172,7 @@ export function mountPanel({ host, workspace, say, undo }) {
   );
   const redrawButton = makeButton(S.redraw, 'dot-redraw', () => {
     session.redraw();
-    say(S.redrawn);
+    follower.tell(S.redrawn);
   });
   const goButton = makeButton(S.goToShape, 'dot-go', () =>
     follower.goToShape()
@@ -308,16 +320,15 @@ export function mountPanel({ host, workspace, say, undo }) {
     status = now;
     render();
     if (now === before) return;
-    if (now === 'lost') say(S.lost(name));
-    if (now === 'ready' && before === 'lost') say(S.back(name));
+    const { tell } = follower;
+    if (now === 'lost') tell(S.lost(name));
+    if (now === 'ready' && before === 'lost') tell(S.back(name));
     if (now === 'ready' && before === 'connecting') {
-      const news = follower.news();
-      const sentence = S.connected(name, follower.upCount());
-      say(news ? `${sentence} ${news}` : sentence);
+      tell(S.connected(name, follower.upCount()), follower.news());
     }
     // Why it did not connect is said where it was to be connected.
     if (now === 'off' && before !== 'connecting') {
-      say(reason ? S.gaveUp(name) : S.disconnected(name));
+      tell(reason ? S.gaveUp(name) : S.disconnected(name));
     }
   }
 
@@ -329,6 +340,7 @@ export function mountPanel({ host, workspace, say, undo }) {
       workspace,
       session,
       pictures,
+      braille,
       say,
       words: S,
       undo,
@@ -365,9 +377,10 @@ export function mountPanel({ host, workspace, say, undo }) {
   render();
 
   return {
-    onPictureState: (reason, rows) =>
-      follower?.onPictureState(reason, rows) ?? null,
+    onPictureState: (reason, rows, said) =>
+      follower?.onPictureState(reason, rows, said) ?? null,
     onPictureMove: (kind) => follower?.onPictureMove(kind) ?? null,
+    onSaid: (sentence) => follower?.onSaid(sentence),
 
     open() {
       if (panels.includes(panel)) return;

@@ -5725,6 +5725,67 @@ describe('a host that follows the shapes', () => {
       ws.destroy();
     });
 
+    it('what the list says of it by itself, word for word, and nothing when it says nothing', () => {
+      const said = [];
+      const onPictureState = (reason, rows, words) => {
+        if (reason !== 'rows') said.push([reason, words]);
+      };
+      const { ws } = hostOf({}, { onPictureState });
+      let heard = listenTo(ws);
+      ws.chooseRow(2);
+      ws.chooseRow(0, { toggle: true });
+      key(row(ws, 0), 'a', { ctrlKey: true });
+      expect(said).toEqual(heard().map((words) => ['select', words]));
+      expect(said[2][1]).toBe('All 4 shapes selected.');
+      expect(said).toHaveLength(3);
+      // The shape's own control has said it, or nobody has asked for a word.
+      said.length = 0;
+      ws.setSelectedIndices([]);
+      setRole(ws, 1, 'ignore');
+      expect(said).toEqual([
+        ['select', ''],
+        ['role', ''],
+      ]);
+      said.length = 0;
+      heard = listenTo(ws);
+      key(row(ws, 1), 'Delete');
+      ws.setSelectedIndices([0, 1, 2]);
+      setRole(ws, 1, 'hole');
+      expect(said).toEqual([
+        ['role', heard()[0]],
+        ['select', ''],
+        ['role', '3 shapes set to Cut out.'],
+      ]);
+      expect(heard()).toHaveLength(2);
+      ws.destroy();
+    });
+
+    it('what the list says of a layer', () => {
+      const { svgString: svg, analysis } = makeNestedAnalysis(3);
+      const said = [];
+      const onPictureState = (reason, rows, words) => {
+        if (reason === 'layer') said.push(words);
+        return 'Extra.';
+      };
+      const { ws } = hostOf({}, { svg, analysis, layersEnabled: true, onPictureState });
+      const heard = listenTo(ws);
+      setLayer(ws, 1, 2);
+      ws.setSelectedIndices([0, 1]);
+      setChoice(ws, 0, 'hole');
+      expect(said).toEqual(['', '2 shapes set to Cut out.']);
+      expect(heard()).toEqual(['Extra.', '2 shapes set to Cut out. Extra.']);
+      ws.destroy();
+    });
+
+    it('no words of a selection that the host counts itself', () => {
+      const said = [];
+      const onPictureState = (reason, rows, words) => reason === 'select' && said.push(words);
+      const { ws } = hostOf({}, { onPictureState, onSelectionChange: () => true });
+      ws.chooseRow(2);
+      expect(said).toEqual(['']);
+      ws.destroy();
+    });
+
     it('to look at the rows again after everything that changes them', () => {
       const seen = [];
       let ws = null;

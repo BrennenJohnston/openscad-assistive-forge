@@ -1454,10 +1454,12 @@ export function createSvgPrepWorkspace(containerEl) {
    *
    * @param {'focus'|'walk'|'select'|'role'|'layer'|'view'|'rows'} reason
    * @param {number[]} [rows]
+   * @param {string} [said] - What this list says of a selection, a role or a
+   *   layer by itself
    * @returns {string|null|undefined} One more sentence, for role, layer and walk
    */
-  const tellHost = (reason, rows = []) =>
-    hostHooks.onPictureState?.(reason, rows);
+  const tellHost = (reason, rows = [], said) =>
+    hostHooks.onPictureState?.(reason, rows, said);
 
   // ARIA live region for role-change and preview announcements: the
   // workspace's one voice for what a press did. A polite region reads its own
@@ -3272,8 +3274,9 @@ export function createSvgPrepWorkspace(containerEl) {
     renderSelection();
     const told =
       hostHooks.onSelectionChange?.([...selected], { say, row }) === true;
-    tellHost('select', [...selected]);
-    if (say && !told) liveRegion.textContent = sentence || selectionSentence();
+    const words = say && !told ? sentence || selectionSentence() : '';
+    tellHost('select', [...selected], words);
+    if (words) liveRegion.textContent = words;
   }
 
   function clearSelection() {
@@ -3448,7 +3451,7 @@ export function createSvgPrepWorkspace(containerEl) {
           ? `${rowName(rows[0])} set to ${word}.`
           : `${rows.length} shapes set to ${word}.`;
     }
-    sayChange(sentence, tell && tellHost('role', rows));
+    sayChange(sentence, tell && tellHost('role', rows, sentence));
     return rows.length;
   }
 
@@ -3546,10 +3549,9 @@ export function createSvgPrepWorkspace(containerEl) {
         if (item) syncRow(item, i);
       }
     });
-    sayChange(
-      rows.length > 1 ? `${rows.length} shapes set to ${rowWord(idx)}.` : '',
-      tellHost('layer', rows)
-    );
+    const sentence =
+      rows.length > 1 ? `${rows.length} shapes set to ${rowWord(idx)}.` : '';
+    sayChange(sentence, tellHost('layer', rows, sentence));
   }
 
   /** A row of the list, by its number. */
