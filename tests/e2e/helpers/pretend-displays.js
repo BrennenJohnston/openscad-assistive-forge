@@ -66,6 +66,29 @@ function putDotPad() {
     }
   }
 
+  // Its keys by the dots they stand for: the message that tells of each, and its two bytes.
+  const KEYS = {
+    1: [0x0332, 0x40, 0],
+    2: [0x0332, 0x80, 0],
+    3: [0x0312, 0, 0x04],
+    4: [0x0332, 0x20, 0],
+    5: [0x0332, 0x10, 0],
+    6: [0x0312, 0, 0x02],
+  };
+  /** The keys for these dots are down now. Each of its two groups that has changed tells so. */
+  let down = { 0x0332: [0, 0], 0x0312: [0, 0] };
+  kept.hold = (dots) => {
+    const next = { 0x0332: [0, 0], 0x0312: [0, 0] };
+    for (const dot of dots) {
+      const [group, first, second] = KEYS[dot];
+      next[group] = [next[group][0] | first, next[group][1] | second];
+    }
+    for (const group of [0x0332, 0x0312]) {
+      if (String(next[group]) !== String(down[group])) answer(1, 0, group, [...next[group], 0, 0]);
+    }
+    down = next;
+  };
+
   const gatt = { connected: false };
   let isBusy = false;
   const channel = (uuid, properties, hear) => {
@@ -179,6 +202,12 @@ function putMonarch() {
     },
   };
 
+  /** The keys for these dots are down now. Dot 1 is the lowest bit. */
+  kept.hold = (dots) => {
+    const bits = [...dots].reduce((all, dot) => all | (1 << (dot - 1)), 0);
+    device.oninputreport?.({ reportId: 0x20, data: new DataView(Uint8Array.of(bits, 0, 0).buffer), device });
+  };
+
   const hid = new EventTarget();
   const allowed = () => (sessionStorage.getItem(ALLOWED) ? [device] : []);
   hid.getDevices = async () => allowed();
@@ -224,6 +253,13 @@ const inPage = (page, name) => ({
       return { isOpen, lists, bad };
     }, name),
   drop: () => page.evaluate((key) => window[key].drop(), name),
+  /** Presses the keys for these dots one after the other, and lets go of them the same way. */
+  press: async (dots) => {
+    for (let n = 1; n <= dots.length; n++)
+      await page.evaluate(([key, now]) => window[key].hold(now), [name, dots.slice(0, n)]);
+    for (let n = 1; n <= dots.length; n++)
+      await page.evaluate(([key, now]) => window[key].hold(now), [name, dots.slice(n)]);
+  },
 });
 
 /** @param {import('@playwright/test').Page} page */

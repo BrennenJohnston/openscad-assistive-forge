@@ -84,6 +84,11 @@ function pretendDisplay(id, name, pulses) {
     }),
     close: vi.fn(async () => {}),
     on: (event, fn) => (listeners[event] = fn),
+    /** Presses keys together, and lets go of them. */
+    press: (...keys) => {
+      listeners.keys(keys);
+      listeners.keys([]);
+    },
     lose: () => {
       display.isNear = false;
       listeners.lost();
@@ -116,11 +121,11 @@ function pretendList(roles) {
 }
 
 /** An editor with the section in it, open unless it is said otherwise. */
-function edit({ roles = [ON, ON, ON], isOpen = true } = {}) {
+function edit({ roles = [ON, ON, ON], isOpen = true, undo } = {}) {
   const host = document.body.appendChild(document.createElement('div'));
   const list = pretendList(roles);
   const said = [];
-  const panel = page.mountPanel({ host, workspace: list, say: (sentence) => said.push(sentence) });
+  const panel = page.mountPanel({ host, workspace: list, say: (sentence) => said.push(sentence), undo });
   if (isOpen) panel.open();
   const isShown = (element) => !element.closest('[hidden]');
   const button = (name) => [...host.querySelectorAll('button')].find((one) => one.textContent === name && isShown(one));
@@ -428,7 +433,7 @@ describe('while a display is connected', () => {
     expect(editor.said).toEqual([]);
   });
 
-  it('Move again moves a shape that has come to rest', async () => {
+  it('Move again moves a shape that has come to rest, and says so', async () => {
     const editor = edit();
     const monarch = await editor.connect(MONARCH, page.displays.monarch);
     editor.come(1);
@@ -437,7 +442,32 @@ describe('while a display is connected', () => {
     editor.press('Move again');
     await run(60_000);
     expect(monarch.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 3', '1 2 3', '1 3', '1 2 3', '1 3', '1 2 3', '1 2 3']);
-    expect(editor.said).toEqual([]);
+    expect(editor.said).toEqual(['Moving again.']);
+  });
+
+  it('Move again raises a shape that has just been turned Off, and says it when there is none to move', async () => {
+    const editor = edit({ roles: [ON, OFF, ON] });
+    const pad = await editor.connect();
+    editor.press('Move again');
+    expect(editor.said).toEqual(['No shape yet. Choose one in Shapes first.']);
+    editor.come(1);
+    editor.panel.onPictureState('role', [1]);
+    await run(5000);
+    pad.sent.length = 0;
+    editor.press('Move again');
+    await run(60_000);
+    expect(pad.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 2 3', '1 3', '1 2 3', '1 3', '1 2 3', '1 3']);
+    expect(editor.said.at(-1)).toBe('Moving again.');
+  });
+
+  it('a key of the display is heard, and Undo is the editor\'s own', async () => {
+    const undo = vi.fn();
+    const editor = edit({ undo });
+    const pad = await editor.connect();
+    pad.press('dot1', 'dot3', 'dot5', 'dot6');
+    expect(undo).toHaveBeenCalledTimes(1);
+    pad.press('dot1', 'dot2', 'dot3', 'dot5');
+    expect(editor.said).toEqual(['Pins redrawn.']);
   });
 
   it('Redraw the pins sends every pin once more, and says so', async () => {

@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { COMMANDS } from '../../src/js/dot-display/commands.js';
 import { createFollower } from '../../src/js/dot-display/follow.js';
 import { createPictures } from '../../src/js/dot-display/pictures.js';
 import { createSession } from '../../src/js/dot-display/session.js';
@@ -81,6 +82,13 @@ function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {})
     close: async () => {},
     on: (event, fn) => (listeners[event] = fn),
     lose: () => listeners.lost(),
+    /** These of its keys are down now, by the names that a driver gives. */
+    hold: (...keys) => listeners.keys(keys),
+    /** Presses keys together, and lets go of them. */
+    press(...keys) {
+      listeners.keys(keys);
+      listeners.keys([]);
+    },
   };
 }
 
@@ -2782,6 +2790,579 @@ describe('any key', () => {
   });
 });
 
+describe('the keys of a display', () => {
+  const command = (id) => COMMANDS.find((one) => one.id === id);
+  const withoutViews = (pictureState) => () => ({ ...pictureState(), natural: null, view: null });
+  const dotsOf = ({ dots }) => [...dots].map((dot) => `dot${dot}`);
+  /** Every way to ask for a command: its dots, and the key that a Monarch has for it. */
+  const waysTo = ({ dots, monarch }) => [dots && dotsOf({ dots }), monarch && [monarch]].filter(Boolean);
+
+  /** What the editor does of itself, as far as the follower needs it, and all it was asked. */
+  function withEditor(list, asked) {
+    const heard = (name, act = () => {}) => (...given) => {
+      asked.push([name, ...given]);
+      return act(...given);
+    };
+    const goTo = (row) => {
+      if (list.rows[row]) list.tell('walk', [row]);
+      return !!list.rows[row];
+    };
+    const steps = { left: -1, right: 1, up: -3, down: 3 };
+    list.walkBy = heard('walkBy', (by, from) => goTo(from === null ? 0 : from + by));
+    list.walkToward = heard('walkToward', (way, from) => goTo(from === null ? 0 : from + steps[way]));
+    list.setRole = heard('setRole', (rows, role) => {
+      rows.forEach((row) => (list.rows[row].role = role));
+      list.tell('rows', []);
+      list.tell('role', rows);
+    });
+    ['panLeft', 'panRight', 'panUp', 'panDown', 'zoomIn', 'zoomOut', 'fit'].forEach(
+      (name) => (list.picture[name] = heard(name))
+    );
+  }
+
+  /** An editor on a display with keys, some time after a person came to a shape, or to none. */
+  async function atKeys({ row = 1, prepare = () => {}, ...more } = {}) {
+    const asked = [];
+    const undo = vi.fn();
+    const at = await visit({
+      undo,
+      prepare(list) {
+        withEditor(list, asked);
+        prepare(list);
+      },
+      ...more,
+    });
+    if (row !== null) at.come(row);
+    await run(A_WHILE);
+    at.fromNow();
+    const press = (id) => at.display.press(...waysTo(command(id))[0]);
+    return { ...at, asked, undo, press };
+  }
+
+  it.each([
+    ['previous', ['walkBy', -1, 1]],
+    ['next', ['walkBy', 1, 1]],
+    ['shapeLeft', ['walkToward', 'left', 1]],
+    ['shapeRight', ['walkToward', 'right', 1]],
+    ['shapeUp', ['walkToward', 'up', 1]],
+    ['shapeDown', ['walkToward', 'down', 1]],
+    ['left', ['panLeft']],
+    ['right', ['panRight']],
+    ['up', ['panUp']],
+    ['down', ['panDown']],
+    ['in', ['zoomIn']],
+    ['out', ['zoomOut']],
+    ['fit', ['fit']],
+    ['toggle', ['setRole', [1], OFF, { announce: true }]],
+  ])('%s goes to the editor, from every key that means it', async (id, call) => {
+    for (const keys of waysTo(command(id))) {
+      const at = await atKeys();
+      at.display.press(...keys);
+      expect(at.asked).toEqual([call]);
+      expect(at.undo).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ['higher', ['Solid parts. 3 shapes.']],
+    ['lower', ['All shapes. 3 shapes.']],
+    ['redraw', ['Pins redrawn.']],
+    ['goTo', ['Moved to show Square 2. The whole drawing.']],
+    ['overview', ['The whole drawing.']],
+    ['where', [`Square 2, ${ON}. Height: All shapes. The whole drawing.`]],
+    ['undo', []],
+    ['nextPart', []],
+  ])('%s is done here, from every key that means it', async (id, said) => {
+    for (const keys of waysTo(command(id))) {
+      const at = await atKeys();
+      at.display.press(...keys);
+      expect(at.said).toEqual(said);
+      expect(at.asked).toEqual([]);
+      expect(at.undo).toHaveBeenCalledTimes(id === 'undo' ? 1 : 0);
+    }
+  });
+
+  it('has something to do for each command, and each is tried here', () => {
+    expect(COMMANDS).toHaveLength(14 + 8 + 1);
+  });
+
+  it('a set runs once, when the last key is up', async () => {
+    const at = await atKeys();
+    for (const held of [['dot1'], ['dot1', 'dot3'], ['dot1', 'dot3', 'dot6'], ['dot6']]) at.display.hold(...held);
+    await run(10_000);
+    expect(at.said).toEqual([]);
+    at.display.hold();
+    expect(at.said).toEqual(['Solid parts. 3 shapes.']);
+  });
+
+  it('a key that was down when the display was disconnected is no part of a set on the next one', async () => {
+    const at = await atKeys();
+    at.display.hold('dot4');
+    at.session.disconnect();
+    await run(5000);
+    await at.session.connect(at.display);
+    await run(5000);
+    at.display.press('dot5', 'dot6');
+    expect(at.asked).toEqual([['zoomIn']]);
+  });
+
+  it('knows the heights at once, in an editor that has just opened', async () => {
+    const prepare = (list) => (list.layerWords = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up']);
+    const { session, display, list, said, follower } = await visit({ prepare });
+    follower.close();
+    createFollower({ workspace: list, session, pictures: createPictures(), say: (sentence) => said.push(sentence), words: WORDS });
+    display.press('dot1', 'dot3', 'dot6');
+    expect(said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.']);
+  });
+
+  it('sends the present picture whole for Redraw', async () => {
+    const at = await atKeys({ pulses: 3 });
+    at.press('redraw');
+    await run(5000);
+    expect(at.display.sent).toEqual(['0 1 (2) 3 whole']);
+  });
+
+  describe('a walk', () => {
+    it('says so when there is no shape that way', async () => {
+      const at = await atKeys({ row: 2 });
+      for (const id of ['next', 'shapeRight']) at.press(id);
+      expect(at.said).toEqual(['No shape that way.', 'No shape that way.']);
+      at.press('previous');
+      expect(at.said).toHaveLength(2);
+      expect(at.asked.at(-1)).toEqual(['walkBy', -1, 2]);
+    });
+
+    it('goes from the shape itself when a row above it has gone, and from none when it has gone itself', async () => {
+      const at = await atKeys({ row: 1 });
+      at.list.rows.shift();
+      at.press('next');
+      expect(at.asked).toEqual([['walkBy', 1, 0]]);
+      at.list.rows.pop();
+      at.press('next');
+      expect(at.asked.at(-1)).toEqual(['walkBy', 1, null]);
+    });
+
+    it('begins at the first one when the person is on none', async () => {
+      const at = await atKeys({ row: null });
+      at.press('previous');
+      at.press('shapeDown');
+      expect(at.asked).toEqual([
+        ['walkBy', -1, null],
+        ['walkToward', 'down', 0],
+      ]);
+    });
+
+    it('ends at the last one when they come faster than the pins move', async () => {
+      const at = await atKeys({ row: 0, pulses: 3 });
+      at.press('next');
+      await run(50);
+      at.press('next');
+      await run(A_WHILE);
+      expect(at.display.last()).toBe('1 2 (3)');
+    });
+  });
+
+  describe('On and Off', () => {
+    it.each([
+      ['On', ON],
+      ['Cut out', CUT],
+    ])('turns a shape Off, and back to %s', async (_, role) => {
+      const at = await atKeys({ roles: [ON, role, ON] });
+      at.press('toggle');
+      await run(5000);
+      expect(at.display.last()).toBe('1 - 3 whole');
+      at.press('toggle');
+      expect(at.asked).toEqual([
+        ['setRole', [1], OFF, { announce: true }],
+        ['setRole', [1], role, { announce: true }],
+      ]);
+      expect(at.said).toEqual([]);
+    });
+
+    it('turns one that was Off before to On', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON] });
+      at.press('toggle');
+      expect(at.asked).toEqual([['setRole', [1], ON, { announce: true }]]);
+    });
+
+    it('goes back to what a shape was last, whoever turned it Off', async () => {
+      const at = await atKeys({ roles: [ON, CUT, ON] });
+      at.list.setRole([1], OFF);
+      at.press('toggle');
+      expect(at.list.rows[1].role).toBe(CUT);
+      at.list.setRole([1], ON);
+      at.list.setRole([1], OFF);
+      at.press('toggle');
+      expect(at.list.rows[1].role).toBe(ON);
+    });
+
+    it('knows what a shape was before a display was connected', async () => {
+      const at = await visit({ isConnected: false, roles: [ON, CUT, ON], undo: vi.fn(), prepare: (list) => withEditor(list, []) });
+      await run(1000);
+      at.come(1);
+      at.list.setRole([1], OFF);
+      await run(1000);
+      await at.session.connect(at.display);
+      await run(5000);
+      at.display.press('dot4', 'dot5', 'dot6');
+      expect(at.list.rows[1].role).toBe(CUT);
+    });
+
+    it('knows what a shape was a moment ago, when Undo has just brought it back', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON] });
+      at.putBack(1, CUT);
+      at.press('toggle');
+      at.press('toggle');
+      expect(at.list.rows[1].role).toBe(CUT);
+    });
+
+    it('keeps what a shape was by the shape and not by its row', async () => {
+      const at = await atKeys({ row: 2, roles: [ON, ON, CUT] });
+      at.press('toggle');
+      at.list.rows.shift();
+      at.press('toggle');
+      at.come(0);
+      at.press('toggle');
+      at.press('toggle');
+      expect(at.asked.map(([, rows, role]) => [rows, role])).toEqual([
+        [[2], OFF],
+        [[1], CUT],
+        [[0], OFF],
+        [[0], ON],
+      ]);
+    });
+
+    it('turns several Off when any of them is not, and all of them back', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON] });
+      at.select(0, 1, 2);
+      at.press('toggle');
+      at.press('toggle');
+      expect(at.asked).toEqual([
+        ['setRole', [0, 1, 2], OFF, { announce: true }],
+        ['setRole', [0, 1, 2], ON, { announce: true }],
+      ]);
+    });
+
+    it('gives each of several what it was, and says it in one message', async () => {
+      const at = await atKeys({ roles: [ON, CUT, ON] });
+      at.select(0, 1, 2);
+      at.press('toggle');
+      at.said.length = 0;
+      at.press('toggle');
+      expect(at.asked.slice(1)).toEqual([
+        ['setRole', [0, 2], ON, { announce: false }],
+        ['setRole', [1], CUT, { announce: false }],
+      ]);
+      expect(at.list.rows.map(({ role }) => role)).toEqual([ON, CUT, ON]);
+      expect(at.said).toEqual(['3 shapes set to On or Cut out, as before.']);
+    });
+
+    it('leaves out what is not in the picture, and says it when there is no shape', async () => {
+      const at = await atKeys();
+      at.list.rows[2].isLeftOut = true;
+      at.select(1, 2);
+      at.press('toggle');
+      expect(at.asked).toEqual([['setRole', [1], OFF, { announce: true }]]);
+      const other = await atKeys({ row: null });
+      other.press('toggle');
+      expect(other.asked).toEqual([]);
+      expect(other.said).toEqual(['No shape yet. Choose one in Shapes first.']);
+    });
+  });
+
+  describe('hold still or move again', () => {
+    it('holds a shape that moves, and lets it move again', async () => {
+      const at = await atKeys();
+      expect(at.session.state.moving).toBe(true);
+      at.press('hold');
+      expect(at.session.state).toMatchObject({ holding: true, moving: false });
+      await run(5000);
+      expect(at.display.last()).toBe('1 (2) 3');
+      const { length } = at.display.sent;
+      await run(A_WHILE);
+      expect(at.display.sent).toHaveLength(length);
+      at.press('hold');
+      expect(at.session.state.holding).toBe(false);
+      await run(1000);
+      expect(at.session.state.moving).toBe(true);
+      expect(at.said).toEqual(['Holding still.', 'Moving again.']);
+    });
+
+    it('moves a shape again that has come to rest', async () => {
+      const at = await atKeys({ pulses: 3 });
+      expect(at.session.state).toMatchObject({ holding: false, moving: false });
+      at.press('hold');
+      await run(A_WHILE);
+      expect(at.said).toEqual(['Moving again.']);
+      expect(at.display.sent).toHaveLength(7);
+    });
+
+    it('says why when nothing can move', async () => {
+      const none = await atKeys({ row: null });
+      none.press('hold');
+      expect(none.said).toEqual(['No shape yet. Choose one in Shapes first.']);
+
+      const all = await atKeys({ pulses: 3 });
+      all.select(0, 1, 2);
+      await run(5000);
+      all.said.length = 0;
+      all.press('hold');
+      expect(all.said).toEqual(['Every raised shape is selected, so the pins hold still.']);
+
+      // A moment after they were selected it is the first to say it, and the only one.
+      all.select(1);
+      await run(A_WHILE);
+      all.said.length = 0;
+      all.select(0, 1, 2);
+      all.press('hold');
+      await run(5000);
+      expect(all.said).toEqual(['Every raised shape is selected, so the pins hold still.']);
+
+      // Two squares in one place: each stands on the pins of the other.
+      const prepare = (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
+      const shared = await atKeys({ row: 3, prepare });
+      shared.press('hold');
+      expect(shared.said).toEqual(['Nothing to move here.']);
+    });
+
+    it('says that a shape is not at the height that shows', async () => {
+      const prepare = (list) => (list.layerWords = ['Layer 1', 'Layer 2, 1.6 mm up']);
+      const at = await atKeys({ prepare });
+      at.press('higher');
+      at.press('higher');
+      await run(5000);
+      at.said.length = 0;
+      at.press('hold');
+      expect(at.said).toEqual(['Moving again. Not at this height. It is on layer 1.']);
+    });
+
+    it('raises a shape that is Off three times, as when a person comes to it', async () => {
+      const at = await atKeys();
+      at.press('toggle');
+      await run(A_WHILE);
+      at.fromNow();
+      at.press('hold');
+      await run(A_WHILE);
+      expect(at.said).toEqual(['Moving again.']);
+      const [up, down] = ['1 2 3', '1 - 3'];
+      expect(at.display.sent).toEqual(turns(400, up, down, up, down, up, down));
+    });
+
+    it('moves a held shape once and holds on, when the section asks for it', async () => {
+      const at = await atKeys();
+      at.press('hold');
+      await run(5000);
+      at.fromNow();
+      at.follower.moveAgain();
+      await run(A_WHILE);
+      expect(at.session.state).toMatchObject({ holding: true, moving: false });
+      expect(at.display.sent).toEqual(turns(400, '1 - 3', '1 2 3', '1 (2) 3'));
+      expect(at.said).toEqual(['Moving again.']);
+      at.list.setRole([1], OFF);
+      await run(5000);
+      at.fromNow();
+      at.follower.moveAgain();
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual(turns(400, '1 2 3', '1 - 3'));
+    });
+
+    it('moves a held shape once that the person has only just come to', async () => {
+      const at = await atKeys();
+      at.press('hold');
+      await run(5000);
+      at.fromNow();
+      at.come(2);
+      at.follower.moveAgain();
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual(turns(400, '1 2 -', '1 2 3', '1 2 (3)'));
+    });
+
+    it('raises one that is Off when it has come into view, however soon a person asks', async () => {
+      const at = await atKeys({ row: 0, pulses: 3, roles: [ON, ON, OFF] });
+      at.move('in');
+      at.move('in');
+      await run(A_WHILE);
+      at.fromNow();
+      at.come(2);
+      at.press('hold');
+      await run(A_WHILE);
+      const [view, up, down] = at.display.pictures.slice(-7).map(String);
+      expect(at.display.sent).toHaveLength(7);
+      expect(at.display.pictures.slice(-7).map(String)).toEqual([view, up, down, up, down, up, down]);
+      expect(down).toBe(view);
+      expect(up).not.toBe(view);
+    });
+
+    it('only goes back from the overview when the section asks for it, and does nothing without pins', async () => {
+      const at = await atKeys();
+      at.move('in');
+      at.follower.overview();
+      await run(5000);
+      at.said.length = 0;
+      at.follower.moveAgain();
+      expect(at.said).toEqual(['Back where you were.']);
+      const none = await visit({ isConnected: false });
+      none.follower.moveAgain();
+      expect(none.said).toEqual([]);
+    });
+
+    it('lets everything move again after Hold still, whatever the person is on', async () => {
+      const at = await atKeys({ row: null });
+      at.session.hold(true);
+      at.press('hold');
+      expect(at.session.state.holding).toBe(false);
+    });
+  });
+
+  describe('while the keyboard is in the row of another shape', () => {
+    /** The person's keyboard is in the row of square 1, and the display's keys went to square 2. */
+    async function apart(more) {
+      const at = await atKeys({ row: 0, ...more });
+      at.press('next');
+      await run(A_WHILE);
+      at.fromNow();
+      return at;
+    }
+
+    it.each([
+      ['a change', (at) => at.set([0], OFF), ['0 - 2 3', '1000 - 2 3 whole']],
+      ['another layer', (at) => at.set([0], ON, 'layer'), turns(400, '- 2 3', '1 2 3', '- 2 3')],
+      ['a selection', (at) => at.select(0), turns(500, '- 2 3', '1 2 3', '- 2 3')],
+    ])('%s there comes to that shape', async (_, act, pictures) => {
+      const at = await apart();
+      expect(act(at)).toBeNull();
+      await run(8000);
+      expect(at.display.sent).toEqual(pictures);
+      at.press('next');
+      expect(at.asked.at(-1)).toEqual(['walkBy', 1, 0]);
+    });
+
+    it('several that are selected there move, and not the one that the display went to', async () => {
+      const at = await apart();
+      at.select(0, 2);
+      await run(4000);
+      expect(at.display.sent).toEqual(turns(500, '- 2 -', '1 2 3'));
+    });
+
+    it('a change of others leaves the person where the display went', async () => {
+      const at = await apart();
+      at.set([2], OFF);
+      at.press('next');
+      expect(at.asked.at(-1)).toEqual(['walkBy', 1, 1]);
+    });
+
+    it('it is found when a row above it has gone', async () => {
+      const at = await atKeys({ row: 1 });
+      at.press('next');
+      at.list.rows.shift();
+      at.set([0], OFF);
+      at.press('previous');
+      expect(at.asked.at(-1)).toEqual(['walkBy', -1, 0]);
+    });
+
+    it('a shape of several stays the person\'s own when a key changes them one role at a time', async () => {
+      const at = await apart({ roles: [ON, CUT, ON] });
+      at.select(0, 1, 2);
+      at.press('toggle');
+      at.press('toggle');
+      at.press('next');
+      expect(at.asked.at(-1)).toEqual(['walkBy', 1, 1]);
+    });
+
+    it('brings that shape into view, and says so', async () => {
+      const at = await atKeys({ row: 0 });
+      at.move('in');
+      at.move('in');
+      await run(5000);
+      at.press('next');
+      at.press('next');
+      await run(5000);
+      expect(at.set([0], CUT)).toBe('Moved to show it.');
+    });
+
+    it('is still so when the display goes over that row and on', async () => {
+      const at = await atKeys({ row: 1 });
+      ['previous', 'next', 'next'].forEach(at.press);
+      at.set([0], OFF);
+      at.press('previous');
+      expect(at.asked.at(-1)).toEqual(['walkBy', -1, 2]);
+      at.press('next');
+      at.set([1], OFF);
+      at.press('previous');
+      expect(at.asked.at(-1)).toEqual(['walkBy', -1, 1]);
+    });
+
+    it('is not so when there was no shape to go to', async () => {
+      const at = await atKeys({ row: 2 });
+      at.press('next');
+      at.tell('walk', [0]);
+      at.set([2], OFF);
+      at.press('next');
+      expect(at.asked.at(-1)).toEqual(['walkBy', 1, 0]);
+    });
+
+    it('is over when the keyboard goes to another row', async () => {
+      const at = await apart();
+      at.come(2);
+      at.set([0], OFF);
+      at.press('previous');
+      expect(at.asked.at(-1)).toEqual(['walkBy', -1, 2]);
+    });
+  });
+
+  it.each(COMMANDS.map(({ id }) => id))('%s only goes back while the overview shows', async (id) => {
+    const at = await atKeys();
+    at.move('in');
+    at.move('in');
+    await run(5000);
+    const { view } = at.list;
+    at.follower.overview();
+    await run(5000);
+    expect(at.list.view).not.toEqual(view);
+    at.said.length = 0;
+    at.press(id);
+    expect(at.said).toEqual(['Back where you were.']);
+    expect(at.list.view).toEqual(view);
+    expect(at.asked).toEqual([]);
+    expect(at.undo).not.toHaveBeenCalled();
+  });
+
+  it('that mean nothing go back from the overview as well, and do nothing otherwise', async () => {
+    const at = await atKeys();
+    at.move('in');
+    at.move('in');
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    at.display.press('space');
+    expect(at.said).toEqual(['Back where you were.']);
+    at.display.press('space');
+    at.display.press('dot1', 'dot7');
+    await run(5000);
+    expect(at.said).toHaveLength(1);
+    expect(at.asked).toEqual([]);
+  });
+
+  it.each([
+    ['without a view', (list) => (list.pictureState = vi.fn(withoutViews(list.pictureState)))],
+    ['without a shape', (list) => (list.rows = [])],
+  ])('say that the whole drawing is there when a drawing %s cannot move', async (_, prepare) => {
+    const at = await atKeys({ row: null, prepare });
+    const moves = ['left', 'right', 'up', 'down', 'in', 'out', 'fit'];
+    moves.forEach(at.press);
+    expect(at.said).toEqual(moves.map(() => WORDS.whole));
+    expect(at.asked).toEqual([]);
+  });
+
+  it('do nothing in an editor that has closed', async () => {
+    const at = await atKeys();
+    at.follower.close();
+    COMMANDS.forEach(({ id }) => at.press(id));
+    expect(at.asked).toEqual([]);
+    expect(at.said).toEqual([]);
+  });
+});
+
 describe('paths that nobody can measure', () => {
   it.each([
     ['wider than a number can be', 'M-1.7e308 0 h1e308 v5 Z M1.7e308 0 h-1e308 v5 Z'],
@@ -2874,7 +3455,8 @@ describe('with the real shape list', () => {
     await session.connect(display);
     const pictures = countedPictures();
     const said = [];
-    follower = createFollower({ workspace, session, pictures, say: (sentence) => said.push(sentence), words: WORDS });
+    const undo = vi.fn(() => workspace.undo());
+    follower = createFollower({ workspace, session, pictures, say: (sentence) => said.push(sentence), words: WORDS, undo });
     await run(5000);
     expect(display.last()).toBe('1 2 3 4 whole');
     const fromNow = () => {
@@ -2890,7 +3472,7 @@ describe('with the real shape list', () => {
       radio.checked = true;
       radio.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    return { workspace, display, pictures, said, row, set, fromNow };
+    return { workspace, display, pictures, said, row, set, fromNow, undo };
   }
 
   it('Off lowers a shape for good, and Undo brings it back with one new picture', async () => {
@@ -2908,6 +3490,42 @@ describe('with the real shape list', () => {
     expect(pictures.pulsePair).toHaveBeenCalledTimes(1);
     await run(4000);
     expect(display.last()).toBe('1 - 3 4');
+    workspace.destroy();
+  });
+
+  it('a key of the display changes a shape, Undo takes it back, and the keyboard stays where it is', async () => {
+    const { workspace, display, row, set, undo } = await opened();
+    const roleOf = (i) => workspace.pictureState().shapes[i].role;
+    set(1, CUT);
+    row(1).focus();
+    const { activeElement } = document;
+    await run(5000);
+    display.press('dot4', 'dot5', 'dot6');
+    expect(roleOf(1)).toBe(OFF);
+    display.press('dot4', 'dot5', 'dot6');
+    expect(roleOf(1)).toBe(CUT);
+    display.press('dot1', 'dot3', 'dot5', 'dot6');
+    expect(roleOf(1)).toBe(OFF);
+    display.press('dot1', 'dot3', 'dot5', 'dot6');
+    expect(roleOf(1)).toBe(CUT);
+    expect(undo).toHaveBeenCalledTimes(2);
+    for (const { dots, monarch } of COMMANDS) {
+      display.press(...(dots ? [...dots].map((dot) => `dot${dot}`) : [monarch]));
+      await run(1000);
+      expect(document.activeElement).toBe(activeElement);
+    }
+    workspace.destroy();
+  });
+
+  it('a change in the row that has the keyboard comes back to its shape', async () => {
+    const { workspace, display, row, set, fromNow } = await opened();
+    row(1).focus();
+    display.press('dot4');
+    await run(5000);
+    fromNow();
+    set(1, OFF);
+    await run(30_000);
+    expect(display.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 - 3 4', '1 - 3 4 whole']);
     workspace.destroy();
   });
 

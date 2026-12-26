@@ -1366,7 +1366,7 @@ export function createDrawingEditor({
     }
     if (!dots) {
       const { details, content: host } = sections.dots;
-      dots = dotDisplay.mountPanel({ host, workspace, say: sayAnew });
+      dots = dotDisplay.mountPanel({ host, workspace, say: sayAnew, undo });
       // Connected in the editor before this one, whose section stood open.
       if (dotDisplay.isConnected()) details.open = true;
     }

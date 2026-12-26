@@ -147,6 +147,21 @@ describe('the code of the display', () => {
     expect(status()).toBe('Dot Pad connected.');
   });
 
+  it('takes back a change with the Undo of this editor, which says what it was', async () => {
+    await loadPage();
+    openOn(make());
+    await openSection();
+    const { workspace, undo } = mounted[0].parts;
+    const roles = () => workspace.pictureState().shapes.map(({ role }) => role);
+    workspace.setRole([1], 'ignore');
+    expect(roles()).toEqual(['foreground', 'ignore', 'foreground']);
+    undo();
+    expect(roles()).toEqual(['foreground', 'foreground', 'foreground']);
+    expect(status()).toMatch(/^Undone: .+ set to Off\.$/);
+    undo();
+    expect(status()).toBe('Nothing to undo.');
+  });
+
   it('has the same answer heard again when a key is pressed again', async () => {
     await loadPage();
     const announce = vi.fn();

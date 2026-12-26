@@ -15,6 +15,10 @@
  * The pins show the outlines of all shapes, or what is solid at one height. Another
  * height leaves the place as it is.
  *
+ * The display has keys of its own, which commands.js knows by their dots. They do what
+ * the editor's buttons and keys do, and leave the keyboard of the computer where it is.
+ * What a person then does in the row that has the keyboard brings them back to it.
+ *
  * No pins are made here and nothing is sent. pictures.js draws, and session.js
  * decides when a picture goes out.
  *
@@ -31,6 +35,7 @@ import {
   ZOOM_STEP,
   zoomedView,
 } from '../drawing-editor/navigation.js';
+import { createChords } from './commands.js';
 import { pinWindow, viewOfWindow } from './pins.js';
 
 /** A picture is worked out when nothing new has come for this long, in ms. */
@@ -78,6 +83,10 @@ const isSameWindow = (a, b) =>
 
 const middleOf = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
+/** The shape of a place, {row, key}: by its key, or by its row until that is known. */
+const shapeAt = (shapes, { row, key }) =>
+  shapes.find((shape) => (key ? shape.key === key : shape.index === row));
+
 /** One message of all that there is to say, or null when there is nothing. */
 const joined = (...sentences) => sentences.filter(Boolean).join(' ') || null;
 
@@ -86,11 +95,12 @@ const joined = (...sentences) => sentences.filter(Boolean).join(' ') || null;
  *
  * @param {object} parts
  * @param {object} parts.workspace - The shape list: pictureState(),
- *   getSelectedIndices() and picture.setView()
+ *   getSelectedIndices(), setRole(), its two walks, and `picture`, which moves it
  * @param {object} parts.session - The page's session, as in session.js
  * @param {object} parts.pictures - What createPictures() gives
  * @param {(sentence: string) => void} parts.say - The editor's one voice
  * @param {object} parts.words - DOT_STRINGS
+ * @param {() => void} parts.undo - Takes the last change back, and says so
  * @param {'all'|number} [parts.show] - The height to begin with
  * @param {(heights: Map, show: 'all'|number) => void} [parts.onHeights] - Hears which
  *   heights the drawing has, by their names, and which one shows
@@ -101,10 +111,13 @@ export function createFollower({
   pictures,
   say,
   words,
+  undo,
   show = 'all',
   onHeights = () => {},
 }) {
-  const pins = session.attach();
+  // The keys that are down count for the display they are on, and not for the next one.
+  let chords = createChords(run);
+  const pins = session.attach({ onKeys: (held) => chords(held) });
   let { facts } = session.state;
   // The names of the heights, the lowest first, and the shapes of the drawing that
   // they were read from, by their keys.
@@ -113,6 +126,9 @@ export function createFollower({
   // Where the person went last. A row's number changes when one above it is
   // removed, so its shape's key is kept as soon as that has been looked up.
   let anchor = { row: null, key: null };
+  // The same for the row that has the keyboard, once the display's own keys have gone to
+  // another shape from there.
+  let keyboardAt = null;
   // What the pins were asked for last, or null when they have forgotten it, and the
   // part of the drawing it shows.
   let plan = null;
@@ -137,16 +153,25 @@ export function createFollower({
   // nothing.
   let moved = null;
   let timer = null;
+  // What each shape was last, other than Off, by the shape's key.
+  const lastRoles = new WeakMap();
 
   /** The shape the person is on, and the rows that the next change would reach. */
   function followed(shapes) {
-    const shape = shapes.find(({ index, key }) =>
-      anchor.key ? key === anchor.key : index === anchor.row
-    );
+    const shape = shapeAt(shapes, anchor);
     if (shape) anchor = { row: shape.index, key: shape.key };
     const selected = workspace.getSelectedIndices();
     const isSet = selected.length > 1 && selected.includes(anchor.row);
     return { shape, targets: isSet ? selected : shape ? [shape.index] : [] };
+  }
+
+  /** The shapes as they are. What each of them is, other than Off, is remembered. */
+  function readState() {
+    const state = workspace.pictureState();
+    state.shapes.forEach(({ key, role }) => {
+      if (role !== 'ignore') lastRoles.set(key, role);
+    });
+    return state;
   }
 
   /** Reads which heights the drawing has, and goes to All shapes if this one is gone. */
@@ -177,7 +202,7 @@ export function createFollower({
    * later.
    */
   function look() {
-    const state = workspace.pictureState();
+    const state = readState();
     const { shape, targets } = followed(state.shapes);
     if (!facts) return null;
     // An overview ends with its drawing.
@@ -566,6 +591,107 @@ export function createFollower({
   // The editor hears Escape on the document, and this has to be before it.
   KEYS.forEach((type) => window.addEventListener(type, onKey, true));
 
+  /** Goes to another shape from the one the person is on. The editor says which. */
+  function walk(way, by) {
+    const { shape } = followed(workspace.pictureState().shapes);
+    const from = anchor;
+    if (workspace[way](by, shape ? shape.index : null)) keyboardAt ??= from;
+    else say(words.noShapeThere);
+  }
+
+  /**
+   * The row where the keyboard is, when a person has done something to these rows there
+   * and not where the display's keys have gone to since. Otherwise null.
+   */
+  function rowAtKeyboard(rows) {
+    if (!keyboardAt || !rows.length) return null;
+    const { shapes } = workspace.pictureState();
+    const there = shapeAt(shapes, keyboardAt)?.index;
+    const isElsewhere = !followed(shapes).targets.some((row) =>
+      rows.includes(row)
+    );
+    return isElsewhere && rows.includes(there) ? there : null;
+  }
+
+  /** Moves the picture, as the editor's own buttons do. What cannot move is all there. */
+  function move(how) {
+    const { state, box } = look();
+    if (state.view && box) workspace.picture[how]();
+    else say(words.whole);
+  }
+
+  /** Turns what the next change would reach Off, or back to what it was. */
+  function toggle() {
+    const { shapes } = readState();
+    const { targets } = followed(shapes);
+    const those = shapes.filter(({ index }) => targets.includes(index));
+    if (!those.length) say(words.noShape);
+    const isAnyUp = those.some(({ role }) => role !== 'ignore');
+    const next = ({ key }) =>
+      isAnyUp ? 'ignore' : (lastRoles.get(key) ?? 'foreground');
+    const roles = new Set(those.map(next));
+    for (const role of roles) {
+      const rows = those.filter((shape) => next(shape) === role);
+      const announce = roles.size === 1;
+      workspace.setRole(
+        rows.map(({ index }) => index),
+        role,
+        { announce }
+      );
+    }
+    // On for some and Cut out for others is two changes, and one message.
+    if (roles.size > 1) say(words.asBefore(those.length));
+  }
+
+  /** Holds a shape that moves, and moves one that rests. */
+  function holdOrMove() {
+    if (session.state.moving) {
+      session.hold(true);
+      say(words.holding);
+    } else {
+      session.hold(false);
+      follower.moveAgain();
+    }
+  }
+
+  /** What the keys of a display do, by the names in commands.js. */
+  const ACTIONS = {
+    previous: () => walk('walkBy', -1),
+    next: () => walk('walkBy', 1),
+    shapeLeft: () => walk('walkToward', 'left'),
+    shapeRight: () => walk('walkToward', 'right'),
+    shapeUp: () => walk('walkToward', 'up'),
+    shapeDown: () => walk('walkToward', 'down'),
+    left: () => move('panLeft'),
+    right: () => move('panRight'),
+    up: () => move('panUp'),
+    down: () => move('panDown'),
+    in: () => move('zoomIn'),
+    out: () => move('zoomOut'),
+    fit: () => move('fit'),
+    higher: () => follower.onPictureMove('higher'),
+    lower: () => follower.onPictureMove('lower'),
+    toggle,
+    hold: holdOrMove,
+    redraw() {
+      session.redraw();
+      say(words.redrawn);
+    },
+    goTo: () => follower.goToShape(),
+    overview: () => follower.overview(),
+    where: () => follower.whereAmI(),
+    undo,
+    nextPart() {},
+  };
+
+  /**
+   * Does what keys of the display ask for. While the overview shows, any key only goes
+   * back from it, as a key of the computer does, and one that means nothing as well.
+   */
+  function run(id) {
+    if (!endOverview() && id) ACTIONS[id]();
+  }
+
   /** A change that a person made to some rows, with what there is to say of it. */
   function change(rows) {
     const { isComing, isBack } = since;
@@ -596,6 +722,7 @@ export function createFollower({
     // Another display, or none: the session has forgotten every picture. What is said
     // of a new one is about all shapes, so that is what it begins with.
     facts = now.facts;
+    chords = createChords(run);
     show = 'all';
     plan = null;
     shown = null;
@@ -612,7 +739,7 @@ export function createFollower({
   since.isChange = true;
   soon();
 
-  return {
+  const follower = {
     /**
      * Hears what a person did, from the shape list.
      *
@@ -621,6 +748,10 @@ export function createFollower({
      * @returns {string|null} One more sentence, for a role, a layer or a walk
      */
     onPictureState(reason, rows) {
+      const isArrival = reason === 'focus' || reason === 'walk';
+      if (reason === 'focus') keyboardAt = null;
+      const back = isArrival ? null : rowAtKeyboard(rows);
+      if (back !== null) follower.onPictureState('focus', [back]);
       if (reason === 'role' || reason === 'layer') return change(rows);
       if (reason === 'view') {
         if (isOwnMove) return null;
@@ -629,7 +760,6 @@ export function createFollower({
         since.isComing = false;
         moved ??= { before: shown };
       }
-      const isArrival = reason === 'focus' || reason === 'walk';
       if (isArrival) {
         if (goBack()) since.isBack = true;
         anchor = { row: rows[0], key: null };
@@ -738,6 +868,26 @@ export function createFollower({
     setShow,
     stepShow,
 
+    /** Moves what the next change would reach once more. While held, it moves once. */
+    moveAgain() {
+      if (endOverview()) return;
+      const scene = look();
+      if (!scene) return;
+      // As if the person had just come to it, so that one that is Off shows itself too.
+      draw(scene, { landing: true });
+      session.moveAgain();
+      // Held, it moves this once, and to show it anew for having come would end that.
+      if (session.state.holding) since.isLanding = false;
+      const { targets, isAllSelected } = scene;
+      wasAllSelected = isAllSelected;
+      const isMoving = plan.times ? words.moving : words.cannotMove;
+      tell(
+        isAllSelected && words.allSelected,
+        !isAllSelected && (targets.length ? isMoving : words.noShape),
+        notHere(scene, targets)
+      );
+    },
+
     /** Says the shape, what height shows, how close it is, and what is beyond. */
     whereAmI() {
       if (goBack()) soon();
@@ -784,4 +934,5 @@ export function createFollower({
       pins.detach();
     },
   };
+  return follower;
 }

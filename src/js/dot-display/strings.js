@@ -122,4 +122,13 @@ export const DOT_STRINGS = {
   notHere: (layer) =>
     `Not at this height.${layer ? ` It is on layer ${layer}.` : ''}`,
   noShape: 'No shape yet. Choose one in Shapes first.',
+
+  /** What a key of the display brings, where the editor itself says nothing. */
+  noShapeThere: 'No shape that way.',
+  holding: 'Holding still.',
+  moving: 'Moving again.',
+  /** The person's shape is out of view, or has no pin of its own. */
+  cannotMove: 'Nothing to move here.',
+  /** Several that a key turned Off, when it turns them back into both. */
+  asBefore: (shapes) => `${shapes} shapes set to On or Cut out, as before.`,
 };

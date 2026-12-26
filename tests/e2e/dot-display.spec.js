@@ -462,6 +462,50 @@ for (const [where, open] of [
   });
 }
 
+for (const kind of [DOT_PAD, MONARCH]) {
+  test(`the keys of a ${kind.name} do what the editor's own do, and leave the keyboard where it is`, async ({
+    page,
+  }) => {
+    const display = await kind.pretend(page);
+    await openDoor(page);
+    await connect(page, kind.name);
+    const holdStill = control(page, 'Hold still');
+    const press = (dots, sentences) => expectHeard(page, () => display.press(dots), sentences);
+    const WHOLE = 'The whole drawing.';
+
+    // Letters are pressed as on a braille keyboard: u 1 3 6, w 2 4 5 6, z 1 3 5 6, and so on.
+    // The first press begins at the first row, which is the page behind the bird.
+    await press('4', ['Rectangle 1 (600×450), Off.']);
+    await press('4', ['Path 2, On.']);
+    await press('4', ['Circle 3 (r=16), On.']);
+    await press('1', ['Path 2, On.']);
+    await press('456', ['Path 2 set to Off.', 'Preview updated: 5 on, 0 cut out.']);
+    await expect(row(page, 1).getByRole('radio', { name: 'Off' })).toBeChecked();
+    await press('1356', ['Undone: Path 2 set to Off.', 'Preview updated: 6 on, 0 cut out.']);
+    await expect(row(page, 1).getByRole('radio', { name: 'On', exact: true })).toBeChecked();
+    await press('2456', [`Path 2, On. Height: All shapes. ${WHOLE}`]);
+    await press('136', ['Solid parts. 6 shapes.']);
+    await press('145', ['All shapes. 6 shapes.']);
+    // Held only while it moves.
+    await display.forget();
+    await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
+    await press('125', ['Holding still.']);
+    await expect(holdStill).toHaveAttribute('aria-pressed', 'true');
+    await press('125', ['Moving again.']);
+    await expect(holdStill).toHaveAttribute('aria-pressed', 'false');
+    await press('1235', ['Pins redrawn.']);
+    await press('135', [WHOLE]);
+    const twiceIn = async () => {
+      await display.press('56');
+      await display.press('56');
+    };
+    await expectHeard(page, twiceIn, [expect.stringMatching(/^Zoomed to 2\.3 times\. More /)]);
+    await press('124', [WHOLE]);
+    await expect(holdStill).toBeFocused();
+    expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
+  });
+}
+
 const controls = (page) => section(page).locator('button:visible, select:visible');
 
 /** Takes a picture of the window, and gives the color at any place in it. */

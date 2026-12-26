@@ -68,13 +68,14 @@ function makeButton(textContent, action, press) {
  * @param {Element} parts.host - Where they go
  * @param {object} parts.workspace - The editor's shape list
  * @param {(sentence: string) => void} parts.say - The editor's one voice
+ * @param {() => void} parts.undo - The editor's Undo, which says what it took back
  * @returns {{onPictureState: Function, onPictureMove: Function, open: Function,
  *   close: Function, destroy: Function}} open() when the editor has a drawing, and
  *   close() when it has none any more. Between the two, onPictureState() hears what the
  *   person did, and can give one more sentence for it, and onPictureMove() can give the
  *   view for a zoom or a pan, both as in follow.js
  */
-export function mountPanel({ host, workspace, say }) {
+export function mountPanel({ host, workspace, say, undo }) {
   const session = dotDisplay();
   const pictures = createPictures();
   const uid = ++made;
@@ -154,7 +155,9 @@ export function mountPanel({ host, workspace, say }) {
   const holdButton = makeButton(S.hold, 'dot-hold', () =>
     session.hold(!session.state.holding)
   );
-  const againButton = makeButton(S.again, 'dot-again', session.moveAgain);
+  const againButton = makeButton(S.again, 'dot-again', () =>
+    follower.moveAgain()
+  );
   const redrawButton = makeButton(S.redraw, 'dot-redraw', () => {
     session.redraw();
     say(S.redrawn);
@@ -328,6 +331,7 @@ export function mountPanel({ host, workspace, say }) {
       pictures,
       say,
       words: S,
+      undo,
       show: height,
       onHeights: showHeights,
     });
