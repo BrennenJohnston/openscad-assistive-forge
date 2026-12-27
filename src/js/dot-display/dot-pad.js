@@ -365,13 +365,15 @@ export function createDotPad({ usb = false } = {}) {
         }
         await pause(PAUSE);
       }
-      const { cols, rows, lineCells, refreshMs } = board;
+      const { cols, rows, lineCells } = board;
       return {
         cols,
         rows,
         lineCells,
         lineInPicture: false,
-        minFeelMs: 2 * refreshMs,
+        // It says when its pins have stopped. The time that it gives for that is far too
+        // long: a real one says 3.6 s and needs 0.3 to 0.7.
+        minFeelMs: 0,
       };
     },
 

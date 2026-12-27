@@ -505,17 +505,17 @@ describe('while a display is connected', () => {
     return next - one - 1000;
   };
 
-  it('Time to feel offers four paces, and begins with two seconds', async () => {
+  it('Time to feel offers four paces, and begins with one second', async () => {
     const editor = edit();
     const pad = await editor.connect();
     expect([...editor.feel.options].map(({ textContent }) => textContent)).toEqual([
+      '0.5 seconds',
+      '1 second',
       '2 seconds',
       '3 seconds',
-      '4 seconds',
-      '6 seconds',
     ]);
-    expect(editor.feel.value).toBe('2000');
-    expect(await timeToFeel(editor, pad)).toBe(2000);
+    expect(editor.feel.value).toBe('1000');
+    expect(await timeToFeel(editor, pad)).toBe(1000);
   });
 
   const choose = (editor, value) => {
@@ -526,28 +526,28 @@ describe('while a display is connected', () => {
   it('Time to feel is what a person chose, now and in every editor after this one', async () => {
     const editor = edit();
     const pad = await editor.connect();
-    choose(editor, '6000');
-    expect(await timeToFeel(editor, pad)).toBe(6000);
-    expect(localStorage.getItem(FEEL_KEY)).toBe('6000');
+    choose(editor, '3000');
+    expect(await timeToFeel(editor, pad)).toBe(3000);
+    expect(localStorage.getItem(FEEL_KEY)).toBe('3000');
     await loadPage();
     const later = edit();
-    expect(later.feel.value).toBe('6000');
-    expect(await timeToFeel(later, await later.connect())).toBe(6000);
+    expect(later.feel.value).toBe('3000');
+    expect(await timeToFeel(later, await later.connect())).toBe(3000);
   });
 
   it.each(['', '0', '2500', '-3000', 'NaN', '{"a":1}'])('Time to feel begins anew if "%s" was kept', async (value) => {
     localStorage.setItem(FEEL_KEY, value);
     const editor = edit();
-    expect(editor.feel.value).toBe('2000');
-    expect(await timeToFeel(editor, await editor.connect())).toBe(2000);
+    expect(editor.feel.value).toBe('1000');
+    expect(await timeToFeel(editor, await editor.connect())).toBe(1000);
   });
 
   it('Time to feel follows the editor on top when the one below comes back', async () => {
     const below = edit();
     const above = edit();
-    choose(above, '4000');
+    choose(above, '2000');
     above.panel.close();
-    expect(below.feel.value).toBe('4000');
+    expect(below.feel.value).toBe('2000');
   });
 });
 
@@ -952,7 +952,7 @@ describe('an editor that opens and closes', () => {
     await run(400);
     editor.panel.open();
     await run(4000);
-    expect(pad.sent).toEqual(['500 1 3', '3500 1 2 3']);
+    expect(pad.sent).toEqual(['500 1 3', '2500 1 2 3']);
   });
 
   it('can close twice', async () => {

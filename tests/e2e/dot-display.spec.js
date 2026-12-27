@@ -586,6 +586,28 @@ for (const kind of [DOT_PAD, MONARCH]) {
   });
 }
 
+test('a shape on a Dot Pad changes a little more than once a second, whatever the pad says of itself', async ({
+  page,
+}) => {
+  await pretendDotPad(page);
+  await openDoor(page);
+  await connect(page, 'Dot Pad');
+  await row(page, 2).focus();
+  // Each line of pins comes by itself, so a turn begins where nothing came for a while.
+  const turns = () =>
+    page.evaluate(() => {
+      const times = window.__dotPad.pictures.map(({ at }) => at);
+      return times.filter((at, i) => i && at - times[i - 1] > 700);
+    });
+  await page.evaluate(() => (window.__dotPad.pictures.length = 0));
+  await expect.poll(async () => (await turns()).length, { timeout: 30000 }).toBeGreaterThan(4);
+  const starts = (await turns()).slice(-4);
+  const gaps = starts.slice(1).map((at, i) => at - starts[i]);
+  // A second to feel, and the time that the pins move.
+  expect(Math.min(...gaps)).toBeGreaterThan(1000);
+  expect([...gaps].sort((a, b) => a - b)[1]).toBeLessThan(2000);
+});
+
 test('a finger that presses a shape on the pins goes to it, and one that reads goes nowhere', async ({ page }) => {
   const display = await pretendMonarch(page);
   await openDoor(page);

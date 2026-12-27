@@ -44,7 +44,7 @@ export const DOT_STRINGS = {
   again: 'Move again',
   redraw: 'Redraw the pins',
   feel: 'Time to feel',
-  seconds: (number) => `${number} seconds`,
+  seconds: (number) => (number === 1 ? '1 second' : `${number} seconds`),
   goToShape: 'Go to the shape',
   showOverview: 'Overview',
   whereAmI: 'Where am I',

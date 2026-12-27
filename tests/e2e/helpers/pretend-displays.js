@@ -16,8 +16,9 @@ function putDotPad() {
     '8841-43f4-a8d4-ecbe34729bb3',
     '1e4d-4bd9-ba61-23c647249616',
   ].map((end) => `49535343-${end}`);
-  // Its answer to what it is: ten lines of 30 cells that take 0.8 s, and one text line of 20.
-  const FACTS = [0xc2, 1, 25, 4, 1, 20, 0, 5, 10, 30, 0, 8];
+  // The answer of a real Dot Pad X: ten lines of 30 cells, and one text line of 20. It says
+  // that each takes 3.6 s, although its pins stop after 0.3 to 0.7 s.
+  const FACTS = [0xc6, 1, 26, 4, 1, 20, 0, 36, 10, 30, 0, 36];
   const kept = (window.__dotPad = { lists: 0, isOpen: false, bad: 0, pictures: [], changedAt: 0, text: [] });
   const lines = Array.from({ length: 10 }, () => new Array(30).fill(0));
   const refuse = (name, message) => {

@@ -25,9 +25,9 @@ import { DotDisplayError, dotDisplay } from './session.js';
 import { DOT_STRINGS as S } from './strings.js';
 
 /** How long the pins can be left standing to be felt, in ms. */
-const FEELS = [2000, 3000, 4000, 6000];
-/** The first choice, until a person makes their own. No hand has tried it yet. */
-const FIRST_FEEL = 2000;
+const FEELS = [500, 1000, 2000, 3000];
+/** The first choice, until a person makes their own. */
+const FIRST_FEEL = 1000;
 
 // These belong to the page, because an editor is built anew whenever a setting changes.
 /** The open panels. The last one has the pins. */
