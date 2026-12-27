@@ -720,7 +720,8 @@ describe('the pulse', () => {
     await run(2000);
     session.hold(true);
     await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '2000 mark']);
+    // Again with every pin, in case a hand held one back.
+    expect(display.sent).toEqual(['400 other', '2000 mark', '3000 mark whole']);
     expect(session.state).toMatchObject({ holding: true, moving: false });
 
     // Another shape is marked, and does not move.
@@ -747,7 +748,16 @@ describe('the pulse', () => {
     editor.pulse(turning(Infinity));
     session.hold(true);
     await run(A_WHILE);
-    expect(display.sent).toEqual(['0 mark']);
+    expect(display.sent).toEqual(['0 mark', '1000 mark whole']);
+  });
+
+  it('is held with one picture on a display that moves all its pins for each', async () => {
+    const { session, display, editor } = await connected({ lineInPicture: true });
+    editor.pulse(turning(Infinity));
+    await run(2000);
+    session.hold(true);
+    await run(A_WHILE);
+    expect(display.sent).toEqual(['400 other', '2000 mark']);
   });
 
   it('can be played again, but not once something was shown after it', async () => {
@@ -780,7 +790,7 @@ describe('the pulse', () => {
     await run(4000);
     seePage(false);
     await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '4400 mark']);
+    expect(display.sent).toEqual(['400 other', '3400 rest', '4400 mark', '5400 mark whole']);
 
     fromNow(display);
     seePage(true);

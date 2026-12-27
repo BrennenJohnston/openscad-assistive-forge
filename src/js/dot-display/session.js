@@ -350,7 +350,7 @@ export function createSession() {
     const { turns, step } = play;
     const isMoving = step < 2 * turns;
     const isOther = isMoving && step % 2 === 0;
-    put({ frame: pictureAt(step), play, beat: isOther });
+    put({ frame: pictureAt(step), play, beat: isOther, twice: play.isCut });
     play.step++;
     change({ moving: isMoving });
   }
@@ -358,7 +358,10 @@ export function createSession() {
   /** Ends the pulse at once. */
   function settle() {
     never();
-    play = { turns: 0, step: 0, isOwed: document.hidden };
+    // A hand can have held a pin back. A display that draws its line with its pins sends
+    // all of them every time anyway.
+    const isCut = !state.facts.lineInPicture;
+    play = { turns: 0, step: 0, isOwed: document.hidden, isCut };
     beat();
   }
 
