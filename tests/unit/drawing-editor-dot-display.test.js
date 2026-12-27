@@ -112,11 +112,14 @@ describe('the section', () => {
     expect(section().querySelector('summary').textContent).toBe('Braille dot display');
   });
 
-  it('is not there without the flag, and Undo does not miss it', async () => {
+  it('is not there without the flag, and neither a walk on the picture nor Undo misses it', async () => {
     await loadPage({ flag: false });
     openOn(make());
     expect(section()).toBeNull();
     const row = surface.querySelector('.svg-prep-object');
+    const pane = surface.querySelector('.svg-prep-result-pane');
+    pane.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+    expect(status()).toBe(`${row.getAttribute('aria-label')}.`);
     row.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
     expect(status()).toBe('Nothing to undo.');
   });
@@ -214,6 +217,27 @@ describe('the code of the display', () => {
     announce.mockClear();
     vi.advanceTimersByTime(200);
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('has a shape named again when a finger on the display presses it again', async () => {
+    await loadPage();
+    openOn(make());
+    await openSection();
+    const [{ parts }] = mounted;
+    const name = surface.querySelectorAll('.svg-prep-object')[1].getAttribute('aria-label');
+    vi.useFakeTimers();
+    const press = () => {
+      parts.workspace.walkTo(1);
+      const atOnce = status();
+      vi.advanceTimersByTime(200);
+      return [atOnce, status()];
+    };
+    // Without a display it is as it ever was.
+    expect([press(), press()]).toEqual([[`${name}.`, `${name}.`], [`${name}.`, `${name}.`]]);
+    isConnected = true;
+    expect(press()).toEqual(['', `${name}.`]);
+    mounted[0].answer = 'Moved to show it.';
+    expect(press()[0]).toBe(`${name}. Moved to show it.`);
   });
 
   it('says once what it means when it does not load, and leaves it to be read', async () => {

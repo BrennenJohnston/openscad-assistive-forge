@@ -5,6 +5,9 @@
  * Every picture moves all its pins, and it never says when they have stopped. So a
  * picture counts as done after a set time.
  *
+ * It tells of a finger on its pins, whether that reads or wants something. Only a short
+ * press by itself is passed on, because shapes must not jump under a hand that reads.
+ *
  * The numbers are from its guide and from the open projects that draw on it (cad-a11y,
  * BrlMultiline, monarch_daemon). How a link ends was read in Chromium's source.
  *
@@ -34,6 +37,9 @@ const OPENING = 10_000;
 const HANDING = 5000;
 /** How long its pins move, in ms. Its guide says 2.64 seconds for all of them. */
 const MOVING = 3000;
+/** The longest press, and how long no finger is there before it and after it, in ms. */
+const PRESS = 600;
+const ALONE = 400;
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -61,6 +67,60 @@ const takesPictures = ({ outputReports, children }) =>
 /** What a display can do counts, and not its name. */
 const isMonarch = ({ collections }) => collections.some(takesPictures);
 
+/**
+ * Tells a press from reading. A press comes down and goes up again on one pin, or on one
+ * beside it. A finger that reads rests or slides, or comes down again soon. No hand has
+ * tried this yet, and the display tells of one finger at a time.
+ *
+ * @param {(pin: {x: number, y: number}) => void} choose - Gets the pin of a press
+ */
+function createFinger(choose) {
+  // The pin it came down on, and the same one for as long as this can be a press.
+  let downAt = null;
+  let pressed = null;
+  // Runs until a finger that is down rests there, or until one that went up is long gone.
+  let timer = null;
+
+  function later(ms, then) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      then();
+    }, ms);
+  }
+
+  function comeDown(pin) {
+    pressed = timer ? null : pin;
+    downAt = pin;
+    later(PRESS, () => (pressed = null));
+  }
+
+  function goUp() {
+    const pin = pressed;
+    pressed = null;
+    downAt = null;
+    later(ALONE, () => pin && choose(pin));
+  }
+
+  return {
+    /** Hears which pin it is on, or null when it has gone up. */
+    hear(pin) {
+      if (!pin) {
+        if (downAt) goUp();
+      } else if (!downAt) comeDown(pin);
+      else if (['x', 'y'].some((way) => Math.abs(pin[way] - downAt[way]) > 1))
+        pressed = null;
+    },
+
+    forget() {
+      clearTimeout(timer);
+      timer = null;
+      pressed = null;
+      downAt = null;
+    },
+  };
+}
+
 /** A Monarch for the session, whose header says what it asks of a driver. */
 export function createMonarch() {
   let listeners = {};
@@ -73,10 +133,12 @@ export function createMonarch() {
   const tell = (event, ...what) =>
     queueMicrotask(() => listeners[event]?.(...what));
 
+  const finger = createFinger((pin) => tell('touch', pin));
+
   function hear({ reportId, data }) {
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     if (reportId === KEYS) tell('keys', readMonarchKeys(bytes));
-    if (reportId === TOUCH) tell('touch', readMonarchTouch(bytes));
+    if (reportId === TOUCH) finger.hear(readMonarchTouch(bytes));
   }
 
   function begin() {
@@ -93,7 +155,7 @@ export function createMonarch() {
     navigator.hid.removeEventListener('disconnect', hearOfLoss);
     // Nobody hears a key being let go any more, or a finger being lifted.
     tell('keys', []);
-    tell('touch', null);
+    finger.forget();
   }
 
   /** The browser tells of every display that goes, and not only of this one. */

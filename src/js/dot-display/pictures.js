@@ -104,6 +104,14 @@ function pinsAround(pins, { cols, rows }) {
   return around;
 }
 
+/** The pins as close to a finger as this, across and down. */
+const pinsNear = ({ x, y }, far, { cols, rows }) =>
+  [...Array(cols * rows).keys()].filter(
+    (at) =>
+      Math.abs((at % cols) - x) <= far &&
+      Math.abs(Math.floor(at / cols) - y) <= far
+  );
+
 /** The line next to a shape's outline, on the inside. */
 const secondLine = (area, edge, { cols }) =>
   area.map((pin, at) => {
@@ -402,6 +410,67 @@ export function createPictures() {
     return { here: numbers(here), raised: numbers(raised) };
   }
 
+  /** Those shapes that have a pin as close to a finger as this, their insides too. */
+  function shapesNear(shapes, finger, far, win) {
+    const near = pinsNear(finger, far, win);
+    // No pin of a shape is as much as one pin away from its box.
+    const reach = (far + 1) / win.pinsPerUnit;
+    const isBeside = (from, size, at) =>
+      at > from - reach && at < from + size + reach;
+    const x = win.x + (finger.x + 0.5) / win.pinsPerUnit;
+    const y = win.y + (finger.y + 0.5) / win.pinsPerUnit;
+    return (
+      shapes
+        // The box first, because a drawing can have 1,000 shapes.
+        .filter(
+          ({ box }) =>
+            box && isBeside(box.x, box.w, x) && isBeside(box.y, box.h, y)
+        )
+        .filter((shape) => {
+          const area = cropped(raisedOf(shape, win), win);
+          return near.some((at) => area[at]);
+        })
+    );
+  }
+
+  /**
+   * The shape under a finger: one with a pin there or right beside it, blank inside its
+   * outline or not. Of several it is the smallest, so that one inside another can be
+   * chosen. A hole counts as well, because its edge can be felt.
+   *
+   * @param {{shapes: Array, traced: boolean}} state
+   * @param {'all'|number} show
+   * @param {{x: number, y: number}} finger - The pin it is on, from the top left one
+   * @param {object} win
+   * @param {{targets: number[], isRaised?: boolean, rest?: Uint8Array, mark?: Uint8Array}} own
+   *   The rows that are pointed out: whether they are raised for a while without being
+   *   here, the true picture, and the one with their mark
+   * @returns {number|null} Its row
+   */
+  function rowUnder(state, show, finger, win, own) {
+    const { targets, isRaised, rest, mark } = own;
+    const shapes = readShapes(state);
+    const here = shapesHere(shapes, show, state.traced);
+    const isOwn = ({ index }) => targets.includes(index);
+    const up = isRaised ? [...here, ...shapes.filter(isOwn)] : here;
+    const near = shapesNear(up, finger, 1, win);
+    // A mark can be a ring, two pins away from its shape. It gives way to another shape
+    // whose own pins are there too.
+    const beside = pinsNear(finger, 1, win);
+    const isOnMark =
+      mark &&
+      beside.some((at) => mark[at] && !rest[at]) &&
+      !(near.length && beside.some((at) => mark[at] && rest[at]));
+    const under = isOnMark
+      ? shapesNear(here.filter(isOwn), finger, 3, win)
+      : near;
+    // By its sides, because a thin line has little area and can still be long.
+    const [smallest] = under.sort(
+      ({ box: a }, { box: b }) => a.w + a.h - b.w - b.h
+    );
+    return smallest?.index ?? null;
+  }
+
   /** What is solid at a height, with the pins past the grid. */
   const solidAt = (here, traced, win) =>
     raisePins(
@@ -547,6 +616,7 @@ export function createPictures() {
   return {
     boxOf,
     rowsAt,
+    rowUnder,
     closestPart,
     allShapes,
     oneHeight,

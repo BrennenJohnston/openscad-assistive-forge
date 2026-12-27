@@ -1686,10 +1686,13 @@ export function createDrawingEditor({
         onDeleteKey: purpose === 'map' ? deleteKeyOnRows : null,
         onHistoryChange: () => updateHistoryButtons(),
         // The arrow keys' walk says where it is, as the canvas's does. The
-        // status line only: a polite region reads its own changes.
+        // status line only: a polite region reads its own changes. A finger
+        // on a braille dot display can press the same shape again.
         onPictureWalk: (row, extra) => {
           const name = `${row?.getAttribute('aria-label') || ''}.`;
-          status.textContent = extra ? `${name} ${extra}` : name;
+          const words = extra ? `${name} ${extra}` : name;
+          if (dotDisplay?.isConnected()) sayAnew(words);
+          else status.textContent = words;
         },
         onPictureState: (reason, changed, said) =>
           dots?.onPictureState(reason, changed, said) ?? null,

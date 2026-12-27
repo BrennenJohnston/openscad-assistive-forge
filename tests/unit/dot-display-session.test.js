@@ -170,6 +170,25 @@ describe('connecting a display', () => {
     expect(press()).toEqual([]);
   });
 
+  it('tells an editor which pins are there, and not what still waits', async () => {
+    const session = createSession();
+    await session.connect(pretendDisplay());
+    const editor = session.attach();
+    const [first, next] = [picture('rest'), picture('mark')];
+    expect(editor.there()).toBe(null);
+    editor.show(first);
+    await run(5000);
+    expect(editor.there()).toBe(first.pins);
+    editor.show(next);
+    expect(editor.there()).toBe(first.pins);
+    await run(5000);
+    expect(editor.there()).toBe(next.pins);
+    // They stay for the next editor, and not for another display.
+    expect(session.attach().there()).toBe(next.pins);
+    await session.connect(pretendDisplay());
+    expect(session.attach().there()).toBe(null);
+  });
+
   it('is one and the same for the whole page', () => {
     expect(dotDisplay()).toBe(dotDisplay());
   });

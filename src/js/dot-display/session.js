@@ -20,7 +20,8 @@
  *     `again` it asks nobody. send(frame, {whole}) is done when the pins have
  *     stopped. With `whole` it sends every pin and not only those that changed. Both
  *     end by themselves, one way or the other. on(event, fn) sets the one listener
- *     for keys, touch or lost, and a link that the driver closed is not lost
+ *     for keys, touch or lost. A touch is a pin that a finger has pressed and let go,
+ *     and a link that the driver closed is not lost
  *   - a copy is the pins drawn on the page: {facts, pulses, draw}
  *
  * @license GPL-3.0-or-later
@@ -425,9 +426,9 @@ export function createSession() {
      * Makes an editor the one that draws, in place of any before.
      *
      * @param {{onKeys?: Function, onTouch?: Function}} [editor] - What it does with the
-     *   names of the keys held down on the display, and with the pin under a finger,
-     *   {x, y}, or null for none
-     * @returns {{show: Function, pulse: Function, write: Function, detach: Function}}
+     *   names of the keys held down on the display, and with a pin that a finger has
+     *   pressed, {x, y}
+     * @returns {{show: Function, pulse: Function, write: Function, there: Function, detach: Function}}
      *   Its frames have the pins alone.
      *   show(frame, {wait, twice}) ends a pulse and shows a picture: at once, or
      *   with `wait` when nothing new has come for a moment. With `twice` it is sent
@@ -437,6 +438,8 @@ export function createSession() {
      *   that was shown just before is felt first.
      *   write(cells) takes the promise of a line of braille, which must not fail. It
      *   stays under every picture until there is a newer one
+     *   there() gives the pins of the picture that went out last, which can be another
+     *   editor's, or null
      *   detach() lowers every pin, if no other editor attaches in a moment, and the
      *   display stays connected
      */
@@ -458,6 +461,7 @@ export function createSession() {
         write(cells) {
           if (canDraw()) write(cells);
         },
+        there: () => current?.frame.pins ?? null,
         detach() {
           // An editor that is built anew would only redraw what stands there now.
           if (canDraw()) lower({ wait: true });

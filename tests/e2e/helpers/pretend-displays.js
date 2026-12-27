@@ -220,6 +220,15 @@ function putMonarch() {
     const bits = [...dots].reduce((all, dot) => all | (1 << (dot - 1)), 0);
     device.oninputreport?.({ reportId: 0x20, data: new DataView(Uint8Array.of(bits, 0, 0).buffer), device });
   };
+  /** A finger is on this pin now, [x, y], or on none. The display tells of its own braille cells too. */
+  kept.touch = (pin) => {
+    const at = pin ? pin[1] * 96 + pin[0] + 1 : 0;
+    for (const [reportId, ...bytes] of [
+      [0x40, at & 255, at >> 8],
+      [0x41, pin ? 1 : 0],
+    ])
+      device.oninputreport?.({ reportId, data: new DataView(Uint8Array.from(bytes).buffer), device });
+  };
 
   const hid = new EventTarget();
   const allowed = () => (sessionStorage.getItem(ALLOWED) ? [device] : []);
@@ -279,6 +288,18 @@ const inPage = (page, name) => ({
     for (let n = 1; n <= dots.length; n++)
       await page.evaluate(([key, now]) => window[key].hold(now), [name, dots.slice(n)]);
   },
+  /** A finger comes down, goes over these pins, [x, y], and goes up again, all in so many ms. */
+  finger: (pins, ms) =>
+    page.evaluate(
+      async ([key, pins, ms]) => {
+        for (const pin of pins) {
+          window[key].touch(pin);
+          await new Promise((done) => setTimeout(done, ms / pins.length));
+        }
+        window[key].touch(null);
+      },
+      [name, pins, ms]
+    ),
 });
 
 /** @param {import('@playwright/test').Page} page */

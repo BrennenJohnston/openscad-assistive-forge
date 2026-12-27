@@ -145,6 +145,15 @@ async function connect(page, name) {
   await expect(control(page, 'Hold still')).toBeFocused();
 }
 
+/** Every text of the editor's status line from now on, and where it is empty. */
+const statusTexts = (page) =>
+  page.evaluateHandle(() => {
+    const line = [...document.querySelectorAll('.drawing-editor-status')].find((one) => one.checkVisibility());
+    const texts = [];
+    new MutationObserver(() => texts.push(line.textContent)).observe(line, { childList: true });
+    return texts;
+  });
+
 /** Does something, and holds what is said of it against these sentences. */
 async function expectHeard(page, act, sentences) {
   const mark = await announcementMark(page);
@@ -576,6 +585,60 @@ for (const kind of [DOT_PAD, MONARCH]) {
     expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
   });
 }
+
+test('a finger that presses a shape on the pins goes to it, and one that reads goes nowhere', async ({ page }) => {
+  const display = await pretendMonarch(page);
+  await openDoor(page);
+  await connect(page, 'Monarch');
+  const EYE = 2;
+  const shapes = await outlines(page, MONARCH, true);
+  const [eye] = shapes[EYE];
+  // Inside the bird's body, which is only a line, there is empty ground below the eye.
+  const ground = [eye[0], eye[1] + 6];
+  const taken = BIRD_ALONE.flatMap((index) => shapes[index]).map(String);
+  expect(around(ground).filter((pin) => taken.includes(String(pin)))).toEqual([]);
+  const tap = (pin) => () => display.finger([pin], 100);
+
+  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
+  await expectOnLine(display, MONARCH, 'Circle 3 (r=16), On.');
+  await display.forget();
+  const others = BIRD_ALONE.filter((index) => index !== EYE);
+  const lines = await outlines(page, MONARCH);
+  await expect
+    .poll(async () => (await display.felt()).map((pins) => against(pins, lines, others)), { timeout: 30000 })
+    .toContainEqual(JUST_THESE);
+
+  // Of the same words a screen reader hears only those that come after an empty line.
+  const texts = await statusTexts(page);
+  await tap(eye)();
+  await expect.poll(() => texts.jsonValue(), { timeout: 20000 }).toEqual(['', 'Circle 3 (r=16), On.']);
+  // At rest there is a ring round so small a shape.
+  await control(page, 'Hold still').click();
+  await atRest(display, MONARCH, MONARCH.moves);
+  const ring = [Math.min(...shapes[EYE].map(([x]) => x)) - 2, eye[1]];
+  expect((await display.pins())[ring[1]][ring[0]]).toBe('#');
+  await expectHeard(page, tap(ring), ['Circle 3 (r=16), On.']);
+  await control(page, 'Hold still').click();
+
+  // A finger that rests on a shape, or goes across all of them, is reading.
+  await expectHeard(page, () => display.finger([shapes[FEATHER][0]], 5000), []);
+  const across = Array.from({ length: MONARCH.cols }, (_, x) => [x, 18]);
+  // Quicker than the longest press, so that only the way it goes tells them apart.
+  await expectHeard(page, () => display.finger(across, 400), []);
+  await expectHeard(page, tap(ground), ['No shape there.']);
+
+  // The page behind the bird is Off, and the pins raise it for whoever comes to it.
+  await row(page, PAGE).focus();
+  await expect.poll(async () => against(await display.pins(), lines, ALL), { timeout: 20000 }).toEqual(JUST_THESE);
+  await expectHeard(page, tap(lines[PAGE][0]), ['Rectangle 1 (600×450), Off.']);
+
+  // With the page behind the bird there is a shape round the eye, and the inner one is meant.
+  await row(page, PAGE).getByRole('radio', { name: 'On', exact: true }).check();
+  await quiet(page);
+  await expectHeard(page, tap(ground), ['Rectangle 1 (600×450), On.']);
+  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
+  expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
+});
 
 const controls = (page) => section(page).locator('button:visible, select:visible');
 

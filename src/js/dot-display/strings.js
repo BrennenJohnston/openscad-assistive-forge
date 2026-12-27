@@ -129,6 +129,8 @@ export const DOT_STRINGS = {
 
   /** What a key of the display brings, where the editor itself says nothing. */
   noShapeThere: 'No shape that way.',
+  /** And a finger that presses the pins where nothing is. */
+  nothingThere: 'No shape there.',
   holding: 'Holding still.',
   moving: 'Moving again.',
   /** The person's shape is out of view, or has no pin of its own. */

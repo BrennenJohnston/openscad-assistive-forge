@@ -17,7 +17,8 @@
  *
  * The display has keys of its own, which commands.js knows by their dots. They do what
  * the editor's buttons and keys do, and leave the keyboard of the computer where it is.
- * What a person then does in the row that has the keyboard brings them back to it.
+ * What a person then does in the row that has the keyboard brings them back to it. A
+ * finger that presses a shape on the pins goes to it in the same way.
  *
  * Whoever cannot hear the editor reads it on the display's line of braille: the shape
  * they are on, and every sentence that comes of what they do.
@@ -73,8 +74,11 @@ const NO_LINE = { parts: null, at: 0, name: null };
 const isSamePicture = (a, b) =>
   a === b || !!a?.every((pin, at) => pin === b?.[at]);
 
+/** The pictures of a plan: the true one, and those that point out the targets in it. */
+const IN_PLAN = ['rest', 'other', 'mark'];
+
 const isSamePlan = (a, b) =>
-  ['rest', 'other', 'mark'].every((name) => isSamePicture(a[name], b[name]));
+  IN_PLAN.every((name) => isSamePicture(a[name], b[name]));
 
 const frame = (pins) => pins && { pins };
 
@@ -124,7 +128,10 @@ export function createFollower({
 }) {
   // The keys that are down count for the display they are on, and not for the next one.
   let chords = createChords(run);
-  const pins = session.attach({ onKeys: (held) => chords(held) });
+  const pins = session.attach({
+    onKeys: (held) => chords(held),
+    onTouch: pointAt,
+  });
   let { facts } = session.state;
   // The names of the heights, the lowest first, and the shapes of the drawing that
   // they were read from, by their keys.
@@ -140,6 +147,9 @@ export function createFollower({
   // part of the drawing it shows.
   let plan = null;
   let shown = null;
+  // For a finger on the pins, which can show what was asked for a while ago: the newest
+  // plans, back to the one whose picture stands there.
+  let plans = [];
   let wasAllSelected = false;
   let wasCrowded = false;
   // While the overview shows, the view to go back to: {view, win, natural}.
@@ -235,6 +245,7 @@ export function createFollower({
       raised.every((row) => targets.includes(row));
     return {
       state,
+      show,
       box,
       win,
       whole,
@@ -454,10 +465,11 @@ export function createFollower({
       : pictures.oneHeight(state, show, win);
 
   /** The true picture, and the two others that point out the targets in it. */
-  function planFor({ state, win, here, targets, isAllSelected }) {
+  function planFor(scene) {
+    const { state, win, here, targets, isAllSelected } = scene;
     const { rest, other, own } = pictures.pulsePair(state, show, targets, win);
     if (isAllSelected)
-      return { rest, other: rest, mark: null, times: 0, isOn: true };
+      return { scene, rest, other: rest, mark: null, times: 0, isOn: true };
     const isOn = targets.some((row) => here.includes(row));
     const kind = show === 'all' ? MARKS.outlines : MARKS.height;
     const mark = isOn
@@ -466,7 +478,20 @@ export function createFollower({
     // Without a pin of its own to move, a shape gets its mark at once.
     const canMove = own.some((pin) => pin);
     const times = isOn ? session.state.pulses : RAISES;
-    return { rest, other, mark, times: canMove ? times : 0, isOn };
+    return { scene, rest, other, mark, times: canMove ? times : 0, isOn };
+  }
+
+  /** The newest plan with the picture that stands on the pins. */
+  const planThere = () => {
+    const there = pins.there();
+    const hasIt = (one) =>
+      IN_PLAN.some((name) => one[name] && isSamePicture(one[name], there));
+    return plans.find(hasIt);
+  };
+
+  /** Keeps a plan as the newest one, and forgets those that are over. */
+  function keep(next) {
+    plans = [next, ...plans.slice(0, plans.indexOf(planThere()) + 1)];
   }
 
   /**
@@ -479,6 +504,7 @@ export function createFollower({
     // Otherwise in between, it is news again, even when nothing is said just now.
     if (!scene.isAllSelected) wasAllSelected = false;
     if (show === 'all' && !isCrowded(next.rest)) wasCrowded = false;
+    keep(next);
     if (plan && isSamePlan(next, plan) && !landing) return;
     const moves = next.isOn || landing;
     const isTrue = plan && isSamePicture(next.rest, plan.rest);
@@ -589,11 +615,14 @@ export function createFollower({
   }
 
   /** The whole drawing, with a dashed box round what showed before. */
-  function drawOverview({ state, whole, isAllSelected }) {
+  function drawOverview(scene) {
+    const { state, whole, isAllSelected } = scene;
     const all = pictureOf(state, whole);
     if (!isAllSelected) wasAllSelected = false;
     plan = null;
-    pins.show(frame(pictures.withBox(all, whole, kept.win)));
+    const rest = pictures.withBox(all, whole, kept.win);
+    keep({ scene: { ...scene, win: whole }, rest });
+    pins.show(frame(rest));
   }
 
   /** Ends the overview, and shows the view from before it. False if there is none. */
@@ -655,12 +684,41 @@ export function createFollower({
   // The editor hears Escape on the document, and this has to be before it.
   KEYS.forEach((type) => window.addEventListener(type, onKey, true));
 
+  /** Goes to a shape by one of the editor's own ways. False when there is none. */
+  function go(way, ...where) {
+    const from = anchor;
+    const isThere = workspace[way](...where);
+    if (isThere) keyboardAt ??= from;
+    return isThere;
+  }
+
   /** Goes to another shape from the one the person is on. The editor says which. */
   function walk(way, by) {
     const { shape } = followed(workspace.pictureState().shapes);
-    const from = anchor;
-    if (workspace[way](by, shape ? shape.index : null)) keyboardAt ??= from;
-    else tell(words.noShapeThere);
+    if (!go(way, by, shape ? shape.index : null)) tell(words.noShapeThere);
+  }
+
+  /** Goes to the shape that a finger has pressed, by the picture that is under it. */
+  function pointAt(pin) {
+    const under = planThere();
+    // Below the picture is the line of braille.
+    if (!under || pin.y >= facts.rows) return;
+    const { scene, isOn, rest, other, mark } = under;
+    const { state, win, targets } = scene;
+    const isThere = (picture) => isSamePicture(picture, pins.there());
+    const row = pictures.rowUnder(state, scene.show, pin, win, {
+      targets,
+      // One that is Off can have gone down since the finger was on it.
+      isRaised: !isOn && (isThere(other) || session.state.moving),
+      rest,
+      mark: isThere(mark) ? mark : null,
+    });
+    // Its row can have another number by now, or be gone.
+    const { key } = state.shapes.find(({ index }) => index === row) ?? {};
+    const { shapes } = workspace.pictureState();
+    const shape = shapeAt(shapes, { row, key });
+    if (shape) go('walkTo', shape.index);
+    else tell(words.nothingThere);
   }
 
   /**

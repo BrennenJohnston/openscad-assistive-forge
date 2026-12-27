@@ -103,6 +103,8 @@ function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {})
     lose: () => listeners.lost(),
     /** These of its keys are down now, by the names that a driver gives. */
     hold: (...keys) => listeners.keys(keys),
+    /** A finger has pressed this pin. */
+    touch: (x, y) => listeners.touch({ x, y }),
     /** Presses keys together, and lets go of them. */
     press(...keys) {
       listeners.keys(keys);
@@ -2852,6 +2854,7 @@ describe('the keys of a display', () => {
     const steps = { left: -1, right: 1, up: -3, down: 3 };
     list.walkBy = heard('walkBy', (by, from) => goTo(from === null ? 0 : from + by));
     list.walkToward = heard('walkToward', (way, from) => goTo(from === null ? 0 : from + steps[way]));
+    list.walkTo = heard('walkTo', goTo);
     list.setRole = heard('setRole', (rows, role) => {
       rows.forEach((row) => (list.rows[row].role = role));
       list.tell('rows', []);
@@ -3001,6 +3004,295 @@ describe('the keys of a display', () => {
       at.press('next');
       await run(A_WHILE);
       expect(at.display.last()).toBe('1 2 (3)');
+    });
+  });
+
+  describe('a finger that presses the pins', () => {
+    /** The middle of the square in a place, which is blank ground inside its outline. */
+    const middleOf = (place) => [8 * place + 4, 4];
+
+    it('goes to the shape there, which moves and is named as after any walk', async () => {
+      const at = await atKeys({ row: 0, pulses: 3 });
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      expect(at.said).toEqual([]);
+      await run(A_WHILE);
+      expect(at.display.sent.slice(0, 2)).toEqual(['500 1 - 3', '3500 1 2 3']);
+      expect(at.display.last()).toBe('1 (2) 3');
+    });
+
+    it('goes to the shape that the person is on as well, and it moves again', async () => {
+      const at = await atKeys({ row: 1, pulses: 3 });
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      await run(1000);
+      expect(at.display.sent).toEqual(['500 1 - 3']);
+    });
+
+    it('is told when there is no shape, and nothing moves', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON], row: 0, pulses: 3 });
+      at.display.touch(...middleOf(1));
+      expect(at.said).toEqual(['No shape there.']);
+      expect(at.asked).toEqual([]);
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual([]);
+    });
+
+    it('does nothing on the line of braille below the picture', async () => {
+      const at = await atKeys({ row: 0 });
+      at.display.touch(4, GRID.rows);
+      at.display.touch(4, GRID.rows + 3);
+      expect([at.said, at.asked]).toEqual([[], []]);
+      at.display.touch(4, GRID.rows - 1);
+      expect(at.asked).toEqual([['walkTo', 0]]);
+    });
+
+    it('goes by what is on the pins, and not by a view that they do not show yet', async () => {
+      for (const [ms, row] of [[0, 1], [5000, 0]]) {
+        const at = await atKeys({ row: 0 });
+        // The left third is to fill the pins, and at first they still have all of it.
+        at.list.picture.setView({ x: 0, y: 0, w: 8, h: 8 / 3 });
+        await run(ms);
+        at.display.touch(...middleOf(1));
+        expect(at.asked).toEqual([['walkTo', row]]);
+      }
+    });
+
+    it('does nothing before the pins show anything', async () => {
+      const at = await atKeys({ row: 0 });
+      at.session.disconnect();
+      await run(5000);
+      await at.session.connect(at.display);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([]);
+      await run(5000);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+    });
+
+    it('goes to a shape in the overview, and so back from it', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON], row: 0 });
+      at.list.picture.setView({ x: 0, y: 0, w: 8, h: 8 / 3 });
+      await run(5000);
+      at.press('overview');
+      expect(at.said.at(-1)).toBe(WORDS.overview);
+      await run(5000);
+      // Empty ground ends nothing.
+      at.display.touch(...middleOf(1));
+      expect(at.said.at(-1)).toBe('No shape there.');
+      at.display.touch(...middleOf(2));
+      expect(at.asked).toEqual([['walkTo', 2]]);
+      expect(at.follower.endOverview()).toBe(false);
+    });
+
+    it('goes by the height that shows, and to a hole there too', async () => {
+      const at = await atKeys({ roles: [ON, CUT, ON], row: 0, prepare: (list) => (list.layerWords = ['Layer 1', 'Layer 2']) });
+      at.follower.setShow(1);
+      await run(5000);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      // Nothing is on the second layer.
+      at.follower.setShow(2);
+      await run(5000);
+      at.display.touch(...middleOf(2));
+      expect(at.said.at(-1)).toBe('No shape there.');
+      expect(at.asked).toHaveLength(1);
+      // And the pins do not have the first one again at once.
+      at.follower.setShow(1);
+      at.display.touch(...middleOf(2));
+      expect(at.said.at(-1)).toBe('No shape there.');
+      await run(5000);
+      at.display.touch(...middleOf(2));
+      expect(at.asked.at(-1)).toEqual(['walkTo', 2]);
+    });
+
+    it.each([
+      ['is Off', { roles: [ON, OFF, ON] }, 'all'],
+      ['is on another layer', { prepare: (list) => (list.layerWords = ['Layer 1', 'Layer 2']) }, 2],
+    ])('goes to a shape that %s for as long as the pins raise it', async (_, how, show) => {
+      const at = await atKeys({ row: null, pulses: 3, ...how });
+      at.follower.setShow(show);
+      await run(5000);
+      at.come(1);
+      await run(2000);
+      expect(at.session.state.moving).toBe(true);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      // It still stands there while its next pulse waits for quiet.
+      await run(300);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toHaveLength(2);
+      await run(A_WHILE);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toHaveLength(2);
+      expect(at.said.at(-1)).toBe('No shape there.');
+    });
+
+    it('does not go to one that is Off when only the others of a selection move', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON], row: 0, pulses: 3 });
+      at.select(0, 1);
+      await run(2000);
+      expect(at.session.state.moving).toBe(true);
+      at.display.touch(...middleOf(1));
+      expect([at.asked, at.said]).toEqual([[], ['No shape there.']]);
+    });
+
+    it('goes to a shape that is Off between two times that it comes up', async () => {
+      const at = await atKeys({ roles: [ON, OFF, ON], row: null, pulses: 3 });
+      at.come(1);
+      await run(4000);
+      expect(at.display.last()).toBe('1 - 3');
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+    });
+
+    it('goes to one that is still up, although it has just been turned Off', async () => {
+      const at = await atKeys({ row: 0, pulses: 3 });
+      at.set([1], OFF);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+    });
+
+    it('knows a shape again whose row has another number by now, and one that is gone', async () => {
+      const at = await atKeys({ row: 0 });
+      at.list.rows.shift();
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 0]]);
+      at.list.rows.pop();
+      at.display.touch(...middleOf(2));
+      expect([at.asked.length, at.said]).toEqual([1, ['No shape there.']]);
+    });
+
+    it.each([
+      ['down', 600, '- 2 3'],
+      ['up', 3600, '1 2 3'],
+      ['marked', A_WHILE, '(1) 2 3'],
+    ])('goes to another shape with the same pins once the first one is gone, with the own one %s', async (_, ms, picture) => {
+      const prepare = (list) => (list.rows[3].pathData = square(1));
+      const at = await atKeys({ roles: [ON, ON, ON, ON], row: 0, prepare, pulses: 3 });
+      at.come(0);
+      await run(ms);
+      expect(at.display.last()).toBe(picture);
+      at.list.rows.splice(1, 1);
+      at.tell('rows', []);
+      await run(100);
+      expect(at.display.last()).toBe(picture);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 2]]);
+    });
+
+    it('goes by the new place at once when the pins there are the same', async () => {
+      const halves = (list) => ['M0 0 h12 v8 h-12 Z', 'M12 0 h12 v8 h-12 Z'].forEach((path, row) => (list.rows[row].pathData = path));
+      const at = await atKeys({ roles: [ON, ON], row: null, prepare: halves, name: ({ pins }) => pins.filter((pin) => pin).length });
+      // Inside the one and then inside the other, with nothing of their outlines.
+      at.list.picture.setView({ x: 3, y: 3, w: 6, h: 2 });
+      await run(A_WHILE);
+      expect(at.display.last()).toBe('0');
+      at.list.picture.setView({ x: 15, y: 3, w: 6, h: 2 });
+      await run(200);
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+    });
+
+    it('goes by the overview until the pins show the closer view again', async () => {
+      const at = await atKeys({ row: 0 });
+      at.list.picture.setView({ x: 0, y: 0, w: 8, h: 8 / 3 });
+      await run(5000);
+      at.press('overview');
+      await run(500);
+      at.press('overview');
+      expect(at.said.at(-1)).toBe(WORDS.returned);
+      at.display.touch(...middleOf(2));
+      expect(at.asked).toEqual([['walkTo', 2]]);
+    });
+
+    it('goes by the wider overview of a drawing that has grown meanwhile', async () => {
+      const at = await atKeys({ roles: [ON, ON, ON, ON], row: 0, prepare: (list) => (list.rows[3].pathData = '') });
+      at.list.picture.setView({ x: 0, y: 0, w: 8, h: 8 / 3 });
+      await run(5000);
+      at.press('overview');
+      // Undo brings back a shape that lies beside the page.
+      at.list.rows[3].pathData = square(3);
+      at.tell('rows', []);
+      await run(5000);
+      const whole = boxAround(at.list.rows.map(({ pathData }) => ringsFromPathData(pathData)));
+      const { x, y, pinsPerUnit } = pinWindow(whole, GRID, whole);
+      const [left, top] = middleOf(3);
+      at.display.touch(Math.floor((left - x) * pinsPerUnit), Math.floor((top - y) * pinsPerUnit));
+      expect(at.asked).toEqual([['walkTo', 3]]);
+    });
+
+    it('does nothing while the pins still show the picture of another editor', async () => {
+      const at = await atKeys({ row: 0, pulses: 3 });
+      const list = pretendList([ON, ON, ON]);
+      list.walkTo = vi.fn();
+      at.follower.close();
+      const say = vi.fn();
+      const parts = { workspace: list, session: at.session, pictures: createPictures(), braille: blankLine, say, words: WORDS };
+      editors.push(createFollower(parts));
+      // All pins are sent once more, so the first picture of its own has to wait.
+      at.session.redraw();
+      await run(500);
+      at.display.touch(...middleOf(1));
+      expect(list.walkTo).not.toHaveBeenCalled();
+      expect(say).not.toHaveBeenCalledWith('No shape there.');
+      await run(5000);
+      at.display.touch(...middleOf(1));
+      expect(list.walkTo).toHaveBeenCalledWith(1);
+    });
+
+    // A shape that is filled, and one so small that it has a ring two pins away.
+    it.each([
+      ['that is filled', () => {}, [12, 4]],
+      ['with a ring', (list) => (list.rows[1].pathData = 'M11 3 h2 v2 h-2 Z'), [9, 3]],
+    ])('goes by the mark of a shape %s for as long as that stands there', async (_, prepare, pin) => {
+      const at = await atKeys({ row: 1, prepare, pulses: 3 });
+      const mark = at.display.pictures.at(-1);
+      // The person is on another one already, and the pins do not know it yet.
+      at.come(0);
+      at.display.touch(...pin);
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      // Here all pins are sent once more, and the next pulse has to wait for that.
+      await run(450);
+      at.press('redraw');
+      await run(500);
+      expect(at.session.state.moving).toBe(true);
+      expect(at.display.pictures.at(-1)).toEqual(mark);
+      at.display.touch(...pin);
+      expect(at.asked).toEqual([['walkTo', 1], ['walkTo', 1]]);
+    });
+
+    it('goes to a small shape by the ring round it, while that is on the pins', async () => {
+      const prepare = (list) => (list.rows[1].pathData = 'M11 3 h2 v2 h-2 Z');
+      const at = await atKeys({ row: 0, prepare, pulses: 3, name: ({ pins }) => pins[3 * GRID.cols + 9] });
+      at.display.touch(9, 3);
+      expect(at.said).toEqual(['No shape there.']);
+      at.come(1);
+      await run(2000);
+      expect(at.session.state.moving).toBe(true);
+      at.display.touch(9, 3);
+      expect([at.said.length, at.asked]).toEqual([2, []]);
+      await run(A_WHILE);
+      expect(at.display.last()).toBe('1');
+      at.display.touch(9, 3);
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      // In the overview nothing is pointed out.
+      at.list.picture.setView({ x: 6, y: 0, w: 12, h: 4 });
+      await run(A_WHILE);
+      at.press('overview');
+      await run(5000);
+      at.display.touch(9, 3);
+      expect(at.said.at(-1)).toBe('No shape there.');
+    });
+
+    it('leaves the keyboard in its row, and a change there goes back to it', async () => {
+      const at = await atKeys({ row: 0, pulses: 3 });
+      at.display.touch(...middleOf(2));
+      await run(A_WHILE);
+      expect(at.display.last()).toBe('1 2 (3)');
+      at.set([0], CUT);
+      await run(A_WHILE);
+      expect(at.display.last()).toBe('(1) 2 3');
     });
   });
 
@@ -4081,6 +4373,21 @@ describe('with the real shape list', () => {
       await run(1000);
       expect(document.activeElement).toBe(activeElement);
     }
+    workspace.destroy();
+  });
+
+  it('a finger that presses a shape goes to it, and the list says nothing by itself', async () => {
+    const { workspace, display, said, row, fromNow } = await opened();
+    row(1).focus();
+    const { activeElement } = document;
+    await run(5000);
+    fromNow();
+    display.touch(4, 12);
+    await run(1000);
+    expect(display.sent).toEqual(['500 1 2 3 -']);
+    expect([said, document.activeElement]).toEqual([[], activeElement]);
+    display.touch(12, 12);
+    expect(said).toEqual(['No shape there.']);
     workspace.destroy();
   });
 

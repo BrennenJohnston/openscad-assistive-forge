@@ -460,36 +460,14 @@ describe('what a Monarch tells', () => {
     ]);
   });
 
-  it('tells which pin a finger is on, until it is lifted, and nothing of its own cells', async () => {
-    const { monarch, told } = await connected();
-    monarch.touch(97);
-    monarch.say(0x41, times(32, 1));
-    monarch.touch(3840);
-    monarch.touch(0);
-    await run(1);
-    expect(told).toEqual([
-      ['touch', { x: 0, y: 1 }],
-      ['touch', { x: 95, y: 39 }],
-      ['touch', null],
-    ]);
-  });
-
-  it('tells once that it is lost, and first that no key is down and no finger there', async () => {
+  it('tells once that it is lost, and first that no key is down', async () => {
     const { computer, monarch, told } = await connected();
     monarch.keys(0x01, 0, 0);
-    monarch.touch(1);
     // A cable's event can be faster than the reports that are still on their way.
     computer.pullOut(monarch, { byCalls: false });
     monarch.keys(0x03, 0, 0);
-    monarch.touch(2);
     await run(5000);
-    expect(told).toEqual([
-      ['keys', ['dot1']],
-      ['touch', { x: 0, y: 0 }],
-      ['keys', []],
-      ['touch', null],
-      ['lost'],
-    ]);
+    expect(told).toEqual([['keys', ['dot1']], ['keys', []], ['lost']]);
   });
 
   it('is not lost when another display goes', async () => {
@@ -512,17 +490,15 @@ describe('what a Monarch tells', () => {
     const surfaced = [];
     process.on('uncaughtException', ({ message }) => surfaced.push(message));
     try {
-      for (const event of ['keys', 'touch']) {
-        driver.on(event, () => {
-          throw new Error(`An editor failed over ${event}`);
-        });
-      }
+      driver.on('keys', () => {
+        throw new Error('An editor failed over keys');
+      });
       const sent = follow(() => driver.send(NOISE));
       await run(1000);
       computer.pullOut(monarch);
       await run(1);
       expect([sent.error?.message, sent.at, told]).toEqual(['The Monarch is gone', 1000, [['lost']]]);
-      expect(surfaced).toEqual(['An editor failed over keys', 'An editor failed over touch']);
+      expect(surfaced).toEqual(['An editor failed over keys']);
     } finally {
       process.removeAllListeners('uncaughtException');
       runners.forEach((runner) => process.on('uncaughtException', runner));
@@ -576,24 +552,113 @@ describe('what a Monarch tells', () => {
   });
 });
 
+describe('a finger on the pins of a Monarch', () => {
+  /** The number of a pin, counted along the rows from 1. */
+  const pin = (x, y) => y * 96 + x + 1;
+  /**
+   * What a Monarch tells of a finger: [ms, x, y] for each pin that it is on, and [ms] when
+   * it is lifted. Its own cells come with them, as they do in its own reports.
+   * @returns {Promise<Array>} Each press as [ms, x, y]
+   */
+  async function pressesOf(...moves) {
+    const { monarch, driver } = await connected();
+    const from = since();
+    const presses = [];
+    driver.on('touch', ({ x, y }) => presses.push([since() - from, x, y]));
+    for (const [ms, x, y] of moves) {
+      await run(from + ms - since());
+      const isUp = x === undefined;
+      monarch.touch(isUp ? 0 : pin(x, y));
+      monarch.say(0x41, times(32, isUp ? 0 : 1));
+    }
+    await run(10_000);
+    return presses;
+  }
+
+  it('is told of when it comes down and goes up again, and only that', async () => {
+    expect(await pressesOf([1000, 0, 1], [1150])).toEqual([[1550, 0, 1]]);
+    expect(await pressesOf([1000, 95, 39], [1010])).toEqual([[1410, 95, 39]]);
+    // It counts as a press for so long.
+    expect(await pressesOf([1000, 5, 5], [1599])).toEqual([[1999, 5, 5]]);
+  });
+
+  it('is never taken for a key', async () => {
+    const { monarch, told } = await connected();
+    monarch.touch(pin(5, 5));
+    monarch.say(0x41, times(32, 1));
+    await run(1);
+    expect(told.filter(([event]) => event === 'keys')).toEqual([]);
+  });
+
+  it('may turn over to a pin beside the first one, and that is one press on the first', async () => {
+    const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [7 + dx, 7 + dy]));
+    for (const [x, y] of around) expect(await pressesOf([1000, 7, 7], [1050, x, y], [1200])).toEqual([[1600, 7, 7]]);
+  });
+
+  it('chooses nothing when it rests', async () => {
+    expect(await pressesOf([1000, 5, 5], [1600])).toEqual([]);
+    expect(await pressesOf([1000, 5, 5], [6000])).toEqual([]);
+    // Some displays may tell of it again and again.
+    expect(await pressesOf(...times(50, 0).map((_, i) => [1000 + 100 * i, 5, 5]), [6000])).toEqual([]);
+  });
+
+  it('chooses nothing when it slides, also when it ends where it began', async () => {
+    for (const [x, y] of [[9, 7], [5, 7], [7, 9], [7, 5]]) {
+      expect(await pressesOf([1000, 7, 7], [1050, x, y], [1200])).toEqual([]);
+      expect(await pressesOf([1000, 7, 7], [1050, x, y], [1100, 7, 7], [1200])).toEqual([]);
+    }
+    const across = Array.from({ length: 60 }, (_, i) => [1000 + 9 * i, 20 + i, 12]);
+    expect(await pressesOf(...across, [1550])).toEqual([]);
+  });
+
+  it('chooses nothing when it belongs to a hand that reads, which comes down again and again', async () => {
+    // Up for 399 ms at most in between, so none of them stands alone.
+    expect(await pressesOf([1000, 5, 5], [1100], [1499, 5, 5], [1600], [1700, 5, 5], [1800])).toEqual([]);
+    expect(await pressesOf([1000, 5, 5], [1100], [1200, 40, 5], [1900], [2299, 5, 5], [2400])).toEqual([]);
+    // Another 400 ms later it can be a press again.
+    expect(await pressesOf([1000, 5, 5], [1700], [2100, 5, 5], [2200])).toEqual([[2600, 5, 5]]);
+  });
+
+  it('is one press when the display says twice that it is up', async () => {
+    expect(await pressesOf([500], [1000, 5, 5], [1100], [1200], [1400])).toEqual([[1500, 5, 5]]);
+  });
+
+  it('is nothing to a display that has gone, and nothing from one before it', async () => {
+    // One that comes back may say first that no finger is there, or not.
+    for (const [isDown, isTold] of [[true, true], [true, false], [false, true], [false, false]]) {
+      const { computer, monarch, driver, told } = await connected();
+      await run(1000);
+      monarch.touch(pin(5, 5));
+      await run(100);
+      if (!isDown) monarch.touch(0);
+      computer.pullOut(monarch);
+      await run(200);
+      const back = computer.plugIn({ isAllowed: true });
+      const again = follow(() => driver.open({ again: true }));
+      await run(100);
+      expect(again.value?.cols).toBe(96);
+      if (isTold) back.touch(0);
+      await run(5000);
+      expect(told.filter(([event]) => event === 'touch')).toEqual([]);
+      back.touch(pin(20, 20));
+      back.touch(0);
+      await run(5000);
+      expect(told.at(-1)).toEqual(['touch', { x: 20, y: 20 }]);
+    }
+  });
+});
+
 describe('a Monarch that is opened again', () => {
   it('lets go of the link that it has, and is not lost', async () => {
     const { computer, monarch, driver, told } = await connected();
     monarch.keys(0x01, 0, 0);
-    monarch.touch(1);
     await run(1);
     const again = follow(() => driver.open({ again: true }));
     await run(100);
     expect([again.value?.cols, monarch.opened, computer.lists]).toEqual([96, true, []]);
     monarch.keys(0x02, 0, 0);
     await run(1);
-    expect(told).toEqual([
-      ['keys', ['dot1']],
-      ['touch', { x: 0, y: 0 }],
-      ['keys', []],
-      ['touch', null],
-      ['keys', ['dot2']],
-    ]);
+    expect(told).toEqual([['keys', ['dot1']], ['keys', []], ['keys', ['dot2']]]);
   });
 
   it('is the same one, although this page may use another one too', async () => {
@@ -633,12 +698,7 @@ describe('a Monarch that is opened again', () => {
     // There is no link now that could be lost.
     computer.pullOut(monarch);
     await run(1);
-    expect(told).toEqual([
-      ['keys', []],
-      ['touch', null],
-      ['keys', []],
-      ['touch', null],
-    ]);
+    expect(told).toEqual([['keys', []], ['keys', []]]);
   });
 });
 
