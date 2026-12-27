@@ -618,7 +618,10 @@ export function createFollower({
     tell(
       isTold &&
         (isStuck
-          ? stayed(scene, kind)
+          ? joined(
+              before && isZoomed(win, before) && zoomOf(scene),
+              stayed(scene, kind)
+            )
           : joined(words.panned[kind], whereabouts(scene, isZoom))),
       isUntold && notHere(scene, scene.targets),
       newsOf(scene),
@@ -984,11 +987,16 @@ export function createFollower({
       }
       if (!scene.box) return null;
       const sides = PANS[kind] && sidesBeyond(scene);
-      const isStuck = Boolean(sides && !sides.includes(SIDE_OF[kind]));
-      moved = { before: shown, ...moved, kind, isStuck };
-      if (!isStuck) return viewAfter(kind, scene);
+      const isNoneThere = Boolean(sides && !sides.includes(SIDE_OF[kind]));
       // To go there would only push the drawing off the pins.
-      return scene.state.view ?? viewOfWindow(scene.win);
+      const view = isNoneThere
+        ? (scene.state.view ?? viewOfWindow(scene.win))
+        : viewAfter(kind, scene);
+      const isStuck =
+        kind in PANS &&
+        isSameWindow(pinWindow(view, facts, scene.box), scene.win);
+      moved = { before: shown, ...moved, kind, isStuck };
+      return view;
     },
 
     /** Brings the person's shape to the middle, and moves it once more. */

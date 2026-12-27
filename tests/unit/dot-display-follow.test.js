@@ -1272,6 +1272,14 @@ describe('what is said of a move', () => {
     expect((await at.heard())[0]).toMatch(/^Moved right\. More to the left, /);
   });
 
+  it('does not say that it moved when the whole drawing, all of it Off, still shows as it did', async () => {
+    const at = await onPage({ rows: [shapeAt(10, 20, 40, 4, OFF)] });
+    for (const kind of ['up', 'down']) {
+      at.move(kind);
+      expect(await at.heard()).toEqual([WORDS.inView]);
+    }
+  });
+
   it('counts only what is up as more', async () => {
     const at = await onPage({ rows: [shapeAt(26, 16), ...cornered(OFF)] });
     at.move('in');
@@ -1385,6 +1393,13 @@ describe('what is said of a move', () => {
     await run(150);
     at.move('out');
     expect((await at.heard())[0]).toMatch(/^Zoomed to 1\.5 times\. /);
+    at.move('fit');
+    await at.heard();
+    for (const kind of ['in', 'left', 'left']) {
+      at.move(kind);
+      await run(150);
+    }
+    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. Nothing more to the left. More to the right, above and below.']);
   });
 
   it('has the news of the selection in the same message', async () => {
