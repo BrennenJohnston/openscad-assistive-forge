@@ -535,10 +535,10 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expectOnLine(display, kind, sentences[0]);
     };
     // One key for each of these on a Dot Pad, by the dots its keys stand for.
-    const { NEXT, BEFORE, OFF, SHOW, CLOSER } =
+    const { NEXT, BEFORE, OFF, SHOW, CLOSER, RIGHT } =
       kind === DOT_PAD
-        ? { NEXT: '6', BEFORE: '3', OFF: '1', SHOW: '4', CLOSER: '5' }
-        : { NEXT: '4', BEFORE: '1', OFF: '456', SHOW: '135', CLOSER: '56' };
+        ? { NEXT: '6', BEFORE: '3', OFF: '1', SHOW: '4', CLOSER: '5', RIGHT: '56' }
+        : { NEXT: '4', BEFORE: '1', OFF: '456', SHOW: '135', CLOSER: '56', RIGHT: '6' };
     /** Only a shape that moves can be held. */
     const holdIt = async () => {
       await display.forget();
@@ -565,6 +565,10 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await expect(holdStill).toHaveAttribute('aria-pressed', 'false');
     await press('1235', ['Pins redrawn.']);
     await press(SHOW, [WHOLE]);
+    const view = () => page.locator('.svg-prep-result-pane:visible svg').getAttribute('viewBox');
+    const before = await view();
+    await press(RIGHT, ['Everything is in view, so the picture stays.']);
+    expect(await view()).toBe(before);
     const twiceIn = async () => {
       await display.press(CLOSER);
       await display.press(CLOSER);

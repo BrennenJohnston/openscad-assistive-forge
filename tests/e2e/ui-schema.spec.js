@@ -2771,6 +2771,8 @@ const S9_DOTS_DRAWING =
   '<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">' +
   '<rect x="30" y="20" width="60" height="60"/>' +
   '<rect x="130" y="56" width="8" height="8"/>' +
+  // A pan goes only where there is more to feel, so there is some on the right.
+  '<rect x="190" y="20" width="8" height="60"/>' +
   '</svg>';
 
 test.describe('S9 with a braille dot display, 1280 x 720', () => {
