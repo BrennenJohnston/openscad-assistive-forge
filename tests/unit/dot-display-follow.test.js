@@ -1034,20 +1034,16 @@ describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
 
   it('comes back to the whole drawing when a pan is undone', async () => {
     const at = await lookAt('bird-drawing.svg', facts);
-    const both = async (there, back) => {
-      at.move(there);
-      const isElsewhere = at.list.view !== at.list.natural;
-      at.move(back);
-      expect(at.list.view).toEqual(at.list.natural);
-      await run(5000);
-      expect(at.said.at(-1)).toBe('The whole drawing.');
-      return isElsewhere;
-    };
-    expect(await both('down', 'up')).toBe(true);
-    // A Monarch is so wide that all of the bird is still on it, so nothing has to move.
-    await both('right', 'left');
-    at.move('right');
-    expect(at.isWhole(0)).toBe(facts === MONARCH);
+    // A mouse can push it off to one side. A key goes only where there is more.
+    const { x, y, w, h } = at.place();
+    const step = (facts === PAD ? 10 : 9) / at.win().pinsPerUnit;
+    at.list.picture.setView({ x, y: y + 2 * step, w, h });
+    await run(5000);
+    expect(at.isWhole(0)).toBe(false);
+    for (let i = 0; i < 4; i++) at.move('up');
+    await run(5000);
+    expect(at.said.at(-1)).toBe('Everything is in view, so the picture stays.');
+    expect(at.list.view).toEqual(at.list.natural);
   });
 
   it('pans a quarter of the display, by whole pins, and stays on the drawing', async () => {
@@ -1065,10 +1061,14 @@ describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
     expect(pan('down')).toEqual([0, down]);
     expect(pan('left')).toEqual([-across, 0]);
     expect(pan('up')).toEqual([0, -down]);
-    // At the edge the middle of the display is on the drawing's edge, and stays there.
+    // It stops with the last raised shape in view, and not a whole step past that.
     for (let i = 0; i < 40; i++) at.move('right');
     const { x, w } = at.place();
-    expect(x + w / 2).toBeCloseTo(600, 6);
+    const { shapes: all } = at.list.pictureState();
+    const shapes = all.filter(({ role }) => role !== OFF).map(({ index }) => at.boxes[index]);
+    const past = x + w - Math.max(...shapes.map((box) => box.x + box.w));
+    expect(past).toBeGreaterThanOrEqual(-1e-6);
+    expect(past).toBeLessThan(across / at.win().pinsPerUnit);
     expect(pan('right')).toEqual([0, 0]);
   });
 
@@ -1231,21 +1231,45 @@ describe('what is said of a move', () => {
     expect(await at.heard()).toEqual(['The whole drawing.']);
   });
 
-  it('is only the edges after a pan', async () => {
+  it('is which way it went, and the edges, after a pan', async () => {
     const at = await onPage();
     at.move('in');
     await run(5000);
     for (const [kind, sentence] of [
-      ['left', 'More to the right, above and below.'],
-      ['right', 'More to the left, to the right, above and below.'],
-      ['right', 'More to the left, above and below.'],
-      ['up', 'More to the left and below.'],
-      ['down', 'More to the left, above and below.'],
-      ['down', 'More to the left and above.'],
+      ['left', 'Moved left. More to the right, above and below.'],
+      ['right', 'Moved right. More to the left, to the right, above and below.'],
+      ['right', 'Moved right. More to the left, above and below.'],
+      ['up', 'Moved up. More to the left and below.'],
+      ['down', 'Moved down. More to the left, above and below.'],
+      ['down', 'Moved down. More to the left and above.'],
     ]) {
       at.move(kind);
       expect(await at.heard()).toEqual([sentence]);
     }
+  });
+
+  it.each(['left', 'right', 'up', 'down'])('leaves everything in view where it is, whatever way: %s', async (kind) => {
+    const at = await onPage();
+    const { view } = at.list;
+    at.fromNow();
+    for (let k = 0; k < 3; k++) at.move(kind);
+    expect(await at.heard()).toEqual(['Everything is in view, so the picture stays.']);
+    expect(at.list.view).toEqual(view);
+    expect(at.display.sent).toEqual([]);
+  });
+
+  it('stays at an edge with nothing past it, and says so', async () => {
+    const at = await onPage();
+    at.move('in');
+    at.move('left');
+    await at.heard();
+    const { view } = at.list;
+    at.move('left');
+    expect(await at.heard()).toEqual(['Nothing more to the left. More to the right, above and below.']);
+    expect(at.list.view).toEqual(view);
+    // From there it can go every other way.
+    at.move('right');
+    expect((await at.heard())[0]).toMatch(/^Moved right\. More to the left, /);
   });
 
   it('counts only what is up as more', async () => {
@@ -1253,11 +1277,11 @@ describe('what is said of a move', () => {
     at.move('in');
     expect(await at.heard()).toEqual(['Zoomed to 1.5 times. Nothing more past the edges.']);
     at.set([4], CUT);
-    at.move('left');
-    expect(await at.heard()).toEqual(['More to the right and below.']);
+    at.move('right');
+    expect(await at.heard()).toEqual(['Moved right. More below.']);
     at.set([0, 4], OFF);
     at.move('left');
-    expect(await at.heard()).toEqual(['Nothing more past the edges.']);
+    expect(await at.heard()).toEqual(['Moved left. Nothing more past the edges.']);
   });
 
   it('has the same numbers on the way in and on the way out, up to 64 times', async () => {
@@ -1307,7 +1331,7 @@ describe('what is said of a move', () => {
     for (let i = 0; i < 9; i++) at.move('left');
     await run(5000);
     at.move('left');
-    expect(await at.heard()).toEqual(['More to the right, above and below.']);
+    expect(await at.heard()).toEqual(['Nothing more to the left. More to the right, above and below.']);
   });
 
   it('comes for a mouse only when the pins show something else', async () => {
@@ -1356,7 +1380,7 @@ describe('what is said of a move', () => {
     at.move('in');
     await run(150);
     at.move('right');
-    expect(await at.heard()).toEqual(['Zoomed to 1.5 times. More to the left, above and below.']);
+    expect(await at.heard()).toEqual(['Moved right. Zoomed to 1.5 times. More to the left, above and below.']);
     at.move('in');
     await run(150);
     at.move('out');
@@ -1597,7 +1621,9 @@ describe('coming to a shape that is out of view', () => {
 
   it('shows the whole drawing again when that is where it is', async () => {
     const at = await onPage();
-    at.move('right');
+    at.list.picture.setView({ ...PAGE, x: PAGE.w / 4 });
+    await run(5000);
+    at.fromNow();
     expect(at.list.view).not.toBe(PAGE);
     at.come(0);
     expect(await at.heard()).toEqual(['Moved to show Square 1.']);
@@ -1736,7 +1762,7 @@ describe('coming to a shape that is out of view', () => {
     at.come(3);
     at.move('right');
     const { x, y } = at.place();
-    expect(await at.heard()).toEqual(['More to the left, to the right and below.']);
+    expect(await at.heard()).toEqual(['Moved right. More to the left, to the right and below.']);
     expect([at.place().x, at.place().y]).toEqual([x, y]);
   });
 
@@ -2181,8 +2207,8 @@ describe('Where am I', () => {
     expect(ask()).toBe('Square 4, hole. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
     at.move('fit');
     expect(ask()).toBe('Square 4, hole. Height: All shapes. The whole drawing.');
-    // Panned from the whole drawing, it is as large as before.
-    at.move('left');
+    // Dragged from the whole drawing, it is as large as before.
+    at.list.picture.setView({ ...PAGE, x: -PAGE.w / 4 });
     expect(ask()).toBe('Square 4, hole. Height: All shapes. Not zoomed in. More to the right.');
   });
 
@@ -3412,7 +3438,7 @@ describe('the keys of a display', () => {
       at.press('hold');
       expect(at.session.state).toMatchObject({ holding: true, moving: false });
       await run(5000);
-      expect(at.display.last()).toBe('1 (2) 3');
+      expect(at.display.last()).toBe('1 (2) 3 whole');
       const { length } = at.display.sent;
       await run(A_WHILE);
       expect(at.display.sent).toHaveLength(length);

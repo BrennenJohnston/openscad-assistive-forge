@@ -131,6 +131,16 @@ export const DOT_STRINGS = {
     return `More ${others.length ? `${others.join(', ')} and ` : ''}${last}.`;
   },
   noMore: 'Nothing more past the edges.',
+  /** Which way a key or a button moved the picture. */
+  panned: {
+    left: 'Moved left.',
+    right: 'Moved right.',
+    up: 'Moved up.',
+    down: 'Moved down.',
+  },
+  /** When it stays, because nothing stands up that way, or nowhere out of view. */
+  noMoreThere: (side) => `Nothing more ${SIDES[side]}.`,
+  inView: 'Everything is in view, so the picture stays.',
   crowded: 'Crowded here. Zoom in to feel the shapes apart.',
   whole: 'The whole drawing.',
   zoomed: (times) =>

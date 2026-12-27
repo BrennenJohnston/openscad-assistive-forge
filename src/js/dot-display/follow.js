@@ -57,6 +57,8 @@ const MARKS = { outlines: 'filled', height: 'outline' };
 const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
 /** The ways a pan goes, across and down. */
 const PANS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+/** The side of the picture that each of them goes to. */
+const SIDE_OF = { left: 'left', right: 'right', up: 'above', down: 'below' };
 /** How much of the display a pan moves by, in whole pins. */
 const PAN_SHARE = 1 / 4;
 /** Which way a key steps through the heights. */
@@ -420,22 +422,32 @@ export function createFollower({
     return words.zoomed(Number(times.toFixed(1)));
   }
 
-  /** Past which edges there is more that stands up. */
-  function beyond({ state, win, raised }) {
+  /** The sides past which there is more that stands up, or null when nothing does. */
+  function sidesBeyond({ state, win, raised }) {
     const box = pictures.boxOf(state, raised);
-    if (!box) return words.noMore;
+    if (!box) return null;
     const { x, y, w, h } = viewOfWindow(win);
     const hair = HAIR / win.pinsPerUnit;
-    const sides = Object.entries({
+    return Object.entries({
       left: x - box.x,
       right: box.x + box.w - (x + w),
       above: y - box.y,
       below: box.y + box.h - (y + h),
-    }).filter(([, past]) => past > hair);
-    return sides.length
-      ? words.more(sides.map(([side]) => side))
-      : words.noMore;
+    })
+      .filter(([, past]) => past > hair)
+      .map(([side]) => side);
   }
+
+  function beyond(scene) {
+    const sides = sidesBeyond(scene);
+    return sides?.length ? words.more(sides) : words.noMore;
+  }
+
+  /** What is said of a move that found nothing the way it was to go. */
+  const stayed = (scene, kind) =>
+    sidesBeyond(scene)?.length
+      ? joined(words.noMoreThere(SIDE_OF[kind]), beyond(scene))
+      : words.inView;
 
   /** What is said of a view: how close it is, if that is news, and what is beyond. */
   const whereabouts = (scene, isZoomNews) =>
@@ -594,7 +606,7 @@ export function createFollower({
   function tellMove() {
     // Where am I may have told it by now.
     if (!moved) return;
-    const { before, kind, isUntold } = moved;
+    const { before, kind, isStuck, isUntold } = moved;
     moved = null;
     const scene = look();
     if (!scene) return;
@@ -604,7 +616,10 @@ export function createFollower({
     const isZoom =
       kind === 'in' || kind === 'out' || !before || isZoomed(win, before);
     tell(
-      isTold && whereabouts(scene, isZoom),
+      isTold &&
+        (isStuck
+          ? stayed(scene, kind)
+          : joined(words.panned[kind], whereabouts(scene, isZoom))),
       isUntold && notHere(scene, scene.targets),
       newsOf(scene),
       isTold && crowdedNews(plan.rest)
@@ -968,8 +983,13 @@ export function createFollower({
         return scene.state.view;
       }
       if (!scene.box) return null;
-      moved = { before: shown, ...moved, kind };
-      return viewAfter(kind, scene);
+      const sides = PANS[kind] && sidesBeyond(scene);
+      const isStuck = Boolean(sides && !sides.includes(SIDE_OF[kind]));
+      moved = { before: shown, ...moved, kind, isStuck };
+      if (!isStuck) return viewAfter(kind, scene);
+      // To go there would only push the drawing off the pins.
+      soon();
+      return scene.state.view ?? viewOfWindow(scene.win);
     },
 
     /** Brings the person's shape to the middle, and moves it once more. */
