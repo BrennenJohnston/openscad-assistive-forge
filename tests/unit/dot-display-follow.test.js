@@ -3575,6 +3575,45 @@ describe('the keys of a display', () => {
     });
   });
 
+  it('are those of the display that is connected now', async () => {
+    const at = await atKeys({ row: null, isConnected: false, facts: { ...GRID, frontKeys: true } });
+    await at.session.connect(at.display);
+    await run(5000);
+    at.display.press('dot6');
+    expect(at.asked.at(-1)).toEqual(['walkBy', 1, null]);
+    at.display.press('dot1');
+    expect(at.asked.at(-1)[0]).toBe('setRole');
+  });
+
+  it('say once that a shape is not at this height, when the keyboard comes along to it', async () => {
+    const at = await atKeys({
+      row: 0,
+      prepare(list) {
+        list.layerWords = ['Layer 1', 'Layer 2'];
+        list.rows[0].layer = 2;
+        const { walkBy } = list;
+        list.walkBy = (by, from) => {
+          const isThere = walkBy(by, from);
+          list.tell('focus', [from + by]);
+          return isThere;
+        };
+      },
+    });
+    at.follower.setShow(2);
+    await run(5000);
+    at.said.length = 0;
+    const told = [];
+    const { tell } = at.list;
+    at.list.tell = (...given) => {
+      told.push(tell(...given));
+      return told.at(-1);
+    };
+    at.press('next');
+    await run(5000);
+    expect(told).toEqual(['Not at this height. It is on layer 1.', null]);
+    expect(at.said).toEqual([]);
+  });
+
   describe('while the keyboard is in the row of another shape', () => {
     /** The person's keyboard is in the row of square 1, and the display's keys went to square 2. */
     async function apart(more) {

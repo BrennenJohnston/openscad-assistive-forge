@@ -988,7 +988,6 @@ export function createFollower({
       moved = { before: shown, ...moved, kind, isStuck };
       if (!isStuck) return viewAfter(kind, scene);
       // To go there would only push the drawing off the pins.
-      soon();
       return scene.state.view ?? viewOfWindow(scene.win);
     },
 
