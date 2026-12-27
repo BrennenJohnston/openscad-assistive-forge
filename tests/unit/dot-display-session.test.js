@@ -742,13 +742,16 @@ describe('the pulse', () => {
     expect(session.state).toMatchObject({ holding: false, moving: true });
   });
 
-  it('is held at once, even before the picture that was shown', async () => {
-    const { session, display, editor } = await connected({ present: 'blank' });
+  it.each([
+    [false, ['0 mark', '1000 mark whole']],
+    [true, ['0 mark']],
+  ])('is held at once, even before the picture that was shown, with the line in the picture: %s', async (lineInPicture, sent) => {
+    const { session, display, editor } = await connected({ present: 'blank', lineInPicture });
     editor.show(picture('rest'), { wait: true });
     editor.pulse(turning(Infinity));
     session.hold(true);
     await run(A_WHILE);
-    expect(display.sent).toEqual(['0 mark', '1000 mark whole']);
+    expect(display.sent).toEqual(sent);
   });
 
   it('is held with one picture on a display that moves all its pins for each', async () => {

@@ -1280,6 +1280,15 @@ describe('what is said of a move', () => {
     }
   });
 
+  it('keeps the middle of the pins on the drawing, also when all of it is Off', async () => {
+    const at = await onPage({ rows: cornered(OFF) });
+    ['in', 'in', ...Array(20).fill('right'), ...Array(20).fill('down')].forEach(at.move);
+    const { x, y, w, h } = at.list.view;
+    const box = at.pictures.boxOf(at.list.pictureState());
+    expect(x + w / 2).toBeCloseTo(box.x + box.w, 6);
+    expect(y + h / 2).toBeCloseTo(box.y + box.h, 6);
+  });
+
   it('counts only what is up as more', async () => {
     const at = await onPage({ rows: [shapeAt(26, 16), ...cornered(OFF)] });
     at.move('in');
