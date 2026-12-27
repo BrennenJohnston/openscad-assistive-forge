@@ -18598,12 +18598,19 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 }
 
 .dot-display p,
+.dot-display li,
 .dot-display figcaption {
   font-size: var(--font-size-sm);
 }
 
-.dot-display-copy {
+.dot-display-copy,
+.dot-display-keys {
   justify-self: stretch;
+}
+
+/* Clear of the focus ring of its heading. */
+.dot-display-keys ul {
+  margin-top: var(--space-sm);
 }
 
 .dot-display-pins {

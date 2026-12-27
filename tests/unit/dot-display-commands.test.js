@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { COMMANDS, createChords } from '../../src/js/dot-display/commands.js';
+import { COMMANDS, createChords, keysOnPad } from '../../src/js/dot-display/commands.js';
 import { readMonarchKeys } from '../../src/js/dot-display/wire.js';
 
 /** The dots of each letter, from the table that liblouis itself reads. */
@@ -17,9 +17,9 @@ const LETTERS = Object.fromEntries([...TABLE.matchAll(/^lowercase (\w) (\d+)$/gm
 
 const keysOf = ({ dots }) => [...dots].map((dot) => `dot${dot}`);
 /** Runs commands into a list, and plays a row of what is held down. */
-function chords() {
+function chords(about) {
   const ran = [];
-  const hear = createChords((id) => ran.push(id));
+  const hear = createChords((id) => ran.push(id), about);
   return { ran, play: (...held) => held.forEach((keys) => hear(keys.split(' ').filter(Boolean))) };
 }
 
@@ -92,6 +92,44 @@ describe('keys that are pressed together', () => {
     const own = COMMANDS.filter(({ monarch }) => monarch);
     own.forEach(({ monarch }) => play(monarch, ''));
     expect(ran).toEqual(own.map(({ id }) => id));
+  });
+
+  describe('on a Dot Pad', () => {
+    /** Its six keys from left to right, by the dots that they stand for. */
+    const [PAN_LEFT, F1, F2, F3, F4, PAN_RIGHT] = ['dot3', 'dot2', 'dot1', 'dot4', 'dot5', 'dot6'];
+
+    it.each([
+      ['previous', PAN_LEFT],
+      ['next', PAN_RIGHT],
+      ['out', F1],
+      ['in', F4],
+      ['toggle', F2],
+      ['overview', F3],
+      ['left', PAN_LEFT, F1],
+      ['right', F4, PAN_RIGHT],
+      ['up', F1, F2],
+      ['down', F3, F4],
+    ])('%s is %s %s', (id, ...keys) => {
+      const { ran, play } = chords({ frontKeys: true });
+      play(keys.join(' '), '');
+      expect(ran).toEqual([id]);
+    });
+
+    it('the letters are as on every display', () => {
+      const { ran, play } = chords({ frontKeys: true });
+      const letters = COMMANDS.filter(({ letter }) => letter);
+      letters.forEach((row) => play(keysOf(row).join(' '), ''));
+      expect(ran).toEqual(letters.map(({ id }) => id));
+    });
+
+    it('every command that a braille keyboard has can be reached, by the keys that are listed', () => {
+      const listed = keysOnPad();
+      expect(listed.map(({ id }) => id).sort()).toEqual(COMMANDS.filter(({ dots }) => dots).map(({ id }) => id).sort());
+      const { ran, play } = chords({ frontKeys: true });
+      listed.forEach((row) => play(keysOf(row).join(' '), ''));
+      expect(ran).toEqual(listed.map(({ id }) => id));
+      expect(listed.slice(0, 6).every(({ dots }) => dots.length === 1)).toBe(true);
+    });
   });
 
   it.each(COMMANDS.filter(({ dots }) => dots))('$id is $dots', (row) => {

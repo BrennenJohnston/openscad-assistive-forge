@@ -52,6 +52,39 @@ export const DOT_STRINGS = {
   heightHelp:
     'While a display is connected, Page Up and Page Down on the picture change the height.',
   disconnect: 'Disconnect',
+
+  /** The keys at the front of a Dot Pad, as its maker names them, by their dots. */
+  padKeys: 'Keys of the Dot Pad',
+  padKeyNames: {
+    3: 'left panning key',
+    2: 'F1',
+    1: 'F2',
+    4: 'F3',
+    5: 'F4',
+    6: 'right panning key',
+  },
+  /** What each command does, by its id. */
+  commands: {
+    previous: 'previous shape',
+    next: 'next shape',
+    out: 'zoom out',
+    in: 'zoom in',
+    toggle: 'turn the shape Off, or back',
+    overview: 'overview',
+    left: 'move left',
+    right: 'move right',
+    up: 'move up',
+    down: 'move down',
+    higher: 'go up a height',
+    lower: 'go down a height',
+    hold: 'hold still, or move again',
+    redraw: 'redraw the pins',
+    fit: 'fit the whole drawing',
+    goTo: 'go to the shape',
+    where: 'where am I',
+    undo: 'undo',
+    nextPart: 'next part of the braille line',
+  },
   show: 'Show the pins on screen',
   caption: 'On-screen copy of the pins, for someone looking at the screen.',
 

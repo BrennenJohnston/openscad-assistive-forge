@@ -16,7 +16,7 @@
  *   - a frame is {pins, line}: a picture, and the cells of its line of braille. An
  *     editor gives the two apart, because a line can be new when the picture is not
  *   - a driver is a display: {name, pulses, open, send, close, on}. open({again})
- *     gives its facts, {cols, rows, lineCells, lineInPicture, minFeelMs}, and with
+ *     gives its facts, {cols, rows, lineCells, lineInPicture, minFeelMs, frontKeys}, and with
  *     `again` it asks nobody. send(frame, {whole}) is done when the pins have
  *     stopped. With `whole` it sends every pin and not only those that changed. Both
  *     end by themselves, one way or the other. on(event, fn) sets the one listener

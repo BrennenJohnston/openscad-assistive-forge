@@ -17,6 +17,7 @@ import {
 } from '../storage-keys.js';
 import { createBrailleLine } from './braille-line.js';
 import { createDotPad } from './dot-pad.js';
+import { keysOnPad } from './commands.js';
 import { createFollower } from './follow.js';
 import { createMonarch } from './monarch.js';
 import { createOnScreen } from './on-screen.js';
@@ -44,6 +45,17 @@ export const isConnected = () => dotDisplay().state.status !== 'off';
 /** English braille without contractions, so that whoever reads braille can read it. */
 const translate = (text) =>
   translateText(text, 'en-ueb-g1.ctb', { preserveCaps: true });
+
+/** Such as "F1, F2 and F4: hold still, or move again", from left to right. */
+function keyInWords({ id, dots }) {
+  const names = [...'321456']
+    .filter((dot) => dots.includes(dot))
+    .map((dot) => S.padKeyNames[dot]);
+  const keys = [names.slice(0, -1).join(', '), names.at(-1)]
+    .filter(Boolean)
+    .join(' and ');
+  return `${keys[0].toUpperCase()}${keys.slice(1)}: ${S.commands[id]}`;
+}
 
 function feelChosen() {
   const ms = Number(safeGetItem(STORAGE_KEY_DOT_DISPLAY_FEEL));
@@ -255,6 +267,20 @@ export function mountPanel({ host, workspace, say, undo }) {
     disconnectButton
   );
 
+  const keysPart = make(
+    'details',
+    { className: 'dot-display-keys' },
+    make('summary', {
+      className: 'drawing-editor-section-summary',
+      textContent: S.padKeys,
+    }),
+    make(
+      'ul',
+      {},
+      ...keysOnPad().map((row) => make('li', { textContent: keyInWords(row) }))
+    )
+  );
+
   const showButton = makeButton(S.show, 'dot-show', () => {
     isShown = !isShown;
     if (isShown) startCopy();
@@ -275,6 +301,7 @@ export function mountPanel({ host, workspace, say, undo }) {
     make('p', { textContent: S.intro }),
     connectPart,
     controls,
+    keysPart,
     showButton,
     figure
   );
@@ -292,6 +319,7 @@ export function mountPanel({ host, workspace, say, undo }) {
     for (const [part, isHere] of [
       [connectPart, !hasDisplay],
       [controls, facts],
+      [keysPart, facts?.frontKeys],
       [redrawButton, hasDisplay],
       [disconnectButton, hasDisplay],
       [figure, isShown],

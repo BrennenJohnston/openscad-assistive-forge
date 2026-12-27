@@ -127,12 +127,12 @@ export function createFollower({
   onHeights = () => {},
 }) {
   // The keys that are down count for the display they are on, and not for the next one.
-  let chords = createChords(run);
+  let { facts } = session.state;
+  let chords = createChords(run, facts ?? {});
   const pins = session.attach({
     onKeys: (held) => chords(held),
     onTouch: pointAt,
   });
-  let { facts } = session.state;
   // The names of the heights, the lowest first, and the shapes of the drawing that
   // they were read from, by their keys.
   let heights = new Map([['all', words.allShapes]]);
@@ -851,7 +851,7 @@ export function createFollower({
     // Another display, or none: the session has forgotten every picture. What is said
     // of a new one is about all shapes, so that is what it begins with.
     facts = now.facts;
-    chords = createChords(run);
+    chords = createChords(run, facts ?? {});
     line = NO_LINE;
     unwritten = null;
     show = 'all';

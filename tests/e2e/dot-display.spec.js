@@ -136,7 +136,7 @@ async function openCharm(page) {
 /** On a phone the panel is shut at first. */
 async function openSection(page) {
   if (!(await section(page).count())) await page.getByRole('button', { name: 'Shapes', exact: true }).click();
-  await section(page).locator('summary').click();
+  await section(page).locator('> summary').click();
 }
 
 async function connect(page, name) {
@@ -337,7 +337,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       expect(await display.state()).toEqual({ isOpen: false, lists: 1, bad: 0 });
 
       await openDoor(page);
-      await section(page).locator('summary').click();
+      await section(page).locator('> summary').click();
       await expect(control(page, `Connect a ${name}`)).toBeVisible();
       await page.waitForTimeout(500);
       expect(await display.state()).toEqual({ isOpen: false, lists: 0, bad: 0 });
@@ -534,6 +534,11 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expectHeard(page, () => display.press(dots), sentences);
       await expectOnLine(display, kind, sentences[0]);
     };
+    // One key for each of these on a Dot Pad, by the dots its keys stand for.
+    const { NEXT, BEFORE, OFF, SHOW, CLOSER } =
+      kind === DOT_PAD
+        ? { NEXT: '6', BEFORE: '3', OFF: '1', SHOW: '4', CLOSER: '5' }
+        : { NEXT: '4', BEFORE: '1', OFF: '456', SHOW: '135', CLOSER: '56' };
     /** Only a shape that moves can be held. */
     const holdIt = async () => {
       await display.forget();
@@ -543,11 +548,11 @@ for (const kind of [DOT_PAD, MONARCH]) {
 
     // Letters are pressed as on a braille keyboard: u 1 3 6, w 2 4 5 6, z 1 3 5 6, and so on.
     // The first press begins at the first row, which is the page behind the bird.
-    await press('4', ['Rectangle 1 (600×450), Off.']);
-    await press('4', ['Path 2, On.']);
-    await press('4', ['Circle 3 (r=16), On.']);
-    await press('1', ['Path 2, On.']);
-    await press('456', ['Path 2 set to Off.', 'Preview updated: 5 on, 0 cut out.']);
+    await press(NEXT, ['Rectangle 1 (600×450), Off.']);
+    await press(NEXT, ['Path 2, On.']);
+    await press(NEXT, ['Circle 3 (r=16), On.']);
+    await press(BEFORE, ['Path 2, On.']);
+    await press(OFF, ['Path 2 set to Off.', 'Preview updated: 5 on, 0 cut out.']);
     await expect(row(page, 1).getByRole('radio', { name: 'Off' })).toBeChecked();
     await press('1356', ['Undone: Path 2 set to Off.', 'Preview updated: 6 on, 0 cut out.']);
     await expect(row(page, 1).getByRole('radio', { name: 'On', exact: true })).toBeChecked();
@@ -559,10 +564,10 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await press('125', ['Moving again.']);
     await expect(holdStill).toHaveAttribute('aria-pressed', 'false');
     await press('1235', ['Pins redrawn.']);
-    await press('135', [WHOLE]);
+    await press(SHOW, [WHOLE]);
     const twiceIn = async () => {
-      await display.press('56');
-      await display.press('56');
+      await display.press(CLOSER);
+      await display.press(CLOSER);
     };
     await expectHeard(page, twiceIn, [expect.stringMatching(/^Zoomed to 2\.3 times\. More /)]);
     await press('124', [WHOLE]);
@@ -662,7 +667,7 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
 });
 
-const controls = (page) => section(page).locator('button:visible, select:visible');
+const controls = (page) => section(page).locator('button:visible, .dot-display summary:visible, select:visible');
 
 /** Takes a picture of the window, and gives the color at any place in it. */
 async function takePicture(page) {
@@ -688,7 +693,7 @@ function contrast(...colors) {
 /** Goes through the section with Tab, and gives the controls whose focus ring does not show whole. */
 async function brokenRings(page) {
   const broken = [];
-  await section(page).locator('summary').focus();
+  await section(page).locator('> summary').focus();
   for (const target of await controls(page).all()) {
     await page.keyboard.press('Tab');
     await expect(target).toBeFocused();
@@ -719,7 +724,7 @@ const layout = (page) =>
     .locator('.dot-display')
     .evaluate((root) => {
       const edge = root.getBoundingClientRect();
-      const boxes = [...root.querySelectorAll('button, select')]
+      const boxes = [...root.querySelectorAll('button, select, summary')]
         .filter((one) => one.checkVisibility())
         .map((one) => one.getBoundingClientRect());
       const apart = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
@@ -736,6 +741,28 @@ for (const { place, size, apart, ...screen } of [
 ]) {
   test.describe(`on ${place}`, () => {
     test.use({ ...screen, colorScheme: 'dark', deviceScaleFactor: 2 });
+
+    test('the list of the keys of a Dot Pad can be read, reached and opened', async ({ page }, testInfo) => {
+      await pretendDotPad(page);
+      await page.addInitScript(() => localStorage.setItem('openscad-forge-theme', 'dark'));
+      await openDoor(page);
+      await connect(page, 'Dot Pad');
+      const list = section(page).locator('.dot-display-keys');
+      expect(await brokenRings(page)).toEqual([]);
+      const heading = list.locator('summary');
+      await heading.focus();
+      await page.keyboard.press('Enter');
+      await expect(list.getByRole('listitem')).toHaveCount(19);
+      await expect(list.getByRole('listitem').first()).toHaveText('Left panning key: previous shape');
+      const now = await layout(page);
+      expect(now.size).toBeGreaterThan(size - 0.1);
+      expect(now.apart).toBeGreaterThan(apart - 0.1);
+      expect(now.pastEdge).toBe(0);
+      const { violations } = await new AxeBuilder({ page }).include('.dot-display-keys').analyze();
+      expect(violations).toEqual([]);
+      await list.screenshot({ path: testInfo.outputPath('keys.png') });
+      await page.screenshot({ path: testInfo.outputPath('page.png') });
+    });
 
     test('the section can be read, reached and pressed, whatever it shows', async ({ page }) => {
       const display = await pretendMonarch(page);
@@ -815,7 +842,7 @@ test('the section says once when its code does not load, and leaves it there to 
   await page.addInitScript(() => delete Navigator.prototype.serviceWorker);
   await page.route(DISPLAY_CODE, (route) => route.abort());
   await openDoor(page);
-  await expectHeard(page, () => section(page).locator('summary').click(), [NOT_LOADED]);
+  await expectHeard(page, () => section(page).locator('> summary').click(), [NOT_LOADED]);
   await expect(section(page).getByText(NOT_LOADED)).toBeVisible();
 });
 

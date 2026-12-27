@@ -487,6 +487,37 @@ describe('while a display is connected', () => {
     expect(editor.said).toEqual(['Pins redrawn.']);
   });
 
+  it('has a list of the front keys for a display that has them, and for no other', async () => {
+    const keys = (editor) => editor.host.querySelector('.dot-display-keys');
+    const other = edit();
+    await other.connect();
+    expect(keys(other).hidden).toBe(true);
+    await loadPage();
+    page.displays['dot-pad'].facts = { ...GRID, frontKeys: true };
+    const editor = edit();
+    expect(keys(editor).hidden).toBe(true);
+    const pad = await editor.connect();
+    expect(keys(editor).hidden).toBe(false);
+    expect(keys(editor).querySelector('summary').textContent).toBe('Keys of the Dot Pad');
+    const listed = [...keys(editor).querySelectorAll('li')].map(({ textContent }) => textContent);
+    expect(listed.slice(0, 8)).toEqual([
+      'Left panning key: previous shape',
+      'Right panning key: next shape',
+      'F1: zoom out',
+      'F4: zoom in',
+      'F2: turn the shape Off, or back',
+      'F3: overview',
+      'Left panning key and F1: move left',
+      'F4 and right panning key: move right',
+    ]);
+    expect(listed).toContain('F1, F2 and F4: hold still, or move again');
+    expect(listed).toHaveLength(19);
+    expect(listed.join()).not.toContain('undefined');
+    // They are what the keys do.
+    pad.press('dot4');
+    expect(editor.said.at(-1)).toBe('The whole drawing.');
+  });
+
   it('Redraw the pins sends every pin once more, and says so', async () => {
     const editor = edit();
     const pad = await editor.connect();
