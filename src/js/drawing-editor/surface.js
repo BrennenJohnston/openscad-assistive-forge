@@ -1339,6 +1339,28 @@ export function createDrawingEditor({
     centerInScroller(row, panel);
   }
 
+  /**
+   * A display's keys have gone to a shape. The list shows it, except while a person is
+   * at the display's own controls and would lose them from view.
+   *
+   * @param {HTMLElement} row
+   * @returns {boolean} Whether the keyboard was at another shape and came along
+   */
+  function bringKeyboard(row) {
+    const { activeElement } = document;
+    const from = activeElement?.closest('.svg-prep-object');
+    const isOpen = !panel.hidden && sections.regions.details.open;
+    if (isOpen && !sections.dots.details.contains(activeElement)) {
+      centerInScroller(row, panel);
+    }
+    if (!from || from === row) return false;
+    const choice =
+      activeElement.type === 'radio' &&
+      row.querySelector('input[type="radio"]:checked');
+    (choice || row).focus({ preventScroll: true });
+    return true;
+  }
+
   /** The stencil's row for a region; the keyboard stays with the picture. */
   function revealStencilRow(key) {
     revealRow(rows.get(key)?.tr);
@@ -1691,8 +1713,15 @@ export function createDrawingEditor({
         onPictureWalk: (row, extra) => {
           const name = `${row?.getAttribute('aria-label') || ''}.`;
           const words = extra ? `${name} ${extra}` : name;
-          if (dotDisplay?.isConnected()) sayAnew(words);
-          else status.textContent = words;
+          if (!dotDisplay?.isConnected()) status.textContent = words;
+          else if (!bringKeyboard(row)) sayAnew(words);
+          else if (extra) sayAnew(extra);
+          else {
+            // The keyboard's new place says the name.
+            clearTimeout(repeatTimer);
+            status.style.minHeight = '';
+            status.textContent = '';
+          }
         },
         onPictureState: (reason, changed, said) =>
           dots?.onPictureState(reason, changed, said) ?? null,

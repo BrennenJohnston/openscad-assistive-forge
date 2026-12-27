@@ -125,6 +125,7 @@ function pretendList(roles) {
     layerWords: [],
     view: WHOLE,
     getSelectedIndices: () => list.selected,
+    markPlace: () => {},
     picture: { setView: (view) => (list.view = view) },
     pictureState: () => ({
       shapes: list.rows.map((row, index) => ({ ...row, index, name: `Square ${index + 1}`, word: row.role })),
@@ -298,6 +299,7 @@ describe('connecting', () => {
       'Time to feel',
       'Disconnect',
       SHOW,
+      CAPTION,
     ]);
     expect(keyboard()).toBe('Hold still');
   });
@@ -518,6 +520,21 @@ describe('while a display is connected', () => {
     expect(editor.said.at(-1)).toBe('The whole drawing.');
   });
 
+  it('shows the copy of the pins on screen by itself, until a person closes it', async () => {
+    const editor = edit();
+    expect(editor.onShow()).not.toContain(CAPTION);
+    await editor.connect();
+    expect(editor.onShow()).toContain(CAPTION);
+    expect(editor.copy()).toBeDefined();
+    expect(editor.button(SHOW).getAttribute('aria-pressed')).toBe('true');
+    editor.press(SHOW);
+    expect(editor.onShow()).not.toContain(CAPTION);
+    editor.press('Disconnect');
+    await run(5000);
+    await editor.connect();
+    expect(editor.onShow()).not.toContain(CAPTION);
+  });
+
   it('Redraw the pins sends every pin once more, and says so', async () => {
     const editor = edit();
     const pad = await editor.connect();
@@ -673,7 +690,6 @@ describe('the pins on screen', () => {
   it('are those of the display that is connected', async () => {
     const editor = edit();
     await editor.connect();
-    editor.press(SHOW);
     expect(editor.copy().getAttribute('viewBox')).toBe('0 0 24 8');
     expect(editor.onShow()).toContain(CAPTION);
     editor.press(SHOW);
@@ -681,10 +697,21 @@ describe('the pins on screen', () => {
     expect(editor.button('Disconnect')).toBeDefined();
   });
 
-  it('go on after Disconnect, and the keyboard stays on what steers them', async () => {
+  it('go with the display when they came with it', async () => {
     const editor = edit();
-    const pad = await editor.connect();
+    await editor.connect();
+    editor.press('Disconnect');
+    await run(5000);
+    expect(editor.onShow()).toEqual([INTRO, ...OFFERS, SHOW]);
+    expect(editor.host.querySelector('svg')).toBeNull();
+    await editor.connect();
+    expect(editor.onShow()).toContain(CAPTION);
+  });
+
+  it('go on after Disconnect when a person asked for them, and the keyboard stays on what steers them', async () => {
+    const editor = edit();
     editor.press(SHOW);
+    const pad = await editor.connect();
     editor.press('Disconnect');
     editor.button('Move again').focus();
     await run(5000);
@@ -1138,7 +1165,6 @@ describe('two editors on one page', () => {
 
   it('the copy on screen goes with the pins', async () => {
     const { below, above } = await both();
-    above.press(SHOW);
     expect([below.copy(), above.copy()].map(Boolean)).toEqual([false, true]);
     above.panel.close();
     expect(below.copy()).toBeDefined();

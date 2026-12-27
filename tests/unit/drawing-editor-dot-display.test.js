@@ -240,6 +240,64 @@ describe('the code of the display', () => {
     expect(press()[0]).toBe(`${name}. Moved to show it.`);
   });
 
+  describe('takes the keyboard along to the shape that the display goes to', () => {
+    const rowAt = (i) => surface.querySelectorAll('.svg-prep-object')[i];
+    const nameAt = (i) => rowAt(i).getAttribute('aria-label');
+    const radioOn = (i) => rowAt(i).querySelector('input[type="radio"]:checked');
+    async function atRow(place) {
+      await loadPage();
+      const editor = make();
+      openOn(editor);
+      await openSection();
+      isConnected = true;
+      place(0).focus();
+      editor.say('Something before it.');
+      return mounted[0];
+    }
+
+    it('from row to row, and the row says its own name', async () => {
+      const one = await atRow(rowAt);
+      one.parts.workspace.walkTo(1);
+      expect(document.activeElement).toBe(rowAt(1));
+      expect(status()).toBe('');
+      one.answer = 'Moved to show it.';
+      one.parts.workspace.walkTo(2);
+      expect(document.activeElement).toBe(rowAt(2));
+      await vi.waitFor(() => expect(status()).toBe('Moved to show it.'));
+      // What was about to be said of the shape before is no longer true.
+      one.answer = 'Moved to show it.';
+      one.parts.workspace.walkTo(1);
+      one.answer = null;
+      one.parts.workspace.walkTo(0);
+      await new Promise((done) => setTimeout(done, 200));
+      expect(status()).toBe('');
+    });
+
+    it('from the choice of one shape to that of the other', async () => {
+      const { parts } = await atRow(radioOn);
+      parts.workspace.walkTo(2);
+      expect(document.activeElement).toBe(radioOn(2));
+      expect(rowAt(2).contains(document.activeElement)).toBe(true);
+    });
+
+    it('but not from anywhere else, and then the shape is named', async () => {
+      const { parts } = await atRow(rowAt);
+      const summary = section().querySelector('summary');
+      summary.focus();
+      parts.workspace.walkTo(1);
+      expect(document.activeElement).toBe(summary);
+      expect(status()).toBe(`${nameAt(1)}.`);
+    });
+
+    it('and not without a display', async () => {
+      const { parts } = await atRow(rowAt);
+      isConnected = false;
+      parts.workspace.walkTo(1);
+      expect(document.activeElement).toBe(rowAt(0));
+      expect(status()).toBe(`${nameAt(1)}.`);
+    });
+  });
+
   it('says once what it means when it does not load, and leaves it to be read', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await loadPage({ fails: true });

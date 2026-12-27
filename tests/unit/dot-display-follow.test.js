@@ -140,6 +140,7 @@ function pretendList(roles) {
       },
     },
     getSelectedIndices: () => list.selected,
+    markPlace: (row) => (list.place = row),
     pictureState: vi.fn(() => ({
       shapes: list.rows
         .map((row, index) => ({ ...row, index, name: `Square ${index + 1}`, word: row.role }))
@@ -4296,7 +4297,7 @@ describe('with the real shape list', () => {
     return `${name(upper)} ${name(lower).replace('1', '4').replace(/ - -$/, '')}`;
   };
 
-  async function opened() {
+  async function opened(hooks = {}) {
     vi.useRealTimers();
     const container = document.body.appendChild(document.createElement('div'));
     const workspace = createSvgPrepWorkspace(container);
@@ -4305,6 +4306,7 @@ describe('with the real shape list', () => {
       hosted: true,
       onPictureState: (reason, rows) => follower?.onPictureState(reason, rows),
       onPictureMove: (kind) => follower?.onPictureMove(kind),
+      ...hooks,
     });
     await workspace.whenReady();
     await workspace.whenCombined();
@@ -4331,7 +4333,7 @@ describe('with the real shape list', () => {
       radio.checked = true;
       radio.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    return { workspace, display, pictures, said, row, set, fromNow, undo };
+    return { workspace, display, session, follower, pictures, said, row, set, fromNow, undo };
   }
 
   it('Off lowers a shape for good, and Undo brings it back with one new picture', async () => {
@@ -4373,6 +4375,48 @@ describe('with the real shape list', () => {
       await run(1000);
       expect(document.activeElement).toBe(activeElement);
     }
+    workspace.destroy();
+  });
+
+  it('the list marks the shape that the pins are at, and no other, for as long as there is a display', async () => {
+    const { workspace, display, row, set, session, follower } = await opened();
+    const marked = () =>
+      [...workspace._refs.objects.querySelectorAll('.svg-prep-object--place')].map((one) => Number(one.dataset.index));
+    const onPicture = () => workspace._root.querySelectorAll('.svg-prep-overlay-hover .svg-prep-highlight-path').length;
+    expect([marked(), onPicture()]).toEqual([[], 0]);
+    row(1).focus();
+    expect(marked()).toEqual([1]);
+    display.press('dot4');
+    expect(marked()).toEqual([2]);
+    // A mouse that passes by takes nothing away.
+    const pane = workspace._refs.resultPane;
+    pane.dispatchEvent(new Event('pointerleave'));
+    expect([marked(), onPicture() > 0]).toEqual([[2], true]);
+    set(2, OFF);
+    await run(5000);
+    expect(marked()).toEqual([2]);
+    session.disconnect();
+    await run(5000);
+    expect([marked(), onPicture()]).toEqual([[], 0]);
+    follower.close();
+    workspace.destroy();
+  });
+
+  it('a keyboard that comes along to the next shape is no second arrival', async () => {
+    const { workspace, display, row, said, fromNow } = await opened({
+      onPictureWalk: (to) => to.focus(),
+    });
+    row(1).focus();
+    await run(5000);
+    fromNow();
+    display.press('dot4');
+    expect(document.activeElement).toBe(row(2));
+    await run(1000);
+    expect(display.sent).toEqual(['500 1 2 - 4']);
+    expect(said).toEqual([]);
+    // What the keyboard does now is done to that shape.
+    display.press('dot1');
+    expect(document.activeElement).toBe(row(1));
     workspace.destroy();
   });
 

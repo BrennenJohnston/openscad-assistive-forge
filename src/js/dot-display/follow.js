@@ -143,6 +143,9 @@ export function createFollower({
   // The same for the row that has the keyboard, once the display's own keys have gone to
   // another shape from there.
   let keyboardAt = null;
+  // While one of those keys goes to a shape, and whether the keyboard has come along.
+  let isGoing = false;
+  let hasKeyboard = false;
   // What the pins were asked for last, or null when they have forgotten it, and the
   // part of the drawing it shows.
   let plan = null;
@@ -608,8 +611,15 @@ export function createFollower({
     );
   }
 
+  /** Shows on the screen where the pins are, for as long as there are any. */
+  function markPlace() {
+    const { shape } = facts ? followed(workspace.pictureState().shapes) : {};
+    workspace.markPlace(shape?.index ?? null);
+  }
+
   /** Works out one picture for all that comes in a short while. */
   function soon() {
+    markPlace();
     clearTimeout(timer);
     timer = setTimeout(catchUp, GATHER);
   }
@@ -687,8 +697,16 @@ export function createFollower({
   /** Goes to a shape by one of the editor's own ways. False when there is none. */
   function go(way, ...where) {
     const from = anchor;
-    const isThere = workspace[way](...where);
-    if (isThere) keyboardAt ??= from;
+    isGoing = true;
+    hasKeyboard = false;
+    let isThere = false;
+    try {
+      isThere = workspace[way](...where);
+    } finally {
+      isGoing = false;
+    }
+    if (hasKeyboard) keyboardAt = null;
+    else if (isThere) keyboardAt ??= from;
     return isThere;
   }
 
@@ -882,6 +900,10 @@ export function createFollower({
      */
     onPictureState(reason, rows, said = '') {
       const isArrival = reason === 'focus' || reason === 'walk';
+      if (reason === 'focus' && isGoing) {
+        hasKeyboard = true;
+        return null;
+      }
       if (reason === 'focus') keyboardAt = null;
       const back = isArrival ? null : rowAtKeyboard(rows);
       if (back !== null) follower.onPictureState('focus', [back]);
@@ -1081,6 +1103,7 @@ export function createFollower({
     close() {
       goBack();
       facts = null;
+      markPlace();
       line = NO_LINE;
       KEYS.forEach((type) => window.removeEventListener(type, onKey, true));
       unsubscribe();

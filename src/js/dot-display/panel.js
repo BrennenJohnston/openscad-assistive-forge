@@ -35,8 +35,10 @@ const FIRST_FEEL = 1000;
 const panels = [];
 /** The id of the driver whose button was pressed last. */
 let way = null;
-/** Whether the pins are shown on screen. */
-let isShown = false;
+/** Whether the pins are shown on screen, or null until there is something to show. */
+let isShown = null;
+/** Whether that is because a display was connected, and not because a person asked. */
+let isByItself = false;
 let made = 0;
 
 /** Whether the page has a display, or is about to have one. */
@@ -283,6 +285,7 @@ export function mountPanel({ host, workspace, say, undo }) {
 
   const showButton = makeButton(S.show, 'dot-show', () => {
     isShown = !isShown;
+    isByItself = false;
     if (isShown) startCopy();
     else stopCopy();
     render();
@@ -313,7 +316,7 @@ export function mountPanel({ host, workspace, say, undo }) {
     const hasDisplay = status === 'ready' || status === 'lost';
     ways.forEach((button) => setBusy(button, status === 'connecting'));
     holdButton.setAttribute('aria-pressed', holding);
-    showButton.setAttribute('aria-pressed', isShown);
+    showButton.setAttribute('aria-pressed', Boolean(isShown));
 
     const going = [];
     for (const [part, isHere] of [
@@ -346,6 +349,18 @@ export function mountPanel({ host, workspace, say, undo }) {
   function hear({ status: now, name, reason }) {
     const before = status;
     status = now;
+    // Until a person has closed it, whoever looks at the screen sees what the pins do.
+    if (now === 'ready' && before === 'connecting' && isShown === null) {
+      isShown = true;
+      isByItself = true;
+      startCopy();
+    }
+    // It goes with the display, unless a person opened it.
+    if (now === 'off' && isByItself) {
+      isShown = null;
+      isByItself = false;
+      stopCopy();
+    }
     render();
     if (now === before) return;
     const { tell } = follower;

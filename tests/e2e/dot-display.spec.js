@@ -613,6 +613,35 @@ test('a shape on a Dot Pad changes a little more than once a second, whatever th
   expect([...gaps].sort((a, b) => a - b)[1]).toBeLessThan(2000);
 });
 
+test('the keyboard, the list and the picture are at the shape that the keys of a Dot Pad go to', async ({
+  page,
+}, testInfo) => {
+  const display = await pretendDotPad(page);
+  await page.addInitScript(() => localStorage.setItem('openscad-forge-theme', 'dark'));
+  await openDoor(page);
+  await connect(page, 'Dot Pad');
+  const roleOf = (index, name) => row(page, index).getByRole('radio', { name, exact: true });
+  await row(page, 1).focus();
+  await page.keyboard.press('Tab');
+  await expect(roleOf(1, 'On')).toBeFocused();
+  await display.press('6');
+  await expect(roleOf(2, 'On')).toBeFocused();
+  expect(await roleOf(2, 'On').evaluate((one) => one.matches(':focus-visible'))).toBe(true);
+  await expect(row(page, 2)).toHaveClass(/svg-prep-object--place/);
+  await expect(page.locator('.svg-prep-object--place:visible')).toHaveCount(1);
+  await expect(row(page, 2)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.svg-prep-result-pane .svg-prep-highlight-path')).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('place.png') });
+  // The keyboard changes the shape that is under the hand.
+  await page.keyboard.press('ArrowLeft');
+  await expect(roleOf(2, 'Off')).toBeChecked();
+  await display.press('1356');
+  await expect(roleOf(2, 'On')).toBeChecked();
+  await display.press('3');
+  await expect(row(page, 1).locator(':focus')).toHaveCount(1);
+  await expect(row(page, 1)).toHaveClass(/svg-prep-object--place/);
+});
+
 test('a finger that presses a shape on the pins goes to it, and one that reads goes nowhere', async ({ page }) => {
   const display = await pretendMonarch(page);
   await openDoor(page);
@@ -663,7 +692,9 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   await row(page, PAGE).getByRole('radio', { name: 'On', exact: true }).check();
   await quiet(page);
   await expectHeard(page, tap(ground), ['Rectangle 1 (600×450), On.']);
-  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
+  // The keyboard comes along from the row of the page, and says the name by that.
+  await expectHeard(page, tap(eye), []);
+  await expect(row(page, EYE).getByRole('radio', { name: 'On', exact: true })).toBeFocused();
   expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
 });
 
@@ -790,7 +821,7 @@ for (const { place, size, apart, ...screen } of [
       await control(page, 'Connect a Monarch').click();
       await expect(control(page, 'Disconnect')).toBeVisible();
       await control(page, 'Hold still').click();
-      await control(page, 'Show the pins on screen').click();
+      await expect(control(page, 'Show the pins on screen')).toHaveAttribute('aria-pressed', 'true');
       await check('connected');
       expect.soft(await brokenRings(page)).toEqual([]);
 

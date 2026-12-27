@@ -1437,6 +1437,8 @@ export function createSvgPrepWorkspace(containerEl) {
   const paneViews = new Map();
   /** Paints the shape under the pointer or the walk, in every picture. */
   let paintPointed = () => {};
+  /** The row that a braille dot display is at, or null. */
+  let place = null;
   /** What the hosting editor wants to hear about the picture and the list. */
   let hostHooks = {};
   /** The view last asked for, or null for the whole drawing. */
@@ -2780,7 +2782,7 @@ export function createSvgPrepWorkspace(containerEl) {
     function paint(index) {
       hoverLayersIn(root).forEach((layer) => {
         clearSvgGroup(layer);
-        const el = index === null ? null : liveElements[index];
+        const el = liveElements[index ?? place];
         if (!el || !el.pathData) return;
         const p = document.createElementNS(SVG_NS, 'path');
         p.setAttribute('d', el.pathData);
@@ -2897,6 +2899,23 @@ export function createSvgPrepWorkspace(containerEl) {
     return true;
   }
 
+  /**
+   * Marks where a braille dot display is, in the list and on the picture, until
+   * it is somewhere else.
+   *
+   * @param {number|null} index - Its row, or null for none
+   */
+  function markPlace(index) {
+    // The rows can have been built anew since.
+    refs.objects.querySelectorAll('.svg-prep-object').forEach((row) => {
+      const isThere = index !== null && Number(row.dataset.index) === index;
+      row.classList.toggle('svg-prep-object--place', isThere);
+    });
+    if (index === place) return;
+    place = index;
+    paintPointed(null);
+  }
+
   function walkPicture(direction) {
     const regions = liveElements
       .map((el, i) => ({ key: i, interior: interiorOf(el) }))
@@ -3004,7 +3023,8 @@ export function createSvgPrepWorkspace(containerEl) {
     function unhighlight(e) {
       const item = e.target.closest('.svg-prep-object');
       if (!item) return;
-      hoverLayers().forEach(clearSvgGroup);
+      if (place === null) hoverLayers().forEach(clearSvgGroup);
+      else paintPointed(null);
     }
 
     // Never for what the mouse passes over, and once for a row: Tab from a row
@@ -4726,6 +4746,7 @@ export function createSvgPrepWorkspace(containerEl) {
     offsetStep = null;
     history.clear();
     walkIndex = null;
+    place = null;
     viewAsked = null;
     swallowClick = false;
     pictureView.setTool('select');
@@ -5228,6 +5249,7 @@ export function createSvgPrepWorkspace(containerEl) {
     walkTo,
     walkBy,
     walkToward,
+    markPlace,
     /**
      * The footer's press handler, for a host that moves its buttons out of
      * the footer: a button in another container is otherwise never heard.
