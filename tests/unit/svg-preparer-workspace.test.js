@@ -1946,6 +1946,29 @@ describe('viewBox fallback and zoom preservation', () => {
 
     ws.destroy();
   });
+
+  it('keeps the zoom when the last shape is turned Off, and when it is On again', async () => {
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(SIMPLE_SVG, makeAnalysis(2));
+    await ws.whenReady();
+    const view = () =>
+      ws._refs.resultPane.querySelector('svg').getAttribute('viewBox');
+    const whole = view();
+    ws._refs.resultPane.querySelector('.svg-prep-zoom-in').click();
+    const zoomed = view();
+    expect(zoomed).not.toBe(whole);
+    for (const role of ['ignore', 'foreground']) {
+      for (const row of ws._root.querySelectorAll('.svg-prep-object')) {
+        const radio = row.querySelector(`input[value="${role}"]`);
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      await ws.whenCombined();
+      expect(Boolean(ws.getResult())).toBe(role === 'foreground');
+      expect(view(), role).toBe(zoomed);
+    }
+    ws.destroy();
+  });
 });
 
 describe('preview error handling', () => {

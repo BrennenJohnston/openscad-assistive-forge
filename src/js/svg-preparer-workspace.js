@@ -1555,8 +1555,10 @@ export function createSvgPrepWorkspace(containerEl) {
    * combined. It is a picture of what the person has, standing where the
    * picture of what they will get goes, and the status sentence says which
    * is which.
+   *
+   * @param {string|null} viewBox - The zoom to keep, or null for all of it
    */
-  function renderStandInResult() {
+  function renderStandInResult(viewBox) {
     // The name says what is in the picture, because the picture changes with
     // the roles. Somebody who cannot see it presses Off and hears the count
     // fall, which is the same answer the drawing gives.
@@ -1574,6 +1576,7 @@ export function createSvgPrepWorkspace(containerEl) {
         `${counts.ignore} left out, not yet combined`
     );
     if (picture) {
+      if (viewBox) picture.setAttribute('viewBox', viewBox);
       picture.classList.add('svg-prep-standin');
       renderRoleLayer();
     }
@@ -2053,6 +2056,12 @@ export function createSvgPrepWorkspace(containerEl) {
     });
   }
 
+  /** The zoom of the picture that stands in the result pane this instant. */
+  function pictureViewBox() {
+    const picture = refs.resultPane.querySelector('svg');
+    return picture?.getAttribute('viewBox') || null;
+  }
+
   /**
    * Show that the result pane is out of date, rather than silently showing a
    * picture of older choices, and say that the combine is on its way.
@@ -2064,9 +2073,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // The person's zoom outlives the picture: the stand-in that replaces the
     // result keeps the viewBox the result had, as the result keeps the
     // stand-in's when it lands.
-    const previousViewBox = keepZoom
-      ? refs.resultPane.querySelector('svg')?.getAttribute('viewBox') || null
-      : null;
+    const previousViewBox = keepZoom ? pictureViewBox() : null;
     // A combine already in flight is answering a question nobody is asking any
     // more: it was built from the choices as they stood before this change, so
     // letting it land would put the very picture of older choices into the
@@ -2077,11 +2084,7 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     clearResultError();
     // The pane is REPLACED, never emptied. See renderStandInResult.
-    renderStandInResult();
-    if (previousViewBox) {
-      const picture = refs.resultPane.querySelector('svg');
-      if (picture) picture.setAttribute('viewBox', previousViewBox);
-    }
+    renderStandInResult(previousViewBox);
     setApplyEnabled(false, combiningSentence(), { combining: true });
   }
 
@@ -2400,7 +2403,7 @@ export function createSvgPrepWorkspace(containerEl) {
         setApplyEnabled(false);
         // The pane keeps the drawing rather than emptying: there is no result
         // to show, and showing nothing at all is worse.
-        renderStandInResult();
+        renderStandInResult(pictureViewBox());
         liveRegion.textContent = 'No shapes included. The preview is empty.';
         return;
       }
