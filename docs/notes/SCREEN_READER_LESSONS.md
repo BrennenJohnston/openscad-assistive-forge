@@ -30,10 +30,15 @@ happens, results here are recorded as *measured*, never as *heard*.
    live region together as one message rather than letting one replace
    the other.
 
-3. **Live regions do not de-duplicate.** The same sentence written twice
-   is spoken twice — one warning repeated eleven times over eleven
-   keystrokes. Re-announcing an unchanged state is a bug; a live region
-   write needs a reason.
+3. **Decide whether a sentence should be heard again.** The sibling
+   project spoke one warning eleven times over eleven keystrokes:
+   re-announcing an unchanged state is a bug, and a live region write
+   needs a reason. The answer to a key pressed again has one, yet here it
+   was lost. In Chromium on Windows, writing the words that stand in a
+   region already tells NVDA of no new text, and neither does emptying the
+   region and writing them in the same turn or a frame later. With the
+   region empty for 100 ms in between, it does (measured from the
+   accessibility events, not yet heard).
 
 4. **Silence is not always a bug.** NVDA suppresses a description that
    merely duplicates the accessible name. Before recording an expected-

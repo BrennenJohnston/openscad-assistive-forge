@@ -208,9 +208,11 @@ describe('the code of the display', () => {
     editor.say(WHOLE);
     parts.say(OTHER);
     expect([status(), held()]).toEqual([OTHER, '']);
-    // The editor's own voice is as it was.
+    // The editor's own voice does the same.
     editor.say(OTHER);
-    expect(status()).toBe(OTHER);
+    expect([status(), held()]).toEqual(['', '42px']);
+    vi.advanceTimersByTime(200);
+    expect([status(), held()]).toEqual([OTHER, '']);
     // Nothing comes after the editor.
     parts.say(OTHER);
     editor.close();

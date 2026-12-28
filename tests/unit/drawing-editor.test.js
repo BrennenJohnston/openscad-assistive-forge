@@ -28,7 +28,8 @@ vi.mock('../../src/js/focus-trap.js', async (importOriginal) => ({
   })),
 }))
 
-vi.mock('../../src/js/announcer.js', () => ({
+vi.mock('../../src/js/announcer.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   announce: vi.fn(),
   POLITENESS: { POLITE: 'polite', ASSERTIVE: 'assertive' },
 }))
@@ -224,6 +225,47 @@ describe('opening and giving the area back', () => {
     expect(surface.querySelector('.drawing-editor-status').textContent).toBe(S.opened)
     // The workspace's own "opened" is not said on top of it.
     expect(workspaceAnnounce).not.toHaveBeenCalledWith('SVG Preparation Editor opened')
+  })
+
+  it('answers a second press of Undo with the same words again, and the newest words stand', async () => {
+    const editor = make()
+    openOn(editor, THREE)
+    await new Promise((done) => requestAnimationFrame(done))
+    vi.useFakeTimers()
+    try {
+      const line = surface.querySelector('.drawing-editor-status')
+      const undo = () =>
+        surface
+          .querySelector('.svg-prep-object')
+          .dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })
+          )
+      undo()
+      expect(line.textContent).toBe(S.nothingToUndo)
+      // Empty for a moment, or a screen reader finds nothing new to read.
+      undo()
+      expect(line.textContent).toBe('')
+      vi.advanceTimersByTime(60)
+      undo()
+      vi.advanceTimersByTime(60)
+      expect(line.textContent).toBe('')
+      vi.advanceTimersByTime(60)
+      expect(line.textContent).toBe(S.nothingToUndo)
+      undo()
+      editor.say('Something newer.')
+      expect(line.textContent).toBe('Something newer.')
+      vi.advanceTimersByTime(200)
+      expect(line.textContent).toBe('Something newer.')
+      // Said as the editor goes, it is the announcer's, once.
+      announce.mockClear()
+      editor.say('Something newer.')
+      editor.close()
+      vi.advanceTimersByTime(200)
+      expect(announce.mock.calls).toEqual([['Something newer.']])
+      expect(line.textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says the host sentence when one is given', () => {

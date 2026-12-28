@@ -1293,8 +1293,8 @@ export function createDrawingEditor({
   let saidThisTurn = null;
   const say = (message) => {
     if (!message) return;
-    status.textContent = message;
     if (!statusOnScreen) {
+      status.textContent = message;
       if (typeof announce === 'function') announce(message);
       return;
     }
@@ -1302,30 +1302,44 @@ export function createDrawingEditor({
     setTimeout(() => {
       if (saidThisTurn === message) saidThisTurn = null;
     }, 0);
+    if (message === status.textContent || message === repeating) {
+      sayAfterGap(message);
+    } else {
+      stopRepeat();
+      status.textContent = message;
+    }
   };
 
   /**
-   * The same voice for the braille dot display, where a key pressed again can have the
-   * same answer. A screen reader may pass over words that stand there already, so the
-   * line is empty for a moment first. It keeps its height, so that the picture below
-   * does not move.
+   * A key pressed again can have the same answer, and a screen reader passes over
+   * words that stand there already, so the line is empty for a moment first. It keeps
+   * its height, so that the picture below does not move.
    */
+  let repeating = null;
   let repeatTimer = null;
-  const sayAnew = (message) => {
-    clearTimeout(repeatTimer);
+  function sayAfterGap(message) {
     const { height } = status.getBoundingClientRect();
-    if (status.textContent === message) status.textContent = '';
-    if (status.textContent) {
-      status.style.minHeight = '';
-      say(message);
-      return;
-    }
+    stopRepeat();
+    repeating = message;
+    status.textContent = '';
     status.style.minHeight = `${height}px`;
     repeatTimer = setTimeout(() => {
-      status.style.minHeight = '';
-      // Something newer may stand there by now, or the editor may be gone.
-      if (statusOnScreen && !status.textContent) say(message);
+      stopRepeat();
+      // Something newer may stand there by now.
+      if (!status.textContent) status.textContent = message;
     }, REPEAT_GAP_MS);
+  }
+
+  function stopRepeat() {
+    clearTimeout(repeatTimer);
+    repeating = null;
+    status.style.minHeight = '';
+  }
+
+  /** The same voice for the braille dot display, whose walk can have just emptied the line. */
+  const sayAnew = (message) => {
+    if (status.textContent) say(message);
+    else if (statusOnScreen) sayAfterGap(message);
   };
 
   /**
@@ -1453,6 +1467,7 @@ export function createDrawingEditor({
     surfaceEl.hidden = true;
     surfaceEl.classList.add('hidden');
     statusOnScreen = false;
+    stopRepeat();
     footWatch.unwatch();
     if (saidThisTurn && typeof announce === 'function') announce(saidThisTurn);
     saidThisTurn = null;
@@ -1718,8 +1733,7 @@ export function createDrawingEditor({
           else if (extra) sayAnew(extra);
           else {
             // The keyboard's new place says the name.
-            clearTimeout(repeatTimer);
-            status.style.minHeight = '';
+            stopRepeat();
             status.textContent = '';
           }
         },
