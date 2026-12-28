@@ -3009,20 +3009,28 @@ function createFileControl(
       parseSvgElements,
       flattenLayers,
       isCompoundOnly,
+      applyPerPathOffsets,
     } = svgGeometry().preparer;
-    const { extractSvgMeta, flattenWithRings } = svgGeometry().workspace;
+    const { extractSvgMeta, flattenWithRings, flattenCompoundRings } =
+      svgGeometry().workspace;
     let svgs = [];
     try {
       // The roles the person chose, by original index, so a shape turned
       // Off (the paper behind a traced picture among them) stays off the
       // stack; the model builds a stack from these files alone.
       const deleted = new Set(choices?.deleted || []);
-      const elements = classifyElements(parseSvgElements(currentRawSvg)).map(
+      const asDrawn = classifyElements(parseSvgElements(currentRawSvg)).map(
         (el, i) => {
           const role = deleted.has(i) ? 'ignore' : choices?.roles?.[i];
           return role ? { ...el, role } : el;
         }
       );
+      // Grown and shrunk on the same two roads as the editor's own picture.
+      const compound = isCompoundOnly(asDrawn);
+      const offsets = choices?.offsets || [];
+      const elements = compound
+        ? asDrawn.map((el, i) => ({ ...el, offset: offsets[i] || 0 }))
+        : applyPerPathOffsets(asDrawn, offsets, ringEngine);
       // Three layers whatever the drawing nests to.
       const limit = LAYER_CAP;
       const layers = elements.map((_, i) => assignments[i] || 1);
@@ -3042,7 +3050,9 @@ function createFileControl(
       // still runs, so a stack is never silently dropped; `ensureRingEngine()`
       // is awaited on every path that can, which is every path a person uses.
       svgs = flattenLayers(elements, layers, limit, meta, null, {
-        compound: isCompoundOnly(elements),
+        compound,
+        flattenRows: (rows, svgMeta, warnings) =>
+          flattenCompoundRings(ringEngine, rows, svgMeta, warnings),
         flattenRegion: ringEngine
           ? (els, svgMeta, warnings) =>
               flattenWithRings(ringEngine, els, svgMeta, warnings)
@@ -4110,16 +4120,27 @@ function createFileControl(
     // The same ring engine the editor's own preview used, so the layer
     // files agree with what the person just looked at and cost what the
     // preview cost rather than seconds of the pairwise flatten.
-    const ringEngine =
-      workspace && typeof workspace.getRingEngine === 'function'
-        ? workspace.getRingEngine()
-        : null;
-    emitFileValue(fileObj, prepLayers, ringEngine, {
-      roles: overrides,
-      deleted,
+    withEditorChoices((ringEngine, choices) => {
+      emitFileValue(fileObj, prepLayers, ringEngine, choices);
+      if (fileUploadListener) fileUploadListener(param.name, fileObj);
+      announceChange('SVG prepared for OpenSCAD');
     });
-    if (fileUploadListener) fileUploadListener(param.name, fileObj);
-    announceChange('SVG prepared for OpenSCAD');
+  }
+
+  /**
+   * Calls back with the editor's ring engine and what the layer files need of a
+   * person's choices. An editor opened as it was left can be applied before its
+   * engine is in, and an Offset cannot do without one: only then is it waited for.
+   */
+  function withEditorChoices(use) {
+    const ringEngine = workspace?.getRingEngine?.() ?? ringEngineModule;
+    const choices = {
+      roles: workspace?.getRoleOverrides?.() ?? null,
+      deleted: workspace?.getDeletedIndices?.() ?? null,
+      offsets: workspace?.getOffsetUnits?.() ?? null,
+    };
+    if (ringEngine || !choices.offsets?.some(Boolean)) use(ringEngine, choices);
+    else ensureRingEngine().then((engine) => use(engine, choices));
   }
 
   /**
@@ -4355,18 +4376,13 @@ function createFileControl(
       type: 'image/svg+xml',
       data: svgDataUrl,
     };
-    const ringEngine =
-      workspace && typeof workspace.getRingEngine === 'function'
-        ? workspace.getRingEngine()
-        : null;
-    draftRenderer(
-      param.name,
-      fileObj,
-      buildEmissionExtra(fileObj, prepLayers, ringEngine, {
-        roles: workspace?.getRoleOverrides?.() ?? null,
-        deleted: workspace?.getDeletedIndices?.() ?? null,
-      })
-    );
+    withEditorChoices((ringEngine, choices) => {
+      draftRenderer(
+        param.name,
+        fileObj,
+        buildEmissionExtra(fileObj, prepLayers, ringEngine, choices)
+      );
+    });
   }
 
   function handleEditorClose() {

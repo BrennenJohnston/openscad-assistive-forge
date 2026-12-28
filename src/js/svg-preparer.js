@@ -1646,11 +1646,12 @@ export function flattenLayers(
   if (options.compound && !options.solid) {
     const tree = buildNestingTree(classifiedElements);
     for (let layer = 1; layer <= count; layer++) {
+      const rows = compoundLayerRows(classifiedElements, layers, layer, tree);
+      // Joined, a grown ring would invert the fill of what it reaches.
       raw.push(
-        joinSubpaths(
-          compoundLayerRows(classifiedElements, layers, layer, tree),
-          svgMeta
-        )
+        rows.some((el) => el.offset)
+          ? options.flattenRows(rows, svgMeta, warningsOut)
+          : joinSubpaths(rows, svgMeta)
       );
     }
     return normalizeLayerStack(raw);

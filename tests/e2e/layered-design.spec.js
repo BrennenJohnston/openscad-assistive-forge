@@ -25,6 +25,11 @@ const SQUARES = path.join(
   'nested-squares.svg'
 );
 
+/** One path of two rings, as a trace writes a loop. */
+const LOOP =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+  '<path d="M0 0 H100 V100 H0 Z M10 10 H90 V90 H10 Z"/></svg>';
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('openscad-forge-first-visit-seen', 'true');
@@ -398,6 +403,98 @@ test.describe('A design built as a stack of passes', () => {
     // and the cell again, a loop and not a block.
     await expect.poll(subpaths, { timeout: 90000 }).toEqual([2, 2]);
   });
+
+  // What the editor shows is what prints: a shape grown or shrunk by its own
+  // Offset has that size in the passes too. A traced drawing's rows are rings
+  // of one path, so a hole's Offset closes in on it from every side.
+  for (const { drawing, file, layers, grown, widths } of [
+    {
+      drawing: 'separate shapes',
+      file: 'nested-squares.svg',
+      layers: ['layer-1', 'layer-2', 'layer-3'],
+      grown: 1,
+      widths: (mm) => [[36], [20 + 2 * mm], [8]],
+    },
+    {
+      drawing: 'a traced drawing',
+      file: 'loop.svg',
+      layers: ['layer-2'],
+      grown: 1,
+      widths: (mm) => [[100, 80 - 2 * mm], [100, 80 - 2 * mm], null],
+    },
+  ]) {
+    test(`a shape's own Offset reaches the passes, in ${drawing}`, async ({
+      page,
+    }) => {
+      test.slow();
+      await openCharm(page);
+      await page.setInputFiles(
+        '#param-design_file',
+        file === 'loop.svg'
+          ? {
+              name: file,
+              mimeType: 'image/svg+xml',
+              buffer: Buffer.from(LOOP),
+            }
+          : SQUARES
+      );
+      await expect
+        .poll(async () => (await layerState(page)).design, { timeout: 90000 })
+        .toBe(file);
+      await openTheEditor(page);
+      const row = (i) => page.locator(`.svg-prep-object[data-index="${i}"]`);
+      await expect(row(grown)).toBeVisible({ timeout: 60000 });
+      for (const [i, layer] of layers.entries()) {
+        await row(i).locator('.svg-prep-choice-select').selectOption(layer);
+      }
+      await row(grown).locator('.svg-prep-more-btn').click();
+      const offset = row(grown).locator('.svg-prep-offset-input');
+      await offset.fill('1');
+      await offset.press('Tab');
+      const apply = page.getByRole('button', { name: /^Apply/ }).first();
+      await expect(apply).toBeEnabled({ timeout: 90000 });
+      const drawn = await page.evaluate(() => {
+        const width = document.querySelector('.svg-prep-design-width-input');
+        const { viewBox } = document.querySelector('.svg-prep-result-pane svg');
+        return { mm: Number(width.value), units: viewBox.baseVal.width };
+      });
+      await apply.click();
+
+      const read = () =>
+        page.evaluate(() => {
+          const p = window.stateManager?.getState()?.parameters || {};
+          return [1, 2, 3].map((n) => {
+            const data = p[`design_layer_${n}`]?.data;
+            if (!data) return null;
+            const d = / d="([^"]*)"/.exec(atob(data.split(',')[1]))[1];
+            const svg = document.createElementNS(
+              'http://www.w3.org/2000/svg',
+              'svg'
+            );
+            document.body.append(svg);
+            const wide = d.match(/M[^M]*/g).map((ring) => {
+              const path = document.createElementNS(svg.namespaceURI, 'path');
+              path.setAttribute('d', ring);
+              svg.append(path);
+              return path.getBBox().width;
+            });
+            svg.remove();
+            return wide.sort((a, b) => b - a);
+          });
+        });
+      await expect
+        .poll(async () => (await read())[1], { timeout: 90000 })
+        .not.toBeNull();
+      const found = await read();
+      const wanted = widths(drawn.units / drawn.mm);
+      expect(found.map((one) => one?.length)).toEqual(
+        wanted.map((one) => one?.length)
+      );
+      found.flat().forEach((width, k) => {
+        if (width !== null) expect(width).toBeCloseTo(wanted.flat()[k], 1);
+      });
+    });
+  }
 
   test('the passes are written at their true relative sizes', async ({
     page,

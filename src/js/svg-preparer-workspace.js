@@ -62,7 +62,7 @@ import { createFlattenRunner, FlattenCancelled } from './flatten-runner.js';
 import { choicesKeyOf } from './reopen-key.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-limits.js';
 
-export { flattenWithRings };
+export { flattenWithRings, flattenCompoundRings };
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -1099,6 +1099,7 @@ function renderWarnings(warningsEl, warnings) {
  *   getResult: () => string|null,
  *   getRoleOverrides: () => string[],
  *   getOffsetOverrides: () => number[],
+ *   getOffsetUnits: () => number[],
  *   destroy: () => void,
  *   openFullscreen: () => void,
  *   closeFullscreen: () => void,
@@ -2278,13 +2279,7 @@ export function createSvgPrepWorkspace(containerEl) {
         roleOverrides,
       });
 
-      const vb = parseViewBox(currentSvgMeta.viewBox);
-      const vbWidth = vb ? vb.w : 0;
-      const designWidthMm =
-        parseFloat(refs.designWidthInput.value) || DEFAULT_DESIGN_WIDTH_MM;
-      const svgOffsets = offsets.map((mm) =>
-        mmToSvgUnits(mm, vbWidth, designWidthMm)
-      );
+      const svgOffsets = offsets.map(inDrawingUnits);
       const anyOffset = svgOffsets.some(
         (units, i) => units && roles[i] !== 'ignore'
       );
@@ -3960,6 +3955,12 @@ export function createSvgPrepWorkspace(containerEl) {
     return around % 2 === 1 ? 'hole' : 'foreground';
   }
 
+  /** Millimeters of the print, in the drawing's own units. */
+  function inDrawingUnits(mm) {
+    const width = parseViewBox(currentSvgMeta?.viewBox)?.w;
+    return mmToSvgUnits(mm, width, currentDesignWidthMm());
+  }
+
   /**
    * A row's path as the result has it, its own Offset included: empty when the
    * Offset leaves nothing of it. As drawn while the ring engine is on its way.
@@ -3967,11 +3968,7 @@ export function createSvgPrepWorkspace(containerEl) {
   function resultPath(i) {
     const el = liveElements[i];
     if (roles[i] === 'ignore' || !offsets[i] || !ringEngine) return el.pathData;
-    const units = mmToSvgUnits(
-      offsets[i],
-      parseViewBox(currentSvgMeta.viewBox)?.w,
-      currentDesignWidthMm()
-    );
+    const units = inDrawingUnits(offsets[i]);
     const role = currentAnalysis.isCompoundPathOnly ? tracedRole(i) : roles[i];
     const key = `${role} ${units}`;
     const known = offsetPaths.get(el);
@@ -4650,6 +4647,11 @@ export function createSvgPrepWorkspace(containerEl) {
     return out;
   }
 
+  /** The Offsets in the drawing's own units, by ORIGINAL index. */
+  function getOffsetUnits() {
+    return getOffsetOverrides().map(inDrawingUnits);
+  }
+
   /** Original indices of the shapes removed from the list. */
   function getDeletedIndices() {
     const kept = new Set(originalIndex);
@@ -5165,6 +5167,7 @@ export function createSvgPrepWorkspace(containerEl) {
     wasOpenedAsLeft,
     getRoleOverrides,
     getOffsetOverrides,
+    getOffsetUnits,
     getDeletedIndices,
     getLayerAssignments,
     /** The rows selected, in the list's own numbering. */

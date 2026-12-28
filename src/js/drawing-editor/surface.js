@@ -4671,6 +4671,7 @@ export function createDrawingEditor({
     choicesKey: () => workspace.choicesKey(),
     getRoleOverrides: () => workspace.getRoleOverrides(),
     getOffsetOverrides: () => workspace.getOffsetOverrides(),
+    getOffsetUnits: () => workspace.getOffsetUnits(),
     getDeletedIndices: () => workspace.getDeletedIndices(),
     getLayerAssignments: () => workspace.getLayerAssignments(),
     /** The color plan, as a saved project can hold it; null for relief. */

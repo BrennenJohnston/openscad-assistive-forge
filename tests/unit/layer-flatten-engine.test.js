@@ -5,7 +5,7 @@ import {
   flattenLayers,
 } from '../../src/js/svg-preparer.js'
 import { buildNestingTree, suggestLayers, layerLimit } from '../../src/js/svg-nesting.js'
-import { flattenWithRings } from '../../src/js/svg-preparer-workspace.js'
+import { flattenWithRings, flattenCompoundRings } from '../../src/js/svg-preparer-workspace.js'
 import * as ringEngine from '../../src/js/ring-geometry.js'
 
 /**
@@ -118,5 +118,30 @@ describe('the layer stack can be flattened by the ring engine', () => {
     for (const roles of seen) {
       expect(roles.every((r) => r === 'foreground')).toBe(true)
     }
+  })
+})
+
+describe('a traced drawing with an Offset on one of its rings', () => {
+  const elements = classifyElements(
+    parseSvgElements(
+      `<svg viewBox="0 0 100 100"><path d="${square(0, 0, 40)} ${square(10, 10, 20)} ${square(60, 60, 30)}"/></svg>`
+    )
+  )
+  const flattenRows = vi.fn((rows, meta, warnings) => flattenCompoundRings(ringEngine, rows, meta, warnings))
+  const stack = (rows) =>
+    flattenLayers(rows, [1, 1, 2], 2, { viewBox: '0 0 100 100' }, null, { compound: true, flattenRows })
+  const widths = (svg) =>
+    ringEngine
+      .ringsFromPathData(/ d="([^"]*)"/.exec(svg)[1])
+      .map((ring) => Math.max(...ring.map((p) => p.x)) - Math.min(...ring.map((p) => p.x)))
+      .map((width) => Math.round(width * 100) / 100)
+
+  it('has the ring grown on each layer it is on, and a layer without one is joined as it was', () => {
+    const asDrawn = stack(elements)
+    expect(flattenRows).not.toHaveBeenCalled()
+    const [first, second] = stack(elements.map((el, i) => ({ ...el, offset: i === 1 ? 3 : 0 })))
+    expect(flattenRows).toHaveBeenCalledTimes(1)
+    expect(widths(first).sort((a, b) => b - a)).toEqual([40, 30, 14])
+    expect(second).toBe(asDrawn[1])
   })
 })
