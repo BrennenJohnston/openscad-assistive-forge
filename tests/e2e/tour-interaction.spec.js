@@ -532,7 +532,9 @@ test.describe('a target too tall for its window comes to rest', () => {
     await walkTo(page, 'Open or start a project');
     await page.waitForTimeout(1500);
 
-    await page.locator('.tutorial-target-highlight').hover();
+    // Near its corner: the card can lie over the middle.
+    const box = await page.locator('.tutorial-target-highlight').boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 60);
     const [before] = await topsFor(page, 50);
     await page.mouse.wheel(0, 80);
     await page.waitForTimeout(1200);
