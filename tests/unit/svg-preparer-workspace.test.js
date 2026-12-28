@@ -4869,6 +4869,22 @@ describe('the shapes you left out, and a view you can steer', () => {
     ws.destroy();
   });
 
+  // What is on top there is what a click finds.
+  it.each([
+    ['with relative steps', 'M30 50h10v10h-10z', 'M10 40h60v40h-60z'],
+    ['with H and V', 'M30 50H40V60H30Z', 'M10 90V20H90V90z'],
+  ])('a small shape is on top of the larger one, %s', async (_, small, large) => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      `<path d="${small}"/><path d="${large}"/></svg>`;
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(svg, analyzeSvg(svg));
+    await ws.whenReady();
+    const hits = ws._refs.resultPane.querySelectorAll('.svg-prep-hit-path');
+    expect([...hits].map((path) => path.dataset.index)).toEqual(['1', '0']);
+    ws.destroy();
+  });
+
   it('four buttons move the view by a tenth of it, and Shift with an arrow key does the same', async () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SVG, analysisOf([BAR, SQUARE]));
@@ -6307,6 +6323,10 @@ describe('a host that follows the shapes', () => {
         expect(after(() => ws.walkToward(way, 0))).toEqual([
           ['walk', [nearer]],
         ]);
+        // The arrow keys on the picture go there too.
+        ws.walkTo(0);
+        const arrow = way === 'right' ? 'ArrowRight' : 'ArrowDown';
+        expect(after(() => key(pane(ws), arrow))).toEqual([['walk', [nearer]]]);
         ws.destroy();
       }
     );

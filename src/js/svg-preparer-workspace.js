@@ -1402,6 +1402,8 @@ export function createSvgPrepWorkspace(containerEl) {
   // The element list as it stands after deletions - what the rows, roles and
   // offsets are parallel to. currentAnalysis.elements keeps the full original.
   let liveElements = [];
+  // The box of each shape. Several passes a redraw ask for it.
+  const boxes = new WeakMap();
   // One level, this session only. A stack that rode prepMetadata into saved
   // projects would grow without bound in a 2 MB localStorage lane.
   let lastDeletion = null;
@@ -1889,22 +1891,8 @@ export function createSvgPrepWorkspace(containerEl) {
    */
   function paintOrder() {
     const area = (el) => {
-      if (!el.pathData) return 0;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      const nums = el.pathData.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi);
-      if (!nums) return 0;
-      for (let k = 0; k + 1 < nums.length; k += 2) {
-        const x = Number(nums[k]);
-        const y = Number(nums[k + 1]);
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-      return Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+      const box = boxOf(el);
+      return box ? (box.maxX - box.minX) * (box.maxY - box.minY) : 0;
     };
     return liveElements
       .map((el, i) => ({ i, a: area(el) }))
@@ -2870,23 +2858,17 @@ export function createSvgPrepWorkspace(containerEl) {
     centerInScroller(row, scroller);
   }
 
-  /** The middle of a shape, from its path's own coordinates. */
-  function interiorOf(el) {
-    const numbers = (el?.pathData || '').match(/-?\d*\.?\d+(?:e-?\d+)?/gi);
-    if (!numbers || numbers.length < 2) return null;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i + 1 < numbers.length; i += 2) {
-      const x = Number(numbers[i]);
-      const y = Number(numbers[i + 1]);
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
-    }
-    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  /** The box a shape fills, or null when its path cannot be read. */
+  function boxOf(el) {
+    if (!boxes.has(el))
+      boxes.set(el, boundsOf(polygonFromPathData(el.pathData).points));
+    return boxes.get(el);
+  }
+
+  function middleOf(el) {
+    const box = boxOf(el);
+    if (!box) return null;
+    return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
   }
 
   /** @returns {boolean} Whether there is such a row */
@@ -2918,7 +2900,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
   function walkPicture(direction) {
     const regions = liveElements
-      .map((el, i) => ({ key: i, interior: interiorOf(el) }))
+      .map((el, i) => ({ key: i, interior: middleOf(el) }))
       .filter((r) => r.interior);
     const next = nearestInDirection(regions, walkIndex, direction);
     if (next !== null) walkTo(next);
@@ -2934,14 +2916,9 @@ export function createSvgPrepWorkspace(containerEl) {
    * @returns {boolean} Whether there is a shape to walk to
    */
   function walkToward(direction, from = walkIndex) {
-    const regions = [];
-    liveElements.forEach((el, key) => {
-      const box =
-        isPictured(key) && boundsOf(polygonFromPathData(el.pathData).points);
-      if (!box) return;
-      const x = (box.minX + box.maxX) / 2;
-      regions.push({ key, interior: { x, y: (box.minY + box.maxY) / 2 } });
-    });
+    const regions = liveElements
+      .map((el, i) => ({ key: i, interior: isPictured(i) && middleOf(el) }))
+      .filter((r) => r.interior);
     const next = nearestInDirection(regions, from, direction);
     return next !== null && walkTo(next);
   }
