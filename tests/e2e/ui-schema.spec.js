@@ -1413,6 +1413,12 @@ for (const height of [915, 810]) {
           await page.keyboard.press('Enter');
           await expect(toggle).toHaveAttribute('aria-expanded', 'true');
           await page.waitForTimeout(600);
+          // A busy machine can hold the slide back past that.
+          await page
+            .locator('#paramPanel')
+            .evaluate((el) =>
+              Promise.all(el.getAnimations().map((a) => a.finished))
+            );
         };
         const closeCustomizer = async () => {
           await toggle.focus();
@@ -2445,7 +2451,8 @@ async function s9BoxOf(locator) {
 /**
  * A real finger's drag: it fires no click, which a mouse's always does. At a
  * finger's pace: a drag with no time in it is a flick to the browser, whose next
- * tap stops the flick and clicks nothing, on any page.
+ * tap stops the flick and clicks nothing, on any page. And the finger is away
+ * for a moment: Edge drops the click of a tap 70 ms after a drag, not at 170 ms.
  */
 async function s9FingerDrag(page, from, by) {
   const cdp = await page.context().newCDPSession(page);
@@ -2470,6 +2477,7 @@ async function s9FingerDrag(page, from, by) {
     touchPoints: [],
   });
   await cdp.detach();
+  await page.waitForTimeout(300);
 }
 
 /**
