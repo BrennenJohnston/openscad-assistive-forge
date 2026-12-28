@@ -38,7 +38,7 @@ happens, results here are recorded as *measured*, never as *heard*.
    region already tells NVDA of no new text, and neither does emptying the
    region and writing them in the same turn or a frame later. With the
    region empty for 100 ms in between, it does (measured from the
-   accessibility events, not yet heard).
+   accessibility events, and heard in NVDA 2026.2).
 
 4. **Silence is not always a bug.** NVDA suppresses a description that
    merely duplicates the accessible name. Before recording an expected-
