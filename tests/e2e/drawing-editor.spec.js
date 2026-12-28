@@ -3436,6 +3436,95 @@ test.describe('the shapes list ends above the messages bar', () => {
   });
 });
 
+// ── Focus rings in the side panel ────────────────────────────────────────
+//
+// The panel scrolls, so it cuts off what is drawn outside it, and Tab scrolls
+// only until the control itself shows.
+test('Tab goes down the side panel and back up with every focus ring whole', async ({
+  page,
+}) => {
+  test.setTimeout(300000);
+  await page.addInitScript(() => {
+    localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+    localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+  });
+  await page.goto('/');
+  await page.waitForSelector('body[data-wasm-ready="true"]', {
+    timeout: 240000,
+  });
+  await page.locator('#accessibilitySpotlights > summary').click();
+  await page
+    .locator('#svgEditFileInput')
+    .setInputFiles(
+      path.join(process.cwd(), 'tests/fixtures/svg-edit/bird-drawing.svg')
+    );
+  // This door has a surface of its own.
+  const editor = page.locator('.drawing-editor:visible');
+  const panel = editor.locator('.drawing-editor-panel');
+  await expect(panel.locator('.svg-prep-object').first()).toBeVisible({
+    timeout: 60000,
+  });
+
+  /** Tabs through the panel: how many stops of each kind, and the rings cut. */
+  const walk = async (key, first) => {
+    const stops = { heading: 0, row: 0, button: 0 };
+    const cut = [];
+    await first.focus();
+    for (;;) {
+      const stop = await panel.evaluate((edge) => {
+        const it = document.activeElement;
+        if (!edge.contains(it)) return null;
+        const kind = it.matches('summary')
+          ? 'heading'
+          : it.matches('.svg-prep-object')
+            ? 'row'
+            : it.matches('button') && 'button';
+        const { outlineOffset, outlineWidth } = getComputedStyle(it);
+        const ring = parseFloat(outlineOffset) + parseFloat(outlineWidth);
+        const a = it.getBoundingClientRect();
+        const b = edge.getBoundingClientRect();
+        const room = Math.min(
+          a.top - b.top,
+          b.bottom - a.bottom,
+          a.left - b.left,
+          b.right - a.right
+        );
+        return { kind, lacks: ring - room };
+      });
+      if (!stop) return { stops, cut };
+      if (stop.kind) {
+        stops[stop.kind] += 1;
+        if (stop.lacks > 0.5) cut.push(`${stop.kind} ${stop.lacks} px`);
+      }
+      await page.keyboard.press(key);
+    }
+  };
+
+  // Sizes in which a heading, a row and a button would each be cut.
+  for (const [width, height] of [
+    [1280, 560],
+    [844, 390],
+    [412, 717],
+  ]) {
+    await page.setViewportSize({ width, height });
+    if (await panel.isHidden()) {
+      await editor.locator('.drawing-editor-panel-toggle').click();
+    }
+    const headings = panel.locator('.drawing-editor-section-summary:visible');
+    for (const [key, first] of [
+      ['Tab', headings.first()],
+      ['Shift+Tab', headings.last()],
+    ]) {
+      const { stops, cut } = await walk(key, first);
+      const where = `${width} x ${height}, ${key}`;
+      expect(cut, where).toEqual([]);
+      expect(stops.heading, where).toBeGreaterThan(1);
+      expect(stops.row, where).toBeGreaterThan(5);
+      expect(stops.button, where).toBeGreaterThan(5);
+    }
+  }
+});
+
 // ── The picture holds still when the messages bar comes and goes ─────────
 //
 // The bar arrives with the first render, often while the picture is in use,

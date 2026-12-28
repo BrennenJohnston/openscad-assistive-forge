@@ -18449,6 +18449,9 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   border-left: 1px solid var(--color-border);
   padding-left: var(--space-sm);
   padding-right: var(--space-2xs);
+  /* Tab scrolls only until a control itself shows. This keeps room for its
+     focus ring at the panel's edge. */
+  scroll-padding-block: var(--space-sm);
   z-index: var(--z-index-drawer);
   /* The table below asks how wide the panel is. */
   container-type: inline-size;
@@ -18564,9 +18567,11 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   font-weight: 600;
 }
 
+/* The panel scrolls, and cuts what is drawn outside its headings: the ring goes
+   inside, over the general rule for summaries. */
+.drawing-editor-section-summary:focus,
 .drawing-editor-section-summary:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline-offset: calc(-1 * var(--focus-ring-width)) !important;
 }
 
 .drawing-editor-section-count {
@@ -18594,12 +18599,6 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   gap: var(--space-sm);
 }
 
-/* Tab scrolls only until a control itself shows. This keeps room for its focus
-   ring at the panel's edge. */
-.drawing-editor-panel:has(.dot-display) {
-  scroll-padding-block: var(--space-sm);
-}
-
 .dot-display-controls {
   display: flex;
   flex-wrap: wrap;
@@ -18622,7 +18621,6 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   justify-self: stretch;
 }
 
-/* Clear of the focus ring of its heading. */
 .dot-display-keys ul {
   margin-top: var(--space-sm);
 }
