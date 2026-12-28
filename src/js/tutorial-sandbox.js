@@ -165,6 +165,26 @@ function visibleTopBoundFor(el) {
 }
 
 /**
+ * Whether a box, or the page when there is none, has more to show that way.
+ * @param {HTMLElement|null} box
+ * @param {number} distance - Pixels; below zero is up
+ */
+function canScroll(box, distance) {
+  const { scrollTop, clientHeight, scrollHeight } =
+    box || document.scrollingElement;
+  return distance < 0
+    ? scrollTop >= 1
+    : scrollTop + clientHeight <= scrollHeight - 1;
+}
+
+/** How the tour scrolls: at once for a person who asked for less motion. */
+function scrollBehavior() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? 'auto'
+    : 'smooth';
+}
+
+/**
  * Bring a target into view inside its own scroll container, leaving room for
  * the halo.
  *
@@ -4393,26 +4413,36 @@ function placeStepCard() {
     targetRect.left >= -EDGE_TOLERANCE &&
     targetRect.right <= viewport.width + EDGE_TOLERANCE;
 
-  if (!isVisible) {
-    const scrollableParent = findScrollableParent(target);
-    const deltaDown = targetRect.bottom - effectiveBottom;
-    const topPadding = 16;
+  const scrollableParent = findScrollableParent(target);
+  const topPadding = 16;
 
-    // Two rules, and the order between them matters:
-    //
-    // `wanted` is where the target's top belongs. Aligning it to the window's
-    // top would bury it under whatever chrome sits above its clipping box: on
-    // the welcome tour's Open-or-start step #welcomeScreen's box starts 124px
-    // down (148px on the CI Firefox runner), and the panel's first hundred-odd
-    // pixels, halo and heading included, would be clipped away.
-    //
-    // `fits` decides whether showing the bottom is even sensible. On that
-    // runner, wider fonts wrap the same panel to 648px inside a 572px box,
-    // and a bottom-first rule would drag the top back up to y=48 under an
-    // 86px header. A target too tall to fit has to show its top, because that
-    // is where its heading is.
-    const wanted = visibleTopBoundFor(target) + topPadding + SPOTLIGHT_PADDING;
-    const fits = targetRect.height <= effectiveBottom - wanted;
+  // Two rules, and the order between them matters:
+  //
+  // `wanted` is where the target's top belongs. Aligning it to the window's
+  // top would bury it under whatever chrome sits above its clipping box: on
+  // the welcome tour's Open-or-start step #welcomeScreen's box starts 124px
+  // down (148px on the CI Firefox runner), and the panel's first hundred-odd
+  // pixels, halo and heading included, would be clipped away.
+  //
+  // `fits` decides whether showing the bottom is even sensible. On that
+  // runner, wider fonts wrap the same panel to 648px inside a 572px box,
+  // and a bottom-first rule would drag the top back up to y=48 under an
+  // 86px header. A target too tall to fit has to show its top, because that
+  // is where its heading is.
+  const wanted = visibleTopBoundFor(target) + topPadding + SPOTLIGHT_PADDING;
+  const fits = targetRect.height <= effectiveBottom - wanted;
+
+  // Such a target may never count as visible, so its top says when the
+  // scrolling is over: where it belongs, or as near as the box lets it come.
+  const topIsOff = targetRect.top - wanted;
+  const isAtRest =
+    !fits &&
+    (Math.abs(topIsOff) <= EDGE_TOLERANCE ||
+      !canScroll(scrollableParent, topIsOff));
+
+  if (!isVisible && !isAtRest) {
+    const deltaDown = targetRect.bottom - effectiveBottom;
+    const behavior = scrollBehavior();
 
     // Prefer adjusting the nearest scrollable parent so we can account for
     // fixed UI overlays (like the mobile actions bar).
@@ -4420,31 +4450,31 @@ function placeStepCard() {
       if (deltaDown > 0 && fits) {
         scrollableParent.scrollBy({
           top: deltaDown + topPadding,
-          behavior: 'smooth',
+          behavior,
         });
-      } else if (targetRect.top < wanted) {
+      } else if (!fits || targetRect.top < wanted) {
         scrollableParent.scrollBy({
-          top: targetRect.top - wanted,
-          behavior: 'smooth',
+          top: topIsOff,
+          behavior,
         });
       } else {
         target.scrollIntoView({
-          behavior: 'smooth',
+          behavior,
           block: 'center',
           inline: 'center',
         });
       }
     } else if (typeof window.scrollBy === 'function') {
       if (deltaDown > 0 && fits) {
-        window.scrollBy({ top: deltaDown + topPadding, behavior: 'smooth' });
-      } else if (targetRect.top < wanted) {
+        window.scrollBy({ top: deltaDown + topPadding, behavior });
+      } else if (!fits || targetRect.top < wanted) {
         window.scrollBy({
-          top: targetRect.top - wanted,
-          behavior: 'smooth',
+          top: topIsOff,
+          behavior,
         });
       } else {
         target.scrollIntoView({
-          behavior: 'smooth',
+          behavior,
           block: 'center',
           inline: 'center',
         });
@@ -4452,7 +4482,7 @@ function placeStepCard() {
     } else {
       // Fallback for older environments
       target.scrollIntoView({
-        behavior: 'smooth',
+        behavior,
         block: 'center',
         inline: 'center',
       });
@@ -4466,12 +4496,10 @@ function placeStepCard() {
   // Get target bounds
   const rect = target.getBoundingClientRect();
 
-  // Lock scrolling on parent scrollable container if requested (after scrolling)
-  if (step.lockScroll) {
-    const scrollableParent = findScrollableParent(target);
-    if (scrollableParent) {
-      scrollableParent.classList.add('tutorial-scroll-locked');
-    }
+  // Lock scrolling on parent scrollable container if requested (after
+  // scrolling). A target that shows only its top still has to be scrolled.
+  if (step.lockScroll && isVisible) {
+    scrollableParent?.classList.add('tutorial-scroll-locked');
   }
 
   // Update spotlight cutout

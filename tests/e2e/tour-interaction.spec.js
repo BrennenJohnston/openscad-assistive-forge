@@ -456,6 +456,108 @@ test.describe('the spotlight itself', () => {
   })
 })
 
+test.describe('a target too tall for its window comes to rest', () => {
+  /** Where the target's top is, frame by frame, for a while. */
+  const topsFor = (page, ms) =>
+    page.evaluate(async (time) => {
+      const tops = [];
+      const end = performance.now() + time;
+      while (performance.now() < end) {
+        const target = document.querySelector('.tutorial-target-highlight');
+        tops.push(
+          target ? Math.round(target.getBoundingClientRect().top) : null
+        );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return tops;
+    }, ms);
+
+  // The first is too wide for a card beside it in a window this small.
+  for (const [title, hasRoomBeside] of [
+    ['Open or start a project', false],
+    ['Charm Designer', true],
+  ]) {
+    test(`"${title}" stands still`, async ({ page }) => {
+      await page.setViewportSize({ width: 800, height: 500 });
+      await boot(page);
+      await startWelcomeTour(page);
+      await walkTo(page, title);
+      await page.waitForTimeout(1500); // the scroll there, and its retry
+
+      const tops = [...new Set(await topsFor(page, 1500))];
+      expect(tops, 'one place, and no other').toHaveLength(1);
+      expect(tops[0]).not.toBeNull();
+
+      const at = await page.evaluate(() => {
+        const box = (selector) =>
+          document.querySelector(selector).getBoundingClientRect();
+        const target = box('.tutorial-target-highlight');
+        const card = box('.tutorial-panel');
+        return {
+          headerBottom: box('.app-header').bottom,
+          targetTop: target.top,
+          targetHeight: target.height,
+          room: document.getElementById('welcomeScreen').clientHeight,
+          overlap:
+            Math.min(target.right, card.right) -
+            Math.max(target.left, card.left),
+        };
+      });
+      expect(at.targetHeight).toBeGreaterThan(at.room);
+      expect(at.targetTop).toBeGreaterThan(at.headerBottom);
+      if (hasRoomBeside) {
+        expect(at.overlap, 'the card is beside it').toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  test('on a phone held sideways its buttons are on the screen', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await boot(page);
+    await startWelcomeTour(page);
+    await walkTo(page, 'Open or start a project');
+    await page.waitForTimeout(1500);
+
+    for (const button of ['#tutorialBackBtn', '#tutorialNextBtn']) {
+      await expect(page.locator(button)).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test('a person can scroll on to read the rest of it', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 500 });
+    await boot(page);
+    await startWelcomeTour(page);
+    await walkTo(page, 'Open or start a project');
+    await page.waitForTimeout(1500);
+
+    await page.locator('.tutorial-target-highlight').hover();
+    const [before] = await topsFor(page, 50);
+    await page.mouse.wheel(0, 80);
+    await page.waitForTimeout(1200);
+    const [after] = await topsFor(page, 50);
+    expect(before - after).toBeGreaterThan(60);
+  });
+
+  test('with less motion asked for, it is there at once', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 800, height: 500 });
+    await boot(page);
+    await startWelcomeTour(page);
+    await walkTo(page, 'Open or start a project');
+    await page.waitForTimeout(1500);
+
+    const reading = topsFor(page, 1500);
+    await page.evaluate(() => {
+      document.getElementById('welcomeScreen').scrollTop += 60;
+      window.dispatchEvent(new Event('scroll'));
+    });
+    const places = [...new Set(await reading)];
+    expect(places.length, `no steps between: ${places}`).toBeLessThanOrEqual(2);
+  });
+});
+
 test.describe('A tour must not claim it finished', () => {
   test('A failure-driven skip past the last step does not record completion', async ({
     page,
