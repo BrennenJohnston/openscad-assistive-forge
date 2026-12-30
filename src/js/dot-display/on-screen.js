@@ -16,7 +16,6 @@ const FACTS = {
   rows: 40,
   lineCells: 20,
   lineInPicture: false,
-  minFeelMs: 0,
 };
 
 /**
@@ -41,16 +40,8 @@ export function createOnScreen({ host }) {
 
   return {
     facts: FACTS,
-    pulses: Infinity,
 
-    /**
-     * Draws a frame. `beat` is true for the half of a pulse that is not the true
-     * picture. It is left out for a person who asks for less motion, so what they
-     * see holds still.
-     */
-    draw({ pins }, { cols, rows, beat }) {
-      const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (beat && lessMotion.matches) return;
+    draw({ pins }, { cols, rows }) {
       const dots = ['', ''];
       pins.forEach((pin, at) => {
         const col = at % cols;

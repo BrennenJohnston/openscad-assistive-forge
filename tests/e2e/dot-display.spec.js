@@ -37,10 +37,9 @@ const DISPLAY_CODE = /\/dot-display\/panel\.js|\/panel-[\w-]+\.js/;
 const NOT_LOADED =
   'Part of the app did not load, so the braille dot display is not available. Check your connection, then reload the page.';
 
-// `moves` is how long the pins of a display move, in ms. In a pulse they stand for FEEL then.
+// `moves` is how long the pins of a display move, in ms.
 const DOT_PAD = { name: 'Dot Pad', pretend: pretendDotPad, cols: 60, rows: 40, lineCells: 20, moves: 300 };
 const MONARCH = { name: 'Monarch', pretend: pretendMonarch, cols: 96, rows: 36, lineCells: 32, moves: 3000 };
-const FEEL = 2000;
 
 // The bird, by its rows: the page behind it, one of its feathers, and its own six shapes.
 const PAGE = 0;
@@ -48,6 +47,7 @@ const FEATHER = 3;
 const BIRD_ALONE = [1, 2, 3, 4, 5, 6];
 const ALL = [PAGE, ...BIRD_ALONE];
 
+const ONLY = 'Only this shape';
 const section = (page) => page.locator('details[data-section="dots"]:visible');
 const control = (page, name) => section(page).getByRole('button', { name, exact: true });
 const row = (page, index) => page.locator(`.svg-prep-object[data-index="${index}"]:visible`);
@@ -142,7 +142,7 @@ async function openSection(page) {
 async function connect(page, name) {
   await openSection(page);
   await control(page, `Connect a ${name}`).click();
-  await expect(control(page, 'Hold still')).toBeFocused();
+  await expect(control(page, ONLY)).toBeFocused();
 }
 
 /** Every text of the editor's status line from now on, and where it is empty. */
@@ -209,8 +209,8 @@ const share = (pins, outline) =>
   outline.filter((pin) => around(pin).some(([x, y]) => pins[y]?.[x] === '#')).length / outline.length;
 const upCount = (pins) => pins.join('').replaceAll('.', '').length;
 
-/** Waits until the pins have stood for a while, by default for longer than a pulse lets them. */
-const atRest = (display, { moves }, ms = moves + FEEL + 1000) =>
+/** Waits until the pins have stood for a while, by default for a second after they stopped. */
+const atRest = (display, { moves }, ms = moves + 1000) =>
   expect.poll(display.quietFor, { timeout: 60000 }).toBeGreaterThan(ms);
 
 /**
@@ -263,7 +263,7 @@ const expectOnLine = async (display, kind, sentence) =>
 
 for (const kind of [DOT_PAD, MONARCH]) {
   const { name, rows } = kind;
-  test(`a ${name} has the shapes that are up, moves the one a person is on, and lowers it when it is Off`, async ({
+  test(`a ${name} has the shapes that are up, shows the one a person is on by itself, and lowers it when it is Off`, async ({
     page,
   }) => {
     const display = await kind.pretend(page);
@@ -289,22 +289,38 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expectOnLine(display, kind, `${name} connected. 7 shapes are up. Lift your hands each time the pins move.`);
     });
 
-    let without;
-    await test.step('the shape a person comes to goes down and up again, and no other', async () => {
+    await test.step('no pin moves when a person comes to a shape', async () => {
+      await atRest(display, kind);
       await display.forget();
       await expectHeard(page, () => row(page, FEATHER).focus(), []);
-      await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
-      const [down, up] = await display.felt();
-      expect(against(down, shapes, ALL).notUp).toEqual([FEATHER]);
-      expect(up).toEqual(whole);
-      without = down;
       await expectOnLine(display, kind, 'Path 4, On.');
+      await page.waitForTimeout(5000);
+      // The line of a Monarch is pins as well, so its picture comes again with that.
+      for (const { pins } of await display.pictures()) expect(pins).toEqual(whole);
+      expect(await display.pins()).toEqual(whole);
+    });
+
+    await test.step('one button shows that shape by itself, and all of them again', async () => {
+      const only = control(page, ONLY);
+      await expectHeard(page, () => only.click(), ['Only Path 4.']);
+      await expect(only).toHaveAttribute('aria-pressed', 'true');
+      await expect
+        .poll(async () => against(await display.pins(), shapes, [FEATHER]), { timeout: 15000 })
+        .toEqual(JUST_THESE);
+      await expectOnLine(display, kind, 'Only Path 4.');
+      await expectHeard(page, () => only.click(), ['All 7 shapes.']);
+      await expect(only).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(display.pins, { timeout: 15000 }).toEqual(whole);
     });
 
     await test.step('turned Off it goes down and stays down, and Undo brings it back', async () => {
+      await row(page, FEATHER).focus();
       await page.keyboard.press('Tab');
       await expectHeard(page, () => page.keyboard.press('ArrowLeft'), ['Preview updated: 5 on, 1 cut out.']);
-      await expect.poll(display.pins, { timeout: 15000 }).toEqual(without);
+      await expect
+        .poll(async () => against(await display.pins(), shapes, ALL).notUp, { timeout: 15000 })
+        .toEqual([FEATHER]);
+      const without = await display.pins();
       await display.forget();
       await atRest(display, kind);
       for (const { pins } of await display.pictures()) expect(pins).toEqual(without);
@@ -318,8 +334,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
     });
 
     await test.step('a link that breaks is made again, with the same shapes', async () => {
-      await control(page, 'Hold still').click();
-      await atRest(display, kind, kind.moves + 500);
+      await atRest(display, kind);
       await expectHeard(page, display.drop, [
         `The ${name} stopped answering. Trying again.`,
         `${name} connected again.`,
@@ -350,12 +365,13 @@ test('an editor that closes leaves every pin down, and the next drawing comes up
   await openDoor(page);
   const shapes = await outlines(page, DOT_PAD);
   await connect(page, DOT_PAD.name);
-  const upNow = async () => against(await display.pins(), shapes, BIRD_ALONE);
+  const upNow = async (indexes) => against(await display.pins(), shapes, indexes);
 
-  // A walk through the picture moves the shape that it names.
+  // A walk through the picture goes to the shape that it names.
   await page.locator('.svg-prep-result-pane:visible').focus();
   await expectHeard(page, () => page.keyboard.press('End'), ['Path 7, On.']);
-  await expect.poll(upNow, { timeout: 15000 }).toEqual({ notUp: [6], elsewhere: 0 });
+  await control(page, ONLY).click();
+  await expect.poll(() => upNow([6]), { timeout: 15000 }).toEqual(JUST_THESE);
 
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.poll(async () => upCount(await display.pins()), { timeout: 15000 }).toBe(0);
@@ -365,7 +381,7 @@ test('an editor that closes leaves every pin down, and the next drawing comes up
   expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
 
   await page.locator('#svgEditFileInput').setInputFiles(BIRD);
-  await expect.poll(upNow, { timeout: 30000 }).toEqual(JUST_THESE);
+  await expect.poll(() => upNow(BIRD_ALONE), { timeout: 30000 }).toEqual(JUST_THESE);
   expect(await display.state()).toEqual({ isOpen: true, lists: 1, bad: 0 });
 });
 
@@ -527,7 +543,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
     const display = await kind.pretend(page);
     await openDoor(page);
     await connect(page, kind.name);
-    const holdStill = control(page, 'Hold still');
+    const only = control(page, ONLY);
     const WHOLE = 'The whole drawing.';
     /** What a key brings is heard, and stands on the line of braille as well. */
     const press = async (dots, sentences) => {
@@ -535,16 +551,10 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await expectOnLine(display, kind, sentences[0]);
     };
     // One key for each of these on a Dot Pad, by the dots its keys stand for.
-    const { NEXT, BEFORE, OFF, SHOW, CLOSER, RIGHT } =
+    const { NEXT, BEFORE, OFF, ALONE, CLOSER, RIGHT } =
       kind === DOT_PAD
-        ? { NEXT: '6', BEFORE: '3', OFF: '1', SHOW: '4', CLOSER: '5', RIGHT: '56' }
-        : { NEXT: '4', BEFORE: '1', OFF: '456', SHOW: '135', CLOSER: '56', RIGHT: '6' };
-    /** Only a shape that moves can be held. */
-    const holdIt = async () => {
-      await display.forget();
-      await expect.poll(async () => (await display.felt()).length, { timeout: 30000 }).toBeGreaterThan(1);
-      await press('125', ['Holding still.']);
-    };
+        ? { NEXT: '6', BEFORE: '3', OFF: '1', ALONE: '4', CLOSER: '5', RIGHT: '56' }
+        : { NEXT: '4', BEFORE: '1', OFF: '456', ALONE: ' ', CLOSER: '56', RIGHT: '6' };
 
     // Letters are pressed as on a braille keyboard: u 1 3 6, w 2 4 5 6, z 1 3 5 6, and so on.
     // The first press begins at the first row, which is the page behind the bird.
@@ -559,12 +569,12 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await press('2456', [`Path 2, On. Height: All shapes. ${WHOLE}`]);
     await press('136', ['Solid parts. 6 shapes.']);
     await press('145', ['All shapes. 6 shapes.']);
-    await holdIt();
-    await expect(holdStill).toHaveAttribute('aria-pressed', 'true');
-    await press('125', ['Moving again.']);
-    await expect(holdStill).toHaveAttribute('aria-pressed', 'false');
+    await press(ALONE, ['Only Path 2.']);
+    await expect(only).toHaveAttribute('aria-pressed', 'true');
+    await press(ALONE, ['All 6 shapes.']);
+    await expect(only).toHaveAttribute('aria-pressed', 'false');
     await press('1235', ['Pins redrawn.']);
-    await press(SHOW, [WHOLE]);
+    await press('135', [WHOLE]);
     const view = () => page.locator('.svg-prep-result-pane:visible svg').getAttribute('viewBox');
     const before = await view();
     await press(RIGHT, ['Everything is in view, so the picture stays.']);
@@ -578,7 +588,6 @@ for (const kind of [DOT_PAD, MONARCH]) {
 
     // A sentence that is longer than the line goes on, part by part, and then begins again.
     const here = `Path 2, On. Height: All shapes. ${WHOLE}`;
-    await holdIt();
     await press('2456', [here]);
     await atRest(display, kind, kind.moves + 500);
     await display.forget();
@@ -590,31 +599,55 @@ for (const kind of [DOT_PAD, MONARCH]) {
     }
     // A Dot Pad's line has a place of its own, so no pin of the picture has moved for it.
     if (kind === DOT_PAD) expect(await display.pictures()).toEqual([]);
-    await expect(holdStill).toBeFocused();
+    await expect(only).toBeFocused();
     expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
   });
 }
 
-test('a shape on a Dot Pad changes a little more than once a second, whatever the pad says of itself', async ({
-  page,
-}) => {
-  await pretendDotPad(page);
+test('the pins stay where a person has zoomed and moved to, whichever shapes show', async ({ page }) => {
+  const display = await pretendDotPad(page);
   await openDoor(page);
   await connect(page, 'Dot Pad');
+  const view = () => page.locator('.svg-prep-result-pane:visible svg').first().getAttribute('viewBox');
+  const whole = await outlines(page, DOT_PAD);
+  await expect.poll(async () => against(await display.pins(), whole, BIRD_ALONE), { timeout: 15000 }).toEqual(JUST_THESE);
+  const drawing = await display.pins();
   await row(page, 2).focus();
-  // Each line of pins comes by itself, so a turn begins where nothing came for a while.
-  const turns = () =>
-    page.evaluate(() => {
-      const times = window.__dotPad.pictures.map(({ at }) => at);
-      return times.filter((at, i) => i && at - times[i - 1] > 700);
-    });
-  await page.evaluate(() => (window.__dotPad.pictures.length = 0));
-  await expect.poll(async () => (await turns()).length, { timeout: 30000 }).toBeGreaterThan(4);
-  const starts = (await turns()).slice(-4);
-  const gaps = starts.slice(1).map((at, i) => at - starts[i]);
-  // A second to feel, and the time that the pins move.
-  expect(Math.min(...gaps)).toBeGreaterThan(1000);
-  expect([...gaps].sort((a, b) => a - b)[1]).toBeLessThan(2000);
+  for (const key of ['5', '5', '56']) await display.press(key);
+  await expect.poll(display.pins, { timeout: 15000 }).not.toEqual(drawing);
+  await atRest(display, DOT_PAD, 2000);
+  const [place, all] = [await view(), await display.pins()];
+  /** Does something that changes the pins, and gives them once they have stopped. */
+  const after = async (act) => {
+    const before = await display.pins();
+    await act();
+    await expect.poll(display.pins, { timeout: 15000 }).not.toEqual(before);
+    await atRest(display, DOT_PAD);
+    expect(await view()).toBe(place);
+    return display.pins();
+  };
+  const press = () => control(page, ONLY).click();
+
+  const eye = await after(press);
+  const isUpIn = (pins) => (line, y) => [...line].every((pin, x) => pin === '.' || pins[y][x] === '#');
+  expect(upCount(eye)).toBeGreaterThan(0);
+  expect(upCount(eye)).toBeLessThan(upCount(all));
+  expect(eye.every(isUpIn(all)), 'each of its pins was up at the same spot before').toBe(true);
+  expect(await after(press)).toEqual(all);
+  expect(await after(press)).toEqual(eye);
+
+  // One that is out of view is told, and the picture does not go there by itself.
+  const mark = await announcementMark(page);
+  const isOut = async () =>
+    (await announcementsSince(page, mark)).some(({ text }) => /Out of view, .+ Go to the shape shows it\.$/.test(text));
+  for (let times = 0; times < 5 && !(await isOut()); times++) {
+    await display.press('6');
+    await page.waitForTimeout(1500);
+    expect(await view()).toBe(place);
+  }
+  expect(await isOut()).toBe(true);
+  expect(upCount(await display.pins()), 'by itself it has no pin here').toBe(0);
+  expect(await after(press)).toEqual(all);
 });
 
 test('the keyboard, the list and the picture are at the shape that the keys of a Dot Pad go to', async ({
@@ -661,24 +694,23 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
 
   await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
   await expectOnLine(display, MONARCH, 'Circle 3 (r=16), On.');
-  await display.forget();
-  const others = BIRD_ALONE.filter((index) => index !== EYE);
   const lines = await outlines(page, MONARCH);
-  await expect
-    .poll(async () => (await display.felt()).map((pins) => against(pins, lines, others)), { timeout: 30000 })
-    .toContainEqual(JUST_THESE);
+  /** By itself, that shape is the only one that a finger can find. */
+  const expectAlone = (index) =>
+    expect
+      .poll(async () => against(await display.pins(), lines, [index]), { timeout: 20000 })
+      .toEqual(JUST_THESE);
+  await expectHeard(page, () => control(page, ONLY).click(), ['Only Circle 3 (r=16).']);
+  await expectAlone(EYE);
+  await expectHeard(page, tap(shapes[FEATHER][0]), ['No shape there.']);
 
   // Of the same words a screen reader hears only those that come after an empty line.
+  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
   const texts = await statusTexts(page);
   await tap(eye)();
   await expect.poll(() => texts.jsonValue(), { timeout: 20000 }).toEqual(['', 'Circle 3 (r=16), On.']);
-  // At rest there is a ring round so small a shape.
-  await control(page, 'Hold still').click();
-  await atRest(display, MONARCH, MONARCH.moves);
-  const ring = [Math.min(...shapes[EYE].map(([x]) => x)) - 2, eye[1]];
-  expect((await display.pins())[ring[1]][ring[0]]).toBe('#');
-  await expectHeard(page, tap(ring), ['Circle 3 (r=16), On.']);
-  await control(page, 'Hold still').click();
+  await expectHeard(page, () => control(page, ONLY).click(), ['All 6 shapes.']);
+  await atRest(display, MONARCH);
 
   // A finger that rests on a shape, or goes across all of them, is reading.
   await expectHeard(page, () => display.finger([shapes[FEATHER][0]], 5000), []);
@@ -687,10 +719,12 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   await expectHeard(page, () => display.finger(across, 400), []);
   await expectHeard(page, tap(ground), ['No shape there.']);
 
-  // The page behind the bird is Off, and the pins raise it for whoever comes to it.
+  // The page behind the bird is Off, and by itself it can be felt and found all the same.
   await row(page, PAGE).focus();
-  await expect.poll(async () => against(await display.pins(), lines, ALL), { timeout: 20000 }).toEqual(JUST_THESE);
+  await expectHeard(page, () => control(page, ONLY).click(), ['Only Rectangle 1 (600×450), Off.']);
+  await expectAlone(PAGE);
   await expectHeard(page, tap(lines[PAGE][0]), ['Rectangle 1 (600×450), Off.']);
+  await expectHeard(page, () => control(page, ONLY).click(), ['All 6 shapes.']);
 
   // With the page behind the bird there is a shape round the eye, and the inner one is meant.
   await row(page, PAGE).getByRole('radio', { name: 'On', exact: true }).check();
@@ -824,7 +858,9 @@ for (const { place, size, apart, ...screen } of [
 
       await control(page, 'Connect a Monarch').click();
       await expect(control(page, 'Disconnect')).toBeVisible();
-      await control(page, 'Hold still').click();
+      await row(page, FEATHER).focus();
+      await control(page, ONLY).click();
+      await expect(control(page, ONLY)).toHaveAttribute('aria-pressed', 'true');
       await expect(control(page, 'Show the pins on screen')).toHaveAttribute('aria-pressed', 'true');
       await check('connected');
       expect.soft(await brokenRings(page)).toEqual([]);
@@ -837,12 +873,15 @@ for (const { place, size, apart, ...screen } of [
           const { x, y, height } = await control(page, name).boundingBox();
           return contrast(at(x + 1.5, y + height / 2), at(x + 5, y + height / 2)) >= 3;
         };
-        expect(await isOn('Hold still')).toBe(true);
-        expect(await isOn('Move again')).toBe(false);
+        expect(await isOn(ONLY)).toBe(true);
+        expect(await isOn('Where am I')).toBe(false);
         expect(await isOn('Show the pins on screen')).toBe(true);
       });
 
       await test.step('the copy is as wide as the section, and each pin that is up stands out in it', async () => {
+        // Every shape again, so that there are many pins to look at.
+        await control(page, ONLY).click();
+        await atRest(display, MONARCH);
         const copy = section(page).locator('.dot-display-pins');
         await copy.scrollIntoViewIfNeeded();
         const { x, y, width, height } = await copy.boundingBox();

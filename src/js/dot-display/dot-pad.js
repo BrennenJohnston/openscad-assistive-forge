@@ -332,7 +332,6 @@ export function createDotPad({ usb = false } = {}) {
   return {
     id: usb ? 'dot-pad-usb' : 'dot-pad',
     name: 'Dot Pad',
-    pulses: Infinity,
 
     /** Whether this browser can reach it. */
     available: () => Boolean(navigator[usb ? 'serial' : 'bluetooth']),
@@ -373,7 +372,6 @@ export function createDotPad({ usb = false } = {}) {
         lineInPicture: false,
         // It says when its pins have stopped. The time that it gives for that is far too
         // long: a real one says 3.6 s and needs 0.3 to 0.7.
-        minFeelMs: 0,
         frontKeys: true,
       };
     },

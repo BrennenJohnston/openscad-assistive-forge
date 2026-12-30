@@ -27,7 +27,7 @@ describe('the table', () => {
   it('has the dots of liblouis for every letter', () => {
     expect(Object.keys(LETTERS)).toHaveLength(26);
     const letters = COMMANDS.filter(({ letter }) => letter);
-    expect(letters.map(({ letter }) => letter).join('')).toBe('udhrfgowzt');
+    expect(letters.map(({ letter }) => letter).join('')).toBe('udrfgowzt');
     letters.forEach(({ letter, dots }) => expect([letter, dots]).toEqual([letter, LETTERS[letter]]));
   });
 
@@ -75,7 +75,7 @@ describe('keys that are pressed together', () => {
 
   it('are no command when they mean nothing, and leave nothing behind', () => {
     const { ran, play } = chords();
-    play('space', '', 'dot1 space', '', 'dot7', '', 'dot1 dot2 dot3 dot4 dot5 dot6', '', 'zoomIn zoomOut', '');
+    play('dot8', '', 'dot1 space', '', 'dot7', '', 'dot1 dot2 dot3 dot4 dot5 dot6', '', 'zoomIn zoomOut', '');
     expect(ran).toEqual([null, null, null, null, null]);
     play('dot1', '');
     expect(ran.at(-1)).toBe('previous');
@@ -94,6 +94,12 @@ describe('keys that are pressed together', () => {
     expect(ran).toEqual(own.map(({ id }) => id));
   });
 
+  it('show one shape or all of them with the space bar, but not when it is held with a dot', () => {
+    const { ran, play } = chords();
+    play('space', '', 'space', 'space dot4', 'dot4', '');
+    expect(ran).toEqual(['only', null]);
+  });
+
   describe('on a Dot Pad', () => {
     /** Its six keys from left to right, by the dots that they stand for. */
     const [PAN_LEFT, F1, F2, F3, F4, PAN_RIGHT] = ['dot3', 'dot2', 'dot1', 'dot4', 'dot5', 'dot6'];
@@ -104,12 +110,13 @@ describe('keys that are pressed together', () => {
       ['out', F1],
       ['in', F4],
       ['toggle', F2],
-      ['overview', F3],
+      ['only', F3],
+      ['overview', PAN_LEFT, F2, F4],
       ['left', PAN_LEFT, F1],
       ['right', F4, PAN_RIGHT],
       ['up', F1, F2],
       ['down', F3, F4],
-    ])('%s is %s %s', (id, ...keys) => {
+    ])('%s is %s %s %s', (id, ...keys) => {
       const { ran, play } = chords({ frontKeys: true });
       play(keys.join(' '), '');
       expect(ran).toEqual([id]);
@@ -124,7 +131,8 @@ describe('keys that are pressed together', () => {
 
     it('every command that a braille keyboard has can be reached, by the keys that are listed', () => {
       const listed = keysOnPad();
-      expect(listed.map(({ id }) => id).sort()).toEqual(COMMANDS.filter(({ dots }) => dots).map(({ id }) => id).sort());
+      const byDots = COMMANDS.filter(({ dots }) => dots).map(({ id }) => id);
+      expect(listed.map(({ id }) => id).sort()).toEqual([...byDots, 'only'].sort());
       const { ran, play } = chords({ frontKeys: true });
       listed.forEach((row) => play(keysOf(row).join(' '), ''));
       expect(ran).toEqual(listed.map(({ id }) => id));

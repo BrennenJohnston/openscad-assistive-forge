@@ -1,8 +1,7 @@
 /**
  * The page's one connection to a braille dot display, against a display that
  * writes down what it was sent and when. Pins are slow and a hand waits for each
- * picture, so what counts is the order, the time between two pictures, and that a
- * shape that is On is never left down.
+ * picture, so what counts is the order, and that no picture is sent for nothing.
  *
  * @license GPL-3.0-or-later
  */
@@ -13,25 +12,16 @@ import { createOnScreen } from '../../src/js/dot-display/on-screen.js';
 
 const GRID = { cols: 4, rows: 2, lineCells: 3, lineInPicture: false };
 
-// Shapes that are On. Each is down in its own `other`, and has a mark of its own.
+/** Some pictures, by the names that the tests give them. */
 const PINS = {
   blank: [0, 0, 0, 0, 0, 0, 0, 0],
   rest: [1, 1, 0, 0, 0, 0, 1, 1],
   other: [0, 0, 0, 0, 0, 0, 1, 1],
   mark: [1, 1, 1, 0, 0, 0, 1, 1],
-  other2: [1, 1, 0, 0, 0, 0, 0, 0],
   mark2: [1, 1, 0, 0, 0, 1, 1, 1],
-  other3: [1, 0, 0, 0, 0, 0, 1, 1],
 };
 const picture = (name) => ({ pins: Uint8Array.from(PINS[name]) });
 const nameOf = ({ pins }) => Object.keys(PINS).find((name) => PINS[name].join() === pins.join());
-const turning = (times, { other = 'other', mark = 'mark' } = {}) => ({
-  rest: picture('rest'),
-  other: picture(other),
-  mark: mark && picture(mark),
-  times,
-});
-
 /** Lets time pass, and every promise with it. */
 const run = (ms) => vi.advanceTimersByTimeAsync(ms);
 const A_WHILE = 120_000;
@@ -52,28 +42,21 @@ const fromNow = (display) => {
   display.lined.length = 0;
 };
 
-/** Another tab over the page, or the page again. */
-const seePage = (isSeen) => {
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(!isSeen);
-  document.dispatchEvent(new Event('visibilitychange'));
-};
-
 /** A display whose pins need `takes` ms to move. A line of its own is there in 100 ms. */
-function pretendDisplay({ pulses = Infinity, takes = 1000, minFeelMs = 0, lineInPicture = false } = {}) {
+function pretendDisplay({ takes = 1000, lineInPicture = false } = {}) {
   const hears = {};
   const sent = [];
   const lined = [];
   let before = null;
   return {
     name: 'Pretend',
-    pulses,
     hears,
     /** Each picture as "ms name", with "whole" when every pin was asked for. */
     sent,
     /** The same with the cells of its line: "ms name 123". */
     lined,
     last: () => sent.at(-1)?.split(' ')[1],
-    open: vi.fn(async () => ({ ...GRID, minFeelMs, lineInPicture })),
+    open: vi.fn(async () => ({ ...GRID, lineInPicture })),
     send: vi.fn(async (frame, { whole }) => {
       const now = `${Date.now() - start} ${nameOf(frame)}`;
       sent.push(whole ? `${now} whole` : now);
@@ -119,15 +102,14 @@ const statesOf = (session) => {
 describe('connecting a display', () => {
   it('opens it in the same turn as the press, and is ready with its facts', async () => {
     const session = createSession();
-    const display = pretendDisplay({ pulses: 3, minFeelMs: 700 });
+    const display = pretendDisplay();
     const states = statesOf(session);
-    const facts = { ...GRID, minFeelMs: 700 };
     const opened = session.connect(display);
     // The browser shows its list only just after a press.
     expect(display.open).toHaveBeenCalledTimes(1);
     expect(session.state).toMatchObject({ status: 'connecting', name: 'Pretend' });
-    expect(await opened).toEqual(facts);
-    expect(session.state).toEqual({ status: 'ready', name: 'Pretend', facts, pulses: 3, holding: false, moving: false, reason: null });
+    expect(await opened).toEqual(GRID);
+    expect(session.state).toEqual({ status: 'ready', name: 'Pretend', facts: GRID, reason: null });
     expect(states).toEqual(['connecting', 'ready']);
   });
 
@@ -269,23 +251,22 @@ describe('which picture goes next', () => {
 
   it('draws for the editor that attached last, and for no other', async () => {
     const { session, display, editor } = await connected();
-    editor.pulse(turning(Infinity));
-    await run(1000);
+    editor.show(picture('other'), { wait: true });
+    await run(300);
     const second = session.attach();
     await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other']);
+    expect(display.sent).toEqual([]);
 
-    second.show(picture('rest'));
+    second.show(picture('mark'));
     await run(2000);
     fromNow(display);
-    editor.show(picture('mark'));
-    editor.pulse(turning(3));
+    editor.show(picture('other'));
     editor.detach();
     await run(A_WHILE);
     expect(display.sent).toEqual([]);
 
     second.detach();
-    second.show(picture('mark'));
+    second.show(picture('rest'));
     await run(A_WHILE);
     expect(display.sent).toEqual([`${A_WHILE + 400} blank whole`]);
     expect([...display.send.mock.lastCall[0].line]).toEqual([]);
@@ -294,16 +275,16 @@ describe('which picture goes next', () => {
 
   it('leaves the pins standing while an editor is built anew', async () => {
     const { session, display, editor } = await connected();
-    editor.pulse(turning(Infinity));
-    await run(3000);
     editor.detach();
     await run(399);
     const next = session.attach();
     await run(1000);
     next.show(picture('rest'));
-    next.pulse(turning(1));
+    await run(1000);
+    expect(display.sent).toEqual([]);
+    next.show(picture('mark'));
     await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '4399 rest', '7399 other', '10399 rest', '13399 mark']);
+    expect(display.sent).toEqual(['2399 mark']);
   });
 
   it('sends the present picture whole when pins stand wrong', async () => {
@@ -356,54 +337,38 @@ describe('the line of braille', () => {
   it('is sent by itself when it is new, and stays under every picture', async () => {
     const { display, editor } = await connected();
     editor.write(cells(1, 2, 3));
-    editor.pulse(turning(1));
+    for (const name of ['other', 'mark']) {
+      await run(1000);
+      editor.show(picture(name));
+    }
     await run(A_WHILE);
-    expect(display.lined).toEqual(['0 rest 123', '400 other 123', '3400 rest 123', '6400 mark 123']);
-    expect(display.sent).toEqual(['0 rest', '400 other', '3400 rest', '6400 mark']);
+    expect(display.lined).toEqual(['0 rest 123', '1000 other 123', '2000 mark 123']);
+    expect(display.sent).toEqual(['0 rest', '1000 other', '2000 mark']);
     // The same cells again are no news.
     editor.write(cells(1, 2, 3));
     await run(A_WHILE);
-    expect(display.sent).toHaveLength(4);
+    expect(display.sent).toHaveLength(3);
     editor.write(cells(1, 2, 7));
     await run(A_WHILE);
-    expect(display.lined.at(-1)).toBe(`${2 * A_WHILE} mark 127`);
-  });
-
-  it('does not take a pulse out of time', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(1));
-    // The shape has been down for a second when the line comes, and stays so for another one.
-    await run(2400);
-    editor.write(cells(4));
-    await run(A_WHILE);
-    expect(display.lined).toEqual(['400 other', '2400 other 4', '3400 rest 4', '6400 mark 4']);
-  });
-
-  it('holds up a beat only as long as it takes itself', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(1));
-    await run(3350);
-    editor.write(cells(4));
-    await run(A_WHILE);
-    expect(display.lined).toEqual(['400 other', '3350 other 4', '3450 rest 4', '6450 mark 4']);
+    expect(display.lined.at(-1)).toBe(`${2 * A_WHILE + 2000} mark 127`);
   });
 
   it('goes with the next picture where it is drawn with the pins, because each one moves them all', async () => {
     const { display, editor } = await connected({ lineInPicture: true });
-    editor.pulse(turning(1));
+    editor.show(picture('other'));
     editor.write(cells(1));
-    await run(1000);
-    // While pins move, and then while they are felt.
+    await run(500);
+    // It is new while pins move. When they have stopped, a picture waits for quiet.
     editor.write(cells(2));
-    await run(4000);
-    editor.write(cells(3));
-    await run(5000);
-    expect(display.lined).toEqual(['400 other 1', '3400 rest 2', '6400 mark 3']);
-    // With no picture to come, the one that is there goes once more.
-    editor.write(cells(4));
+    await run(300);
+    editor.show(picture('mark'), { wait: true });
     await run(A_WHILE);
-    expect(display.lined.slice(3)).toEqual(['10000 mark 4']);
-    expect(display.sent.at(-1)).toBe('10000 mark');
+    expect(display.lined).toEqual(['0 other 1', '1200 mark 2']);
+    // With no picture to come, the one that is there goes once more.
+    editor.write(cells(3));
+    await run(A_WHILE);
+    expect(display.lined.slice(2)).toEqual([`${A_WHILE + 800} mark 3`]);
+    expect(display.sent.at(-1)).toBe(`${A_WHILE + 800} mark`);
   });
 
   it('goes with a picture that waits for quiet, too', async () => {
@@ -605,260 +570,6 @@ describe('the line of braille', () => {
   });
 });
 
-describe('the pulse', () => {
-  it('begins when a picture that was shown just before has been felt, also one that stood there', async () => {
-    const { display, editor } = await connected();
-    editor.show(picture('rest'));
-    editor.pulse(turning(1));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['2000 other', '5000 rest', '8000 mark']);
-  });
-
-  it('goes down and up as often as it was asked, and ends on the mark', async () => {
-    const { session, display, editor } = await connected();
-    const moving = [];
-    session.subscribe((state) => moving.push(`${Date.now() - start} ${state.moving}`));
-    editor.pulse(turning(3));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '6400 other', '9400 rest', '12400 other', '15400 rest', '18400 mark']);
-    expect(moving).toEqual(['400 true', '18400 false']);
-  });
-
-  it('ends on the true picture when it has no mark', async () => {
-    const { session, display, editor } = await connected();
-    editor.pulse(turning(1, { mark: null }));
-    await run(4399);
-    expect(session.state.moving).toBe(true);
-    await run(1);
-    expect(session.state.moving).toBe(false);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest']);
-  });
-
-  it('goes on for ever on a display that can, until something else is asked for', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(Infinity));
-    await run(3_000_000);
-    expect(display.sent).toHaveLength(1000);
-    expect(display.last()).toBe('rest');
-    editor.show(picture('mark'));
-    await run(A_WHILE);
-    expect(display.sent.at(-1)).toBe('3000000 mark');
-  });
-
-  it('leaves each picture for the time to feel, or for longer when the display asks', async () => {
-    const quick = await connected({ takes: 100 });
-    quick.session.setFeel(3000);
-    quick.editor.pulse(turning(1));
-    await run(A_WHILE);
-    expect(quick.display.sent).toEqual(['400 other', '3500 rest', '6600 mark']);
-
-    const slow = await connected({ takes: 100, minFeelMs: 5000 });
-    slow.session.setFeel(3000);
-    slow.editor.pulse(turning(1));
-    await run(A_WHILE);
-    expect(slow.display.sent).toEqual(['400 other', '5500 rest', '10600 mark']);
-  });
-
-  it('starts for the last of several shapes, and only for that one', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(3));
-    // The next one waits behind the first, and never goes.
-    await run(500);
-    editor.pulse(turning(3, { other: 'other3' }));
-    await run(450);
-    for (let k = 0; k < 4; k++) {
-      editor.pulse(turning(1, { other: 'other2', mark: 'mark2' }));
-      await run(200);
-    }
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '1950 other2', '4950 rest', '7950 mark2']);
-  });
-
-  it('starts for a new shape 400 ms after the person came to it, whatever was on its way', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(3));
-    await run(1200);
-    editor.pulse(turning(1, { other: 'other2', mark: 'mark2' }));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '1600 other2', '4600 rest', '7600 mark2']);
-  });
-
-  it('lets a picture that was just shown be felt first', async () => {
-    const { display, editor } = await connected({ present: 'blank' });
-    editor.show(picture('rest'));
-    editor.pulse(turning(1));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['0 rest', '3000 other', '6000 rest', '9000 mark']);
-
-    fromNow(display);
-    editor.show(picture('rest'), { wait: true });
-    editor.pulse(turning(1));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 rest', '3400 other', '6400 rest', '9400 mark']);
-
-    fromNow(display);
-    editor.show(picture('blank'), { twice: true });
-    editor.pulse(turning(1, { mark: null }));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['0 blank', '1000 blank whole', '4000 other', '7000 rest']);
-  });
-
-  it('goes on after pins were sent again, when those were felt too', async () => {
-    const { session, display, editor } = await connected({ takes: 1500 });
-    editor.pulse(turning(1));
-    await run(3000);
-    // The next picture is due while this one is still moving.
-    session.redraw();
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3000 other whole', '6500 rest', '10000 mark']);
-  });
-
-  it('can be held still on its mark, and let go again', async () => {
-    const { session, display, editor } = await connected();
-    editor.pulse(turning(Infinity));
-    await run(2000);
-    session.hold(true);
-    await run(A_WHILE);
-    // Again with every pin, in case a hand held one back.
-    expect(display.sent).toEqual(['400 other', '2000 mark', '3000 mark whole']);
-    expect(session.state).toMatchObject({ holding: true, moving: false });
-
-    // Another shape is marked, and does not move.
-    fromNow(display);
-    editor.pulse(turning(Infinity, { other: 'other2', mark: 'mark2' }));
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 mark2']);
-
-    fromNow(display);
-    session.moveAgain();
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other2', '3400 rest', '6400 mark2']);
-
-    fromNow(display);
-    session.hold(false);
-    await run(8000);
-    expect(display.sent).toEqual(['400 other2', '3400 rest', '6400 other2']);
-    expect(session.state).toMatchObject({ holding: false, moving: true });
-  });
-
-  it.each([
-    [false, ['0 mark', '1000 mark whole']],
-    [true, ['0 mark']],
-  ])('is held at once, even before the picture that was shown, with the line in the picture: %s', async (lineInPicture, sent) => {
-    const { session, display, editor } = await connected({ present: 'blank', lineInPicture });
-    editor.show(picture('rest'), { wait: true });
-    editor.pulse(turning(Infinity));
-    session.hold(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(sent);
-  });
-
-  it('is held with one picture on a display that moves all its pins for each', async () => {
-    const { session, display, editor } = await connected({ lineInPicture: true });
-    editor.pulse(turning(Infinity));
-    await run(2000);
-    session.hold(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '2000 mark']);
-  });
-
-  it('can be played again, but not once something was shown after it', async () => {
-    const { session, display, editor } = await connected();
-    editor.pulse(turning(1));
-    await run(A_WHILE);
-    fromNow(display);
-    session.moveAgain();
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '6400 mark']);
-
-    editor.show(picture('other2'));
-    await run(5000);
-    fromNow(display);
-    const holding = [];
-    const stop = session.subscribe((state) => holding.push(state.holding));
-    session.moveAgain();
-    session.hold(true);
-    session.hold(false);
-    stop();
-    session.hold(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual([]);
-    expect(holding).toEqual([true, false]);
-  });
-
-  it('waits on its mark while the page is out of sight, and then starts anew', async () => {
-    const { display, editor } = await connected();
-    editor.pulse(turning(3));
-    await run(4000);
-    seePage(false);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '4400 mark', '5400 mark whole']);
-
-    fromNow(display);
-    seePage(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '6400 other', '9400 rest', '12400 other', '15400 rest', '18400 mark']);
-
-    // It had ended by itself, so nothing is owed.
-    fromNow(display);
-    seePage(false);
-    seePage(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual([]);
-  });
-
-  it('is not played for a page out of sight, but its mark is there', async () => {
-    const { session, display, editor } = await connected();
-    seePage(false);
-    editor.pulse(turning(1));
-    await run(A_WHILE);
-    // A key on the display can ask for it, and changes nothing.
-    session.moveAgain();
-    await run(A_WHILE);
-    session.hold(true);
-    session.moveAgain();
-    await run(A_WHILE);
-    session.hold(false);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 mark']);
-    fromNow(display);
-    seePage(true);
-    await run(A_WHILE);
-    expect(display.sent).toEqual(['400 other', '3400 rest', '6400 mark']);
-  });
-
-  const ENDINGS = {
-    'by itself': [() => {}, 'mark'],
-    'when Off is chosen': [({ editor }) => editor.show(picture('other2'), { twice: true }), 'other2'],
-    'when the view moves': [({ editor }) => editor.show(picture('rest'), { wait: true }), 'rest'],
-    'for another shape': [({ editor }) => editor.pulse(turning(1, { other: 'other2', mark: 'mark2' })), 'mark2'],
-    'when it is held': [({ session }) => session.hold(true), 'mark'],
-    'when it is played again': [({ session }) => session.moveAgain(), 'mark'],
-    'behind another tab': [() => seePage(false), 'mark'],
-    'for another editor': [({ session }) => session.attach().show(picture('rest')), 'rest'],
-    'with its editor': [({ editor }) => editor.detach(), 'blank'],
-    'with the page': [() => window.dispatchEvent(new Event('pagehide')), 'blank'],
-    'when the display is disconnected': [({ session }) => session.disconnect(), 'blank'],
-    'after the link was lost and is back': [({ display }) => display.hears.lost(), 'mark'],
-  };
-  // Each one while the pins go down, just after that, and shortly before they go up.
-  const MOMENTS = [900, 1500, 2900].flatMap((moment) => [[moment, 'mark'], [moment, null]]);
-  it.each(Object.entries(ENDINGS))('never ends with the shape down: %s', async (_, [end, last]) => {
-    for (const [moment, mark] of MOMENTS) {
-      const all = await connected();
-      all.editor.pulse(turning(3, { mark }));
-      await run(moment);
-      expect(all.display.last()).toBe('other');
-      end(all);
-      await run(A_WHILE);
-      expect(all.display.last()).toBe(last === 'mark' && !mark ? 'rest' : last);
-      expect(all.session.state.moving).toBe(false);
-      vi.restoreAllMocks();
-    }
-  });
-});
-
 describe('a display that does not answer', () => {
   it('is tried once more, and nobody has to know', async () => {
     const { session, display, editor } = await connected();
@@ -876,13 +587,12 @@ describe('a display that does not answer', () => {
   it('is opened again, and gets the present picture whole', async () => {
     const { session, display, editor } = await connected();
     const states = statesOf(session);
-    editor.pulse(turning(1));
-    await run(1000);
     display.send.mockImplementationOnce(fails()).mockImplementationOnce(fails());
     display.open.mockRejectedValueOnce(new Error('not yet'));
+    editor.show(picture('mark'));
     await run(A_WHILE);
-    // Two tries, each after 400 ms, and then the pulse goes on where it was.
-    expect(display.sent).toEqual(['400 other', '4200 rest whole', '7200 mark']);
+    // Two tries, each after 400 ms.
+    expect(display.sent).toEqual(['800 mark whole']);
     expect(display.open.mock.calls).toEqual([[], [{ again: true }], [{ again: true }]]);
     expect(states).toEqual(['lost', 'ready']);
   });
@@ -906,12 +616,11 @@ describe('a display that does not answer', () => {
   });
 
   it('is given up after three tries, and the reason is known', async () => {
-    const { session, display, editor } = await connected();
+    const { session, display } = await connected();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const states = statesOf(session);
     const reason = new Error('out of reach');
     display.open.mockRejectedValue(reason);
-    editor.pulse(turning(Infinity));
     display.hears.lost();
     await run(1199);
     expect(display.open).toHaveBeenCalledTimes(3);
@@ -921,11 +630,11 @@ describe('a display that does not answer', () => {
     expect(display.close).toHaveBeenCalledTimes(1);
     expect(display.sent).toEqual([]);
     expect(states).toEqual(['lost', 'off, gave-up']);
-    expect(session.state).toMatchObject({ facts: null, pulses: 0, moving: false, name: 'Pretend' });
+    expect(session.state).toMatchObject({ facts: null, name: 'Pretend' });
     expect(logged.mock.calls).toEqual([['[DotDisplay] The display did not come back:', reason]]);
 
     // Connected again it is as good as new, even if it is lost again at once.
-    display.open.mockResolvedValue({ ...GRID, minFeelMs: 0 });
+    display.open.mockResolvedValue(GRID);
     await session.connect(display);
     expect(session.state).toMatchObject({ status: 'ready', reason: null });
     display.hears.lost();
@@ -963,7 +672,6 @@ describe('disconnecting', () => {
     // An editor that is built anew, and the same press again, change nothing.
     const next = session.attach();
     next.show(picture('rest'));
-    next.pulse(turning(3));
     await run(1000);
     session.disconnect();
     await run(499);
@@ -973,7 +681,7 @@ describe('disconnecting', () => {
     expect(display.sent).toEqual(['0 mark', '1000 blank whole', '2000 closed']);
     expect([...display.send.mock.lastCall[0].line]).toEqual([]);
     expect(states).toEqual(['off']);
-    expect(session.state).toMatchObject({ facts: null, pulses: 0, reason: null });
+    expect(session.state).toMatchObject({ facts: null, reason: null });
   });
 
   it('is done at once with no display', async () => {
@@ -1034,17 +742,16 @@ describe('the copy on screen', () => {
   /** A copy that writes down what it draws. */
   const copyInWords = (copy = createOnScreen({ host: host() })) => {
     const drawn = [];
-    const draw = (frame, how) => {
+    const draw = (frame, facts) => {
       drawn.push(`${Date.now() - start} ${nameOf(frame) || 'large'}`);
-      copy.draw(frame, how);
+      copy.draw(frame, facts);
     };
     return { ...copy, draw, drawn };
   };
 
   it('is two paths of dots, for the eyes alone', () => {
     const box = host();
-    // Both halves of a pulse are drawn for whoever has not asked for less motion.
-    createOnScreen({ host: box }).draw(picture('rest'), { ...GRID, beat: true });
+    createOnScreen({ host: box }).draw(picture('rest'), GRID);
     const [svg] = box.children;
     expect(svg.getAttribute('class')).toBe('dot-display-pins');
     expect(svg.getAttribute('aria-hidden')).toBe('true');
@@ -1061,43 +768,39 @@ describe('the copy on screen', () => {
     editor.show(picture('rest'));
     const copy = copyInWords();
     const stop = session.copyTo(copy);
-    expect(session.state).toMatchObject({
-      status: 'off',
-      facts: { cols: 60, rows: 40, lineCells: 20, lineInPicture: false, minFeelMs: 0 },
-      pulses: Infinity,
-    });
+    expect(session.state).toMatchObject({ status: 'off', facts: { cols: 60, rows: 40, lineCells: 20, lineInPicture: false } });
     editor.show(picture('rest'));
-    editor.pulse(turning(Infinity));
-    await run(5000);
-    expect(copy.drawn).toEqual(['0 rest', '2000 other', '4000 rest']);
-    editor.pulse(turning(1));
+    await run(1000);
+    editor.show(picture('other'));
     await run(A_WHILE);
-    expect(copy.drawn.slice(3)).toEqual(['5400 other', '7400 rest', '9400 mark']);
-    expect(session.state.moving).toBe(false);
+    expect(copy.drawn).toEqual(['0 rest', '1000 other']);
 
     stop();
-    expect(session.state).toMatchObject({ facts: null, pulses: 0 });
-    editor.pulse(turning(1));
+    expect(session.state.facts).toBe(null);
+    editor.show(picture('mark'));
     await run(A_WHILE);
-    expect(copy.drawn).toHaveLength(6);
+    expect(copy.drawn).toHaveLength(2);
   });
 
   it('shows what the display shows, and takes over when that is disconnected', async () => {
-    const { session, display, editor } = await connected({ pulses: 3 });
+    const { session, display, editor } = await connected();
     session.copyTo(copyInWords())();
     const copy = copyInWords();
     session.copyTo(copy);
-    editor.pulse(turning(1));
+    editor.show(picture('other'));
+    await run(2000);
+    editor.show(picture('mark2'));
     await run(A_WHILE);
+    expect(display.sent).toEqual(['0 other', '2000 mark2']);
     expect(copy.drawn).toEqual(['0 rest', ...display.sent]);
-    expect(session.state).toMatchObject({ facts: GRID, pulses: 3 });
+    expect(session.state.facts).toEqual(GRID);
 
     session.disconnect();
     await run(A_WHILE);
-    expect(session.state).toMatchObject({ status: 'off', facts: { cols: 60, rows: 40 }, pulses: Infinity });
+    expect(session.state).toMatchObject({ status: 'off', facts: { cols: 60, rows: 40 } });
     editor.show(picture('mark'));
     await run(A_WHILE);
-    expect(copy.drawn.at(-1)).toBe(`${2 * A_WHILE} mark`);
+    expect(copy.drawn.at(-1)).toBe(`${2 * A_WHILE + 2000} mark`);
   });
 
   it('gives way to a display, which gets every picture anew', async () => {
@@ -1125,23 +828,5 @@ describe('the copy on screen', () => {
     session.attach().show(picture('rest'));
     await run(1000);
     expect([first.drawn, second.drawn]).toEqual([[], ['0 rest']]);
-  });
-
-  it('holds still for a person who asks for less motion, and the pins do not', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: query === '(prefers-reduced-motion: reduce)' }));
-    // Another shape has its mark, from the pulse before.
-    const { session, display, editor } = await connected({ present: 'mark2' });
-    const box = host();
-    session.copyTo(createOnScreen({ host: box }));
-    const upIn = (name) => PINS[name].map((pin, at) => (pin ? `M${(at % 4) + 0.5} ${Math.floor(at / 4) + 0.5}h0` : '')).join('');
-    const seen = [];
-    editor.pulse(turning(2));
-    for (let k = 0; k < 40; k++) {
-      const now = Object.keys(PINS).find((name) => upIn(name) === pathsOf(box)[1]);
-      if (seen.at(-1) !== now) seen.push(now);
-      await run(500);
-    }
-    expect(display.sent).toEqual(['400 other', '3400 rest', '6400 other', '9400 rest', '12400 mark']);
-    expect(seen).toEqual(['mark2', 'rest', 'mark']);
   });
 });

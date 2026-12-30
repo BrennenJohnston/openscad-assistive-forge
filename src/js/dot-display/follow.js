@@ -1,16 +1,16 @@
 /**
  * What a person does in the drawing editor, turned into what they feel: which
- * picture goes to the pins, which shape moves on them, and what is said about it.
+ * picture goes to the pins, and what is said about it.
  *
- * The shape that moves is the one the next change would reach: the row the person
- * went to last, or every selected row when that row is one of them. It stays so
- * while they use the display's own buttons, because leaving the list changes nothing.
+ * The pins show every shape, or only the one that the next change would reach: the row
+ * the person went to last, or every selected row when that row is one of them. One key
+ * goes from the one to the other in the same place, and nothing moves by itself.
  *
  * The screen and the pins share one view, so that a person who looks on sees the same
  * place. With a display connected, the keys and buttons that move it go by the pins,
- * and the shape the person is on is not lost: a zoom is about it, and coming to it
- * brings it into view. navigation.js has the arithmetic. A mouse and fingers move the
- * picture as ever.
+ * and a zoom is about the shape the person is on, if that is in view. Nothing else moves
+ * the view: of a shape that is out of it they are told where it is. navigation.js has
+ * the arithmetic. A mouse and fingers move the picture as ever.
  *
  * The pins show the outlines of all shapes, or what is solid at one height. Another
  * height leaves the place as it is.
@@ -46,13 +46,8 @@ import { pinWindow, viewOfWindow } from './pins.js';
 const GATHER = 100;
 /** A move is told when no other has come for this long: people press several in a row. */
 const SETTLE = 400;
-/** How often a shape that is Off is raised, for a person who comes to it. */
-const RAISES = 3;
-/**
- * How the shape is marked when the pins rest: among outlines, and in a height, where
- * shapes are filled. Both are a first choice, because no hand has felt them yet.
- */
-const MARKS = { outlines: 'filled', height: 'outline' };
+/** What a shape is that is Off, as the shape list has it. */
+const OFF = 'ignore';
 /** What the pins look at when there is neither a view box nor a shape. */
 const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
 /** The ways a pan goes, across and down. */
@@ -72,15 +67,8 @@ const HAIR = 1e-6;
 /** A line of braille that nothing has been written on, for a person who is on no shape. */
 const NO_LINE = { parts: null, at: 0, name: null };
 
-/** A shape that is Off has no mark, so there can be none to compare. */
 const isSamePicture = (a, b) =>
   a === b || !!a?.every((pin, at) => pin === b?.[at]);
-
-/** The pictures of a plan: the true one, and those that point out the targets in it. */
-const IN_PLAN = ['rest', 'other', 'mark'];
-
-const isSamePlan = (a, b) =>
-  IN_PLAN.every((name) => isSamePicture(a[name], b[name]));
 
 const frame = (pins) => pins && { pins };
 
@@ -116,6 +104,8 @@ const joined = (...sentences) => sentences.filter(Boolean).join(' ') || null;
  * @param {'all'|number} [parts.show] - The height to begin with
  * @param {(heights: Map, show: 'all'|number) => void} [parts.onHeights] - Hears which
  *   heights the drawing has, by their names, and which one shows
+ * @param {boolean} [parts.alone] - Whether only the person's shape is to show
+ * @param {(alone: boolean) => void} [parts.onAlone] - Hears when that changes
  */
 export function createFollower({
   workspace,
@@ -127,6 +117,8 @@ export function createFollower({
   undo,
   show = 'all',
   onHeights = () => {},
+  alone = false,
+  onAlone = () => {},
 }) {
   // The keys that are down count for the display they are on, and not for the next one.
   let { facts } = session.state;
@@ -155,7 +147,6 @@ export function createFollower({
   // For a finger on the pins, which can show what was asked for a while ago: the newest
   // plans, back to the one whose picture stands there.
   let plans = [];
-  let wasAllSelected = false;
   let wasCrowded = false;
   // While the overview shows, the view to go back to: {view, win, natural}.
   let kept = null;
@@ -165,9 +156,9 @@ export function createFollower({
 
   // What has come since the last picture:
   //   isChange   what there is to show is another thing now, and that does not wait
-  //   isLanding  a person came to a shape, or to several that they selected
-  //   isUntold   and has not been told that it is not at this height
-  //   isComing   they came to one, and it has to be in view
+  //   isUntold   a person came to a shape, or to several that they selected, and has not
+  //              been told that it is not at this height, or out of view
+  //   isSet      it was several
   //   isBack     that has ended the overview, and has not been said
   let since = {};
   // A move that has not been told: {before, kind, isUntold}, the window before it, what
@@ -198,7 +189,7 @@ export function createFollower({
   function readState() {
     const state = workspace.pictureState();
     state.shapes.forEach(({ key, role }) => {
-      if (role !== 'ignore') lastRoles.set(key, role);
+      if (role !== OFF) lastRoles.set(key, role);
     });
     return state;
   }
@@ -225,8 +216,9 @@ export function createFollower({
 
   /**
    * The shapes as they are, with the numbers of those that have pins at this height, of
-   * those that stand up on them and of those that are to move, and the part of the
-   * drawing that shows. null when there is nothing to draw on. The person's shape is
+   * those that stand up there and of those that the next change would reach, and the part
+   * of the drawing that shows. `isAlone` says that only these are on the pins, and
+   * `standing` are those that are. null when there is nothing to draw on. The person's shape is
    * looked up all the same, so that it is the right one when a display is connected
    * later.
    */
@@ -243,11 +235,8 @@ export function createFollower({
     const isWhole = isSameWindow(win, whole);
     const shapeBox = box && shape ? pictures.boxOf(state, [shape.index]) : null;
     const { here, raised } = pictures.rowsAt(state, show);
-    // Then nothing is left that a moving shape could be told from.
-    const isAllSelected =
-      targets.length > 1 &&
-      raised.length > 0 &&
-      raised.every((row) => targets.includes(row));
+    // On no shape, there is none to show alone.
+    const isAlone = alone && targets.length > 0;
     return {
       state,
       show,
@@ -260,7 +249,8 @@ export function createFollower({
       here,
       raised,
       targets,
-      isAllSelected,
+      isAlone,
+      standing: isAlone ? targets : raised,
     };
   }
 
@@ -355,24 +345,22 @@ export function createFollower({
     return movedToShow(held, withSides(around), pin);
   }
 
-  /** Zoomed about the person's shape, or about the middle when they are on none. */
+  /** Zoomed about the person's shape, or about the middle when none of it is in view. */
   function zoomed(kind, scene) {
     const { box, shapeBox, win, whole } = scene;
     const most = whole.pinsPerUnit / PINCH_MIN_SHARE / win.pinsPerUnit;
     const factor =
       kind === 'in' ? Math.max(Math.min(ZOOM_STEP, most), 1) : 1 / ZOOM_STEP;
     const view = viewOfWindow(win);
-    let about = null;
-    if (shapeBox) {
-      // About the middle of a side that fits afterwards. The middle of one that does
-      // not can be empty ground, so there a part stays where the hand has just felt it.
-      const middle = middleOf(shapeBox);
-      const part = partIn(view, scene);
-      about = {
-        x: (shapeBox.w * factor <= view.w ? middle : part).x,
-        y: (shapeBox.h * factor <= view.h ? middle : part).y,
-      };
-    }
+    const part = shapeBox && partIn(view, scene);
+    if (!part?.isInView) return keptOnDrawing(zoomedView(view, factor), box);
+    // About the middle of a side that fits afterwards. The middle of one that does not
+    // can be empty ground, so there a part stays where the hand has just felt it.
+    const middle = middleOf(shapeBox);
+    const about = {
+      x: (shapeBox.w * factor <= view.w ? middle : part).x,
+      y: (shapeBox.h * factor <= view.h ? middle : part).y,
+    };
     const next = zoomedView(view, factor, about);
     return holding(keptOnDrawing(next, box), scene);
   }
@@ -398,22 +386,6 @@ export function createFollower({
     return isFar ? wholeView(scene) : orWhole(view, scene);
   }
 
-  /**
-   * Brings the shape that a person came to into view. False when it is there, and for
-   * one that does not fit when a part of it is there.
-   */
-  function bringIn(scene) {
-    const { shapeBox } = scene;
-    if (!hasDisplay() || !shapeBox) return false;
-    const view = viewOfWindow(scene.win);
-    const doesFit = shapeBox.w <= view.w && shapeBox.h <= view.h;
-    if (!doesFit && partIn(view, scene).isInView) return false;
-    const next = holding(view, scene);
-    if (next === view) return false;
-    moveTo(orWhole(next, scene));
-    return true;
-  }
-
   /** How close the view is, against the whole drawing. */
   function zoomOf({ win, whole, isWhole }) {
     if (isWhole) return words.whole;
@@ -423,8 +395,8 @@ export function createFollower({
   }
 
   /** The sides past which there is more that stands up, or null when nothing does. */
-  function sidesBeyond({ state, win, raised }) {
-    const box = pictures.boxOf(state, raised);
+  function sidesBeyond({ state, win, standing }) {
+    const box = pictures.boxOf(state, standing);
     if (!box) return null;
     const { x, y, w, h } = viewOfWindow(win);
     const hair = HAIR / win.pinsPerUnit;
@@ -473,35 +445,48 @@ export function createFollower({
     return null;
   }
 
-  /** What there is at the height that shows, with no shape pointed out. */
-  const pictureOf = (state, win) =>
-    show === 'all'
-      ? pictures.allShapes(state, win)
-      : pictures.oneHeight(state, show, win);
-
-  /** The true picture, and the two others that point out the targets in it. */
-  function planFor(scene) {
-    const { state, win, here, targets, isAllSelected } = scene;
-    const { rest, other, own } = pictures.pulsePair(state, show, targets, win);
-    if (isAllSelected)
-      return { scene, rest, other: rest, mark: null, times: 0, isOn: true };
-    const isOn = targets.some((row) => here.includes(row));
-    const kind = show === 'all' ? MARKS.outlines : MARKS.height;
-    const mark = isOn
-      ? pictures.restMark(state, show, targets, win, kind)
-      : null;
-    // Without a pin of its own to move, a shape gets its mark at once.
-    const canMove = own.some((pin) => pin);
-    const times = isOn ? session.state.pulses : RAISES;
-    return { scene, rest, other, mark, times: canMove ? times : 0, isOn };
+  /** Where the person's shape is when not one pin of some rows shows, or else null. */
+  function outOfView({ state, win, shape, shapeBox }, rows) {
+    if (!hasDisplay() || !shapeBox) return null;
+    const own = pictures.only(state, show, rows, win);
+    if (own.some((pin) => pin)) return null;
+    const { x, y, w, h } = viewOfWindow(win);
+    const part = pictures.closestPart(state, shape.index, win);
+    const isPast = {
+      left: part.x < x,
+      right: part.x > x + w,
+      above: part.y < y,
+      below: part.y > y + h,
+    };
+    return words.outOfView(Object.keys(isPast).filter((side) => isPast[side]));
   }
 
-  /** The newest plan with the picture that stands on the pins. */
+  /**
+   * What there is to say of the place of the shape that a person came to. It has just
+   * been named, so others that are selected with it do not count as in view.
+   */
+  const placeOf = (scene) =>
+    joined(
+      notHere(scene, scene.targets),
+      outOfView(scene, [scene.shape?.index])
+    );
+
+  /** The same of all that the next change would reach. */
+  const placeOfAll = (scene) =>
+    joined(notHere(scene, scene.targets), outOfView(scene, scene.targets));
+
+  /** What there is to feel: the person's shape alone, or all there is at the height. */
+  function pictureOf({ state, win, targets, isAlone }) {
+    if (isAlone) return pictures.only(state, show, targets, win);
+    return show === 'all'
+      ? pictures.allShapes(state, win)
+      : pictures.oneHeight(state, show, win);
+  }
+
+  /** The newest plan whose picture stands on the pins. */
   const planThere = () => {
     const there = pins.there();
-    const hasIt = (one) =>
-      IN_PLAN.some((name) => one[name] && isSamePicture(one[name], there));
-    return plans.find(hasIt);
+    return plans.find(({ rest }) => isSamePicture(rest, there));
   };
 
   /** Keeps a plan as the newest one, and forgets those that are over. */
@@ -509,45 +494,24 @@ export function createFollower({
     plans = [next, ...plans.slice(0, plans.indexOf(planThere()) + 1)];
   }
 
-  /**
-   * Shows what there is now, if it is not the same as before or if a person has just
-   * come to a shape. One that is Off is raised for them, and only then.
-   */
-  function draw(scene, { wait = false, twice = false, landing = false }) {
-    const next = planFor(scene);
+  /** Shows what there is now, if it is not the same as before. */
+  function draw(scene, { wait = false, twice = false } = {}) {
+    const rest = pictureOf(scene);
+    const next = { scene, rest };
     shown = scene.win;
-    // Otherwise in between, it is news again, even when nothing is said just now.
-    if (!scene.isAllSelected) wasAllSelected = false;
-    if (show === 'all' && !isCrowded(next.rest)) wasCrowded = false;
+    if (show === 'all' && !isCrowded(rest)) wasCrowded = false;
     keep(next);
-    if (plan && isSamePlan(next, plan) && !landing) return;
-    const moves = next.isOn || landing;
-    const isTrue = plan && isSamePicture(next.rest, plan.rest);
-    if (!isTrue || !moves) pins.show(frame(next.rest), { wait, twice });
-    if (moves) {
-      const { rest, other, mark, times } = next;
-      pins.pulse({
-        rest: frame(rest),
-        other: frame(other),
-        mark: frame(mark),
-        times,
-      });
-    }
+    if (!isSamePicture(rest, plan?.rest))
+      pins.show(frame(rest), { wait, twice });
     plan = next;
   }
 
   const isCrowded = (rest) => pictures.shareUp(rest) > CROWDED;
 
-  /** What is said once, and again only when it was otherwise in between. */
-  function newsOf({ isAllSelected }) {
-    const isNews = isAllSelected && !wasAllSelected;
-    wasAllSelected = isAllSelected;
-    return isNews ? words.allSelected : null;
-  }
-
   /**
-   * The same for outlines that are too close together. Only a move or a first look says
-   * it. In a height the shapes are filled, and a full picture is no crowd.
+   * That outlines are too close together, once, and again only when they were not in
+   * between. Only a move or a first look says it. In a height the shapes are filled, and
+   * a full picture is no crowd.
    */
   function crowdedNews(rest) {
     if (show !== 'all' || wasCrowded || !isCrowded(rest)) return null;
@@ -570,9 +534,9 @@ export function createFollower({
 
   /** Shows what there is, and says what came of it. */
   function catchUp() {
-    const { isChange, isLanding, isUntold, isComing, isBack } = since;
+    const { isChange, isUntold, isSet, isBack } = since;
     since = {};
-    let scene = look();
+    const scene = look();
     if (!scene) return;
     if (kept) {
       drawOverview(scene);
@@ -580,33 +544,24 @@ export function createFollower({
       return;
     }
     const isFirst = !shown && hasDisplay();
-    const isBroughtIn = isComing && bringIn(scene);
-    if (isBroughtIn) scene = look();
-    draw(scene, { wait: !isChange, landing: isLanding });
+    draw(scene, { wait: !isChange });
     if (moved) {
-      moved.isUntold ||= isUntold;
+      if (isUntold) Object.assign(moved, { isUntold, isSet });
       timer = setTimeout(tellMove, SETTLE - GATHER);
       return;
     }
-    const more = joined(
-      isUntold && notHere(scene, scene.targets),
-      newsOf(scene),
-      (isBroughtIn || isFirst) && crowdedNews(plan.rest)
+    tell(
+      isBack && words.returned,
+      isUntold && (isSet ? placeOfAll : placeOf)(scene),
+      isFirst && crowdedNews(plan.rest)
     );
-    if (isBroughtIn) {
-      const message = joined(words.movedTo(scene.shape.name), more);
-      say(message);
-      // The line begins with its name, as whenever a person comes to a shape.
-      unwritten = { ...unwritten, isNamed: true };
-      write(joined(words.movedToIt, more), message);
-    } else tell(isBack && words.returned, more);
   }
 
   /** What a mouse does is told only when the pins show something else after it. */
   function tellMove() {
     // Where am I may have told it by now.
     if (!moved) return;
-    const { before, kind, isStuck, isUntold } = moved;
+    const { before, kind, isStuck, isUntold, isSet } = moved;
     moved = null;
     const scene = look();
     if (!scene) return;
@@ -623,8 +578,7 @@ export function createFollower({
               stayed(scene, kind)
             )
           : joined(words.panned[kind], whereabouts(scene, isZoom))),
-      isUntold && notHere(scene, scene.targets),
-      newsOf(scene),
+      isUntold && (isSet ? placeOfAll : placeOf)(scene),
       isTold && crowdedNews(plan.rest)
     );
   }
@@ -644,12 +598,11 @@ export function createFollower({
 
   /** The whole drawing, with a dashed box round what showed before. */
   function drawOverview(scene) {
-    const { state, whole, isAllSelected } = scene;
-    const all = pictureOf(state, whole);
-    if (!isAllSelected) wasAllSelected = false;
+    const { whole } = scene;
+    const all = { ...scene, win: whole };
     plan = null;
-    const rest = pictures.withBox(all, whole, kept.win);
-    keep({ scene: { ...scene, win: whole }, rest });
+    const rest = pictures.withBox(pictureOf(all), whole, kept.win);
+    keep({ scene: all, rest });
     pins.show(frame(rest));
   }
 
@@ -666,9 +619,8 @@ export function createFollower({
 
   function endOverview() {
     if (!goBack()) return false;
-    const scene = look();
-    draw(scene, {});
-    tell(words.returned, newsOf(scene));
+    draw(look());
+    tell(words.returned);
     return true;
   }
 
@@ -685,7 +637,11 @@ export function createFollower({
     // Where a move went is no news to a person who has gone on.
     moved = null;
     soon();
-    tell(isBack && words.returned, heightNow(scene), newsOf(scene));
+    tell(
+      isBack && words.returned,
+      heightNow(scene),
+      scene.isAlone && placeOfAll(scene)
+    );
   }
 
   /** The next height up or down. At either end it is the same one, said again. */
@@ -739,16 +695,9 @@ export function createFollower({
     const under = planThere();
     // Below the picture is the line of braille.
     if (!under || pin.y >= facts.rows) return;
-    const { scene, isOn, rest, other, mark } = under;
-    const { state, win, targets } = scene;
-    const isThere = (picture) => isSamePicture(picture, pins.there());
-    const row = pictures.rowUnder(state, scene.show, pin, win, {
-      targets,
-      // One that is Off can have gone down since the finger was on it.
-      isRaised: !isOn && (isThere(other) || session.state.moving),
-      rest,
-      mark: isThere(mark) ? mark : null,
-    });
+    const { state, win, show: height, targets, isAlone } = under.scene;
+    const own = isAlone ? targets : null;
+    const row = pictures.rowUnder(state, height, pin, win, own);
     // Its row can have another number by now, or be gone.
     const { key } = state.shapes.find(({ index }) => index === row) ?? {};
     const { shapes } = workspace.pictureState();
@@ -784,9 +733,9 @@ export function createFollower({
     const { targets } = followed(shapes);
     const those = shapes.filter(({ index }) => targets.includes(index));
     if (!those.length) tell(words.noShape);
-    const isAnyUp = those.some(({ role }) => role !== 'ignore');
+    const isAnyUp = those.some(({ role }) => role !== OFF);
     const next = ({ key }) =>
-      isAnyUp ? 'ignore' : (lastRoles.get(key) ?? 'foreground');
+      isAnyUp ? OFF : (lastRoles.get(key) ?? 'foreground');
     const roles = new Set(those.map(next));
     for (const role of roles) {
       const rows = those.filter((shape) => next(shape) === role);
@@ -799,17 +748,6 @@ export function createFollower({
     }
     // On for some and Cut out for others is two changes, and one message.
     if (roles.size > 1) tell(words.asBefore(those.length));
-  }
-
-  /** Holds a shape that moves, and moves one that rests. */
-  function holdOrMove() {
-    if (session.state.moving) {
-      session.hold(true);
-      tell(words.holding);
-    } else {
-      session.hold(false);
-      follower.moveAgain();
-    }
   }
 
   /** What the keys of a display do, by the names in commands.js. */
@@ -830,7 +768,7 @@ export function createFollower({
     higher: () => follower.onPictureMove('higher'),
     lower: () => follower.onPictureMove('lower'),
     toggle,
-    hold: holdOrMove,
+    only: () => follower.switchShapes(),
     redraw() {
       session.redraw();
       tell(words.redrawn);
@@ -856,25 +794,23 @@ export function createFollower({
    * or ''. Gives what there is to say besides.
    */
   function change(rows, said) {
-    const { isComing, isBack } = since;
+    const { isUntold, isSet, isBack } = since;
     forget();
-    let scene = look();
+    const scene = look();
     if (!scene) return null;
-    // A click on another row's choice comes to that shape and changes it in one go.
-    const isBroughtIn = isComing && bringIn(scene);
-    if (isBroughtIn) scene = look();
-    const came = isBroughtIn ? words.movedToIt : isBack && words.returned;
-    const { state, win, here } = scene;
+    const { state, win, here, isAlone } = scene;
     const isOff = !rows.some((row) => here.includes(row));
     if (kept) drawOverview(scene);
     else draw(scene, { twice: isOff });
-    const news = newsOf(scene);
+    // The person's shape shows alone also when it is Off, so there it has not gone down.
     const isStillUp =
-      isOff && pictures.pulsePair(state, show, rows, win).stillUp > 0.5;
+      isOff && !isAlone && pictures.shareLeft(state, show, rows, win) > 0.5;
     const more = joined(
-      came,
+      isBack && words.returned,
       isOff && notHere(scene, rows),
-      isStillUp ? words.stillRaised : news
+      // A click on another row's choice comes to that shape and changes it in one go.
+      isUntold && !isSet && outOfView(scene, [scene.shape?.index]),
+      isStillUp && words.stillRaised
     );
     unwritten = { said, isNamed: !said };
     write(more);
@@ -891,14 +827,13 @@ export function createFollower({
     line = NO_LINE;
     unwritten = null;
     show = 'all';
+    alone = false;
+    onAlone(alone);
     plan = null;
     shown = null;
     moved = null;
-    if (hasDisplay()) {
-      // One that has just been connected is told all that is true of it.
-      wasAllSelected = false;
-      wasCrowded = false;
-    }
+    // One that has just been connected is told all that is true of it.
+    if (hasDisplay()) wasCrowded = false;
     since.isChange = true;
     soon();
   });
@@ -930,13 +865,11 @@ export function createFollower({
         if (isOwnMove) return null;
         // When a mouse moves the picture of the overview, that ends it.
         kept = null;
-        since.isComing = false;
         moved ??= { before: shown };
       }
       if (isArrival) {
         if (goBack()) since.isBack = true;
         anchor = { row: rows[0], key: null };
-        since.isComing = true;
         unwritten = { said: null, isNamed: true };
         // Where a move went is no news to a person who has gone on.
         moved = null;
@@ -949,10 +882,8 @@ export function createFollower({
       const isSet =
         reason === 'select' &&
         followed(workspace.pictureState().shapes).targets.length > 1;
-      if (isArrival || isSet) {
-        since.isLanding = true;
-        since.isUntold = reason !== 'walk';
-      }
+      if (isArrival || isSet)
+        Object.assign(since, { isUntold: reason !== 'walk', isSet });
       if (reason === 'rows') since.isChange = true;
       soon();
       // At once, before the row the person came to can get another number.
@@ -960,11 +891,7 @@ export function createFollower({
       if (reason !== 'walk' || !scene) return null;
       const { isBack } = since;
       since.isBack = false;
-      const more = joined(
-        bringIn(scene) ? words.movedToIt : isBack && words.returned,
-        notHere(scene, scene.targets),
-        newsOf(scene)
-      );
+      const more = joined(isBack && words.returned, placeOf(scene));
       unwritten.said = more;
       return more;
     },
@@ -999,7 +926,7 @@ export function createFollower({
       return view;
     },
 
-    /** Brings the person's shape to the middle, and moves it once more. */
+    /** Brings the person's shape to the middle. */
     goToShape() {
       if (goBack()) soon();
       const scene = look();
@@ -1024,12 +951,11 @@ export function createFollower({
       // The message names it.
       unwritten = null;
       const now = look();
-      draw(now, { landing: true });
+      draw(now);
       tell(
         words.movedTo(shape.name),
         notHere(now, [shape.index]),
         whereabouts(now, isZoomed(now.win, win)),
-        newsOf(now),
         crowdedNews(plan.rest)
       );
     },
@@ -1041,7 +967,7 @@ export function createFollower({
       if (!scene) return;
       if (scene.isWhole) {
         moved = null;
-        tell(words.whole, newsOf(scene));
+        tell(words.whole);
         return;
       }
       const { state, win } = scene;
@@ -1059,23 +985,32 @@ export function createFollower({
     setShow,
     stepShow,
 
-    /** Moves what the next change would reach once more. While held, it moves once. */
-    moveAgain() {
-      if (endOverview()) return;
+    /** Shows only the person's shape, or every shape again, in the same place. */
+    switchShapes() {
+      const isBack = goBack() || since.isBack;
+      const { targets } = look() ?? {};
+      if (!targets) return;
+      if (!alone && !targets.length) {
+        tell(isBack && words.returned, words.noShape);
+        return;
+      }
+      alone = !alone;
+      onAlone(alone);
+      forget();
+      // The message names it.
+      unwritten = null;
       const scene = look();
-      if (!scene) return;
-      // As if the person had just come to it, so that one that is Off shows itself too.
-      draw(scene, { landing: true });
-      session.moveAgain();
-      // Held, it moves this once, and to show it anew for having come would end that.
-      if (session.state.holding) since.isLanding = false;
-      const { targets, isAllSelected } = scene;
-      wasAllSelected = isAllSelected;
-      const isMoving = plan.times ? words.moving : words.cannotMove;
+      draw(scene);
+      const { state, isAlone, raised } = scene;
+      const names = state.shapes
+        .filter(({ index }) => targets.includes(index))
+        .map(({ name, word, role }) => ({ name, word, isOff: role === OFF }));
+      const all =
+        show === 'all' ? words.allUp(raised.length) : heightNow(scene);
       tell(
-        isAllSelected && words.allSelected,
-        !isAllSelected && (targets.length ? isMoving : words.noShape),
-        notHere(scene, targets)
+        isBack && words.returned,
+        isAlone ? words.onlyUp(names) : all,
+        isAlone && placeOfAll(scene)
       );
     },
 
@@ -1085,18 +1020,20 @@ export function createFollower({
       const scene = look();
       if (!scene) return;
       moved = null;
-      // The message names it.
+      // The message names it, and says where it is.
       unwritten = null;
-      const { shape, isWhole } = scene;
+      since.isUntold = false;
+      const { shape, isWhole, isAlone, targets } = scene;
       const place = [heights.get(show), zoomOf(scene)];
       const here = shape
         ? words.here(shape.name, shape.word, ...place)
         : words.hereNoShape(...place);
       tell(
         here,
+        isAlone && words.aloneNow(targets.length),
         !isWhole && beyond(scene),
         shape && notHere(scene, [shape.index]),
-        newsOf(scene)
+        outOfView(scene, [shape?.index])
       );
     },
 
@@ -1118,11 +1055,9 @@ export function createFollower({
     news() {
       const scene = look();
       if (!scene) return null;
-      const { state, win, isWhole } = scene;
       return joined(
-        !isWhole && whereabouts(scene, true),
-        newsOf(scene),
-        crowdedNews(pictureOf(state, win))
+        !scene.isWhole && whereabouts(scene, true),
+        crowdedNews(pictureOf(scene))
       );
     },
 

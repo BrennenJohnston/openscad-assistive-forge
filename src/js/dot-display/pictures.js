@@ -1,12 +1,9 @@
 /**
- * Whole pictures for a braille dot display, and the pair of them that makes one
- * shape move under a hand.
+ * Whole pictures for a braille dot display: of every shape, or of some by themselves.
  *
  * There are two kinds. All shapes: everything On or Cut out as an outline, one
  * pin wide. One height: what is solid at that layer, filled, which is the area
- * the layer's file prints. A pin can only be up or down, so a shape is pointed
- * out by swapping two pictures: the true one, and the same one with the shape's
- * own pins the other way.
+ * the layer's file prints.
  *
  * What the functions are handed:
  *   - a state is {shapes, traced}. A shape is {index, role, layer, pathData}. Its
@@ -14,7 +11,7 @@
  *     drawing a place is solid when an odd number of its rows lie round it,
  *     whatever their roles say
  *   - show is 'all', or a layer counted from 1
- *   - targets are the `index` of every shape that the next change would reach
+ *   - rows are the `index` of some shapes
  *   - a window and pins are as in pins.js
  *
  * @license GPL-3.0-or-later
@@ -47,8 +44,6 @@ import {
 
 /** A shape less than this many pins wide or tall is filled and not outlined. */
 const SMALL = 4;
-/** A mark that changes fewer pins than this is too slight to find by touch. */
-const ENOUGH = 6;
 /** A dashed box is at least this many pins wide and tall, so that a hand can tell it. */
 const LEAST_BOX = 6;
 /** The pins of a Monarch, with the row where its line of braille begins. */
@@ -84,26 +79,6 @@ function together(pictures, { cols, rows }) {
   return pins;
 }
 
-/** The blank pins that touch a raised one, at a corner too. */
-function pinsAround(pins, { cols, rows }) {
-  const around = new Uint8Array(pins.length);
-  pins.forEach((pin, at) => {
-    if (!pin) return;
-    const col = at % cols;
-    const row = (at - col) / cols;
-    for (let y = Math.max(row - 1, 0); y <= Math.min(row + 1, rows - 1); y++) {
-      for (
-        let x = Math.max(col - 1, 0);
-        x <= Math.min(col + 1, cols - 1);
-        x++
-      ) {
-        if (!pins[y * cols + x]) around[y * cols + x] = 1;
-      }
-    }
-  });
-  return around;
-}
-
 /** The pins as close to a finger as this, across and down. */
 const pinsNear = ({ x, y }, far, { cols, rows }) =>
   [...Array(cols * rows).keys()].filter(
@@ -111,18 +86,6 @@ const pinsNear = ({ x, y }, far, { cols, rows }) =>
       Math.abs((at % cols) - x) <= far &&
       Math.abs(Math.floor(at / cols) - y) <= far
   );
-
-/** The line next to a shape's outline, on the inside. */
-const secondLine = (area, edge, { cols }) =>
-  area.map((pin, at) => {
-    const col = at % cols;
-    const isNext =
-      edge[at - cols] ||
-      edge[at + cols] ||
-      (col > 0 && edge[at - 1]) ||
-      (col < cols - 1 && edge[at + 1]);
-    return pin && !edge[at] && isNext ? 1 : 0;
-  });
 
 const raisedOf = ({ rings }, win) => raisePins(spansOf(rings, win), win);
 
@@ -256,52 +219,6 @@ function solidSpans(here, win) {
     if (leavesSome(cut)) solid = cutSpans(solid, spansOf(cut.rings, win));
   }
   return solid;
-}
-
-/** The targets that move: those that count here, or every one if none does. */
-function movingOf(shapes, here, targets) {
-  const chosen = shapes.filter(({ index }) => targets.includes(index));
-  const counted = chosen.filter((shape) => here.includes(shape));
-  return counted.length ? counted : chosen;
-}
-
-/**
- * Each shape's own pins, the largest shape first, so that one inside another comes
- * later. They are counted once, because a drawing can have 1,000 shapes.
- */
-function largestFirst(shapes, win) {
-  return shapes
-    .map((shape) => {
-      const raised = raisedOf(shape, win);
-      const area = cropped(raised, win);
-      const isFilled = isSmall(shape, win);
-      return { raised, area, isFilled, size: countUp(area) };
-    })
-    .sort((a, b) => b.size - a.size);
-}
-
-/**
- * The marks that can point out one shape in a picture at rest, the wanted one
- * first. A mark lowers some pins, or none, and then raises some.
- */
-function marksFor({ raised, area, isFilled }, { rest, solid }, win, kind) {
-  const edge = outlineOf(raised, win, false);
-  const second = secondLine(area, edge, win);
-  const near = pinsAround(area, win);
-  const far = pinsAround(together([area, near], win), win);
-  // What is blank here stays blank, and the line goes round it.
-  if (solid && shareOf(area, rest) <= 0.5)
-    return [{ down: far, up: near }, { up: second }];
-  const ringed = { down: near, up: far };
-  // Drawn from what stands of it here, so that a hole in it keeps its edge.
-  const standing = solid && raised.map((pin, at) => pin & solid[at]);
-  const lines = standing
-    ? { down: area, up: outlineOf(standing, win, false) }
-    : { up: together([edge, second], win) };
-  if (isFilled) return [ringed, lines];
-  const hidesAnother = area.some((pin, at) => pin && rest[at] && !edge[at]);
-  const fill = hidesAnother ? lines : { up: area };
-  return [{ filled: fill, ringed }[kind] ?? lines, ringed, lines];
 }
 
 /**
@@ -442,28 +359,16 @@ export function createPictures() {
    * @param {'all'|number} show
    * @param {{x: number, y: number}} finger - The pin it is on, from the top left one
    * @param {object} win
-   * @param {{targets: number[], isRaised?: boolean, rest?: Uint8Array, mark?: Uint8Array}} own
-   *   The rows that are pointed out: whether they are raised for a while without being
-   *   here, the true picture, and the one with their mark
+   * @param {number[]|null} [rows] - Those that are on the pins by themselves, whatever
+   *   they are. Without them it is every shape that is there
    * @returns {number|null} Its row
    */
-  function rowUnder(state, show, finger, win, own) {
-    const { targets, isRaised, rest, mark } = own;
+  function rowUnder(state, show, finger, win, rows = null) {
     const shapes = readShapes(state);
-    const here = shapesHere(shapes, show, state.traced);
-    const isOwn = ({ index }) => targets.includes(index);
-    const up = isRaised ? [...here, ...shapes.filter(isOwn)] : here;
-    const near = shapesNear(up, finger, 1, win);
-    // A mark can be a ring, two pins away from its shape. It gives way to another shape
-    // whose own pins are there too.
-    const beside = pinsNear(finger, 1, win);
-    const isOnMark =
-      mark &&
-      beside.some((at) => mark[at] && !rest[at]) &&
-      !(near.length && beside.some((at) => mark[at] && rest[at]));
-    const under = isOnMark
-      ? shapesNear(here.filter(isOwn), finger, 3, win)
-      : near;
+    const there = rows
+      ? shapes.filter(({ index }) => rows.includes(index))
+      : shapesHere(shapes, show, state.traced);
+    const under = shapesNear(there, finger, 1, win);
     // By its sides, because a thin line has little area and can still be long.
     const [smallest] = under.sort(
       ({ box: a }, { box: b }) => a.w + a.h - b.w - b.h
@@ -540,77 +445,23 @@ export function createPictures() {
   }
 
   /**
-   * The two pictures that make the targets move: `rest`, the true one, and
-   * `other`, the same with the targets' own pins the other way.
-   *
-   * @returns {{rest: Uint8Array, other: Uint8Array, own: Uint8Array, stillUp: number}}
-   *   `stillUp` is how much of the targets stays up at rest, from 0 to 1
+   * Some rows by themselves, each where it is and whatever it is: Off, or not at this
+   * height. They are outlines among All shapes, and filled at a height.
    */
-  function pulsePair(state, show, targets, win) {
-    const shapes = readShapes(state);
-    const here = shapesHere(shapes, show, state.traced);
-    const moving = movingOf(shapes, here, targets);
-    if (show === 'all') {
-      const others = outlines(
-        here.filter((shape) => !moving.includes(shape)),
-        win
-      );
-      const line = outlines(moving, win);
-      const both = together([others, line], win);
-      const [rest, other] = here.includes(moving[0])
-        ? [both, others]
-        : [others, both];
-      const own = line.map((pin, at) => (others[at] ? 0 : pin));
-      return { rest, other, own, stillUp: shareOf(line, rest) };
-    }
-    const rest = cropped(solidAt(here, state.traced, win), win);
-    const parts = largestFirst(moving, win);
-    const other = rest.slice();
-    // One inside another still moves by itself.
-    for (const { area } of parts) {
-      const isUp = shareOf(area, rest) > 0.5;
-      area.forEach((pin, at) => {
-        if (pin) other[at] = isUp ? 0 : 1;
-      });
-    }
-    const own = together(
-      parts.map(({ area }) => area),
+  function only(state, show, rows, win) {
+    const own = readShapes(state).filter(({ index }) => rows.includes(index));
+    if (show === 'all') return outlines(own, win);
+    return together(
+      own.map((shape) => cropped(raisedOf(shape, win), win)),
       win
     );
-    return { rest, other, own, stillUp: shareOf(own, rest) };
   }
 
-  /**
-   * The true picture with the targets marked, for a display that rests. Another
-   * mark steps in where the wanted one would not show.
-   *
-   * @param {'filled'|'thick'|'ringed'|'outline'} kind - The first three are for
-   *   All shapes, the last two for a height
-   * @returns {Uint8Array}
-   */
-  function restMark(state, show, targets, win, kind) {
-    const here = shapesHere(readShapes(state), show, state.traced);
-    const solid = show === 'all' ? null : solidAt(here, state.traced, win);
-    const rest = solid ? cropped(solid, win) : outlines(here, win);
-    const marked = largestFirst(
-      here.filter(({ index }) => targets.includes(index)),
-      win
-    );
-    let picture = rest;
-    for (const shape of marked) {
-      const drawn = marksFor(shape, { rest, solid }, win, kind)
-        // Without a pin to raise it would only take something away.
-        .filter(({ up }) => countUp(up))
-        .map(({ up, down }) =>
-          picture.map((pin, at) => (up[at] ? 1 : down?.[at] ? 0 : pin))
-        );
-      const changed = (next) =>
-        countUp(next.map((pin, at) => pin ^ picture[at]));
-      picture =
-        drawn.find((next) => changed(next) >= ENOUGH) ??
-        drawn.reduce((a, b) => (changed(b) > changed(a) ? b : a), picture);
-    }
-    return picture;
+  /** How much of some rows is up in the picture of all, from 0 to 1. */
+  function shareLeft(state, show, rows, win) {
+    const all =
+      show === 'all' ? allShapes(state, win) : oneHeight(state, show, win);
+    return shareOf(only(state, show, rows, win), all);
   }
 
   return {
@@ -620,8 +471,8 @@ export function createPictures() {
     closestPart,
     allShapes,
     oneHeight,
-    pulsePair,
-    restMark,
+    only,
+    shareLeft,
     withBox,
     shareUp,
   };

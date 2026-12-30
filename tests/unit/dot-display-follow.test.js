@@ -1,7 +1,7 @@
 /**
- * What a person does in the shape list, and what they feel for it: the shape that
- * the next change would reach goes down and up, one that is turned Off goes down and
- * stays down, and nothing moves that did not have to.
+ * What a person does in the shape list, and what they feel for it: every shape, or only
+ * the one that the next change would reach, in the place and as close as they left it.
+ * No pin moves that did not have to.
  *
  * @license GPL-3.0-or-later
  */
@@ -23,12 +23,12 @@ import { analyzeSvg, classifyElements, parseSvgElements } from '../../src/js/svg
 const ON = 'foreground';
 const CUT = 'hole';
 const OFF = 'ignore';
-const GRID = { cols: 24, rows: 8, lineCells: 3, lineInPicture: false, minFeelMs: 0 };
+const GRID = { cols: 24, rows: 8, lineCells: 3, lineInPicture: false };
 const WHOLE = { x: 0, y: 0, w: 24, h: 8 };
 
 // Three places in a row, where a square of 6 x 6 pins can stand. A picture is read as
 // "1 2 3" with all three up, "1 - 3" with the second one down, and "1 (2) 3" with the
-// second one filled, which is its mark. Any other picture has no name.
+// second one filled, as it is at a height. Any other picture has no name.
 const square = (place, y = 1) => `M${8 * place + 1} ${y} h6 v6 h-6 Z`;
 const NAMES = new Map();
 for (let code = 0; code < 27; code++) {
@@ -74,7 +74,7 @@ const blankLine = { cellsFor: async () => [] };
  * A display whose pins need a second to move, and a line of its own a tenth of that. It
  * keeps each picture as "ms name", and each line as "ms text".
  */
-function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {}) {
+function pretendDisplay({ facts = GRID, name = nameOf } = {}) {
   const sent = [];
   const lined = [];
   const pictures = [];
@@ -82,7 +82,6 @@ function pretendDisplay({ pulses = Infinity, facts = GRID, name = nameOf } = {})
   const listeners = {};
   return {
     name: 'Pretend',
-    pulses,
     sent,
     lined,
     pictures,
@@ -155,9 +154,9 @@ function pretendList(roles) {
 }
 
 /** An editor on a display, some time after the first picture went out. */
-async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {}, braille = blankLine, ...more } = {}) {
+async function visit({ facts, name, roles = [ON, ON, ON], isConnected = true, prepare = () => {}, braille = blankLine, ...more } = {}) {
   const session = createSession();
-  const display = pretendDisplay({ pulses, facts, name });
+  const display = pretendDisplay({ facts, name });
   const list = pretendList(roles);
   prepare(list);
   const pictures = countedPictures();
@@ -220,9 +219,6 @@ async function visit({ pulses, facts, name, roles = [ON, ON, ON], isConnected = 
   return all;
 }
 
-/** Turns of a pulse: a picture every three seconds, a second to move and two to feel. */
-const turns = (from, ...names) => names.map((name, i) => `${from + 3000 * i} ${name}`);
-
 describe('the first picture', () => {
   it('goes out by itself, when a display is connected already', async () => {
     const session = createSession();
@@ -235,244 +231,240 @@ describe('the first picture', () => {
   });
 });
 
-describe.each([
-  ['a display that goes on', Infinity],
-  ['a display that moves a shape three times', 3],
-])('on %s', (_, pulses) => {
-  /** A pulse from `from` on: down and up again, and what comes after three times. */
-  const pulsing = (from, rest, other, mark) =>
-    turns(from, other, rest, other, rest, other, rest, ...(pulses === 3 ? [mark] : [other, rest]));
-  const PULSE = pulsing(500, '1 2 3', '1 - 3', '1 (2) 3');
-  /** What was sent in the time of a pulse, and whether it went on after that. */
-  const felt = async ({ display }, expected) => {
-    await run(start + parseInt(expected.at(-1), 10) + 1000 - Date.now());
-    expect(display.sent).toEqual(expected);
-    display.sent.length = 0;
-    await run(A_WHILE);
-    if (pulses === 3) expect(display.sent).toEqual([]);
-    else expect(display.sent.length).toBeGreaterThan(30);
-  };
-  /** Exactly this was sent, however long one waits. */
-  const heldStill = async ({ display }, expected) => {
-    await run(A_WHILE);
-    expect(display.sent).toEqual(expected);
-  };
-
-  it.each([
-    ['On', ON],
-    ['Cut out', CUT],
-  ])('a shape that is %s goes down and up when a person comes to it', async (__, role) => {
-    const at = await visit({ pulses, roles: [ON, role, ON] });
-    expect(at.come(1)).toBeNull();
-    await felt(at, PULSE);
+describe('every shape at once', () => {
+  it('stays as it is, whatever a person comes to or selects', async () => {
+    const at = await visit({ roles: [ON, OFF, CUT] });
+    for (const act of [() => at.come(0), () => at.come(1), () => at.tell('walk', [2]), () => at.select(0, 2), () => at.select()]) {
+      expect(act()).toBeNull();
+      await run(A_WHILE);
+    }
+    expect(at.display.sent).toEqual([]);
     expect(at.said).toEqual([]);
-  });
-
-  it('does so again when they come back to it', async () => {
-    const at = await visit({ pulses });
-    at.come(1);
-    await run(A_WHILE);
-    at.fromNow();
-    at.come(1);
-    await felt(at, PULSE);
-  });
-
-  it('a shape that is Off is raised three times, and ends down', async () => {
-    const at = await visit({ pulses, roles: [ON, OFF, ON] });
-    at.come(1);
-    await run(16_400);
-    expect(at.session.state.moving).toBe(true);
-    // It ends with its last move, and not a moment later as with a mark.
-    await run(200);
-    expect(at.session.state.moving).toBe(false);
-    await heldStill(at, turns(500, '1 2 3', '1 - 3', '1 2 3', '1 - 3', '1 2 3', '1 - 3'));
-  });
-
-  it('a shape without a pin of its own gets its mark, and nothing moves', async () => {
-    // Two squares in one place: each stands on the pins of the other.
-    const prepare = (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
-    const at = await visit({ pulses, prepare });
-    at.come(3);
-    await heldStill(at, ['500 1 (2) 3']);
-    at.list.rows[3].role = OFF;
-    at.tell('role', [3]);
-    await run(A_WHILE);
-    at.fromNow();
-    // Off, it has no mark, and raising it would change nothing.
-    at.come(3);
-    await heldStill(at, []);
+    // Nothing waits to move later either.
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each([
-    ['On', ON],
-    ['Cut out', CUT],
-  ])('a shape turned %s comes up at once, and then goes down and up', async (__, role) => {
-    const at = await visit({ pulses, roles: [ON, OFF, ON] });
+    ['On', ON, '0 1 2 3'],
+    ['Cut out', CUT, '0 1 2 3'],
+  ])('has a shape as soon as it is turned %s, once', async (_, role, picture) => {
+    const at = await visit({ roles: [ON, OFF, ON] });
     at.come(1);
-    await run(A_WHILE);
+    await run(1000);
     at.fromNow();
     expect(at.set([1], role)).toBeNull();
-    await felt(at, ['0 1 2 3', ...pulsing(3000, '1 2 3', '1 - 3', '1 (2) 3')]);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual([picture]);
   });
 
-  it.each([
-    ['before it moves', 200, ['0 1 - 3', '1000 1 - 3 whole']],
-    ['on its way down', 900, ['600 1 - 3 whole']],
-    ['down', 2500, ['0 1 - 3 whole']],
-    ['on its way up', 3900, ['600 1 - 3', '1600 1 - 3 whole']],
-    ['up', 5500, ['0 1 - 3', '1000 1 - 3 whole']],
-  ])('a shape turned Off goes down and stays down, when it was %s', async (__, ms, expected) => {
-    const at = await visit({ pulses });
+  it('is without a shape as soon as it is turned Off, and that is sent twice', async () => {
+    const at = await visit();
     at.come(1);
-    await run(ms);
+    await run(1000);
     at.fromNow();
     expect(at.set([1], OFF)).toBeNull();
-    await heldStill(at, expected);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual(['0 1 - 3', '1000 1 - 3 whole']);
   });
 
-  it('a shape that is Cut out, or gets another layer, goes on as it was', async () => {
-    const at = await visit({ pulses });
+  it('is the same when a shape is Cut out, or gets another layer', async () => {
+    const at = await visit();
     at.come(1);
-    await run(4000);
     at.set([1], CUT);
-    await run(3000);
     at.list.rows[1].layer = 2;
     at.tell('rows', []);
     at.tell('layer', [1]);
-    await run(PULSE.length * 3000 - 7000 + 400);
-    expect(at.display.sent).toEqual(PULSE);
-  });
-
-  it('another view goes out when it holds still, and then the shape moves again', async () => {
-    const at = await visit({ pulses });
-    at.come(2);
     await run(A_WHILE);
-    at.fromNow();
-    // Eight pins to the right: the second square stands in the first place now.
-    for (const x of [2, 4, 6, 8]) {
-      at.list.view = { ...WHOLE, x };
-      at.tell('view', []);
-      await run(90);
+    expect(at.display.sent).toEqual([]);
+  });
+});
+
+describe('one shape by itself', () => {
+  const ALL = 'All 3 shapes.';
+  const NONE = 'No shape yet. Choose one in Shapes first.';
+
+  it.each([
+    ['On', ON, 'Only Square 2.', '1 2 3', ALL],
+    ['Cut out', CUT, 'Only Square 2.', '1 2 3', ALL],
+    ['Off', OFF, `Only Square 2, ${OFF}.`, '1 - 3', 'All 2 shapes.'],
+  ])('is up at once, and so are all of them again, when it is %s', async (_, role, only, everything, all) => {
+    const at = await visit({ roles: [ON, role, ON] });
+    at.come(1);
+    await run(1000);
+    for (const [picture, sentence] of [['- 2 -', only], [everything, all], ['- 2 -', only]]) {
+      at.fromNow();
+      at.follower.switchShapes();
+      expect(at.said).toEqual([sentence]);
+      await run(A_WHILE);
+      expect(at.display.sent).toEqual([`0 ${picture}`]);
+      expect(at.said).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
     }
-    const from = 3 * 90 + 500;
-    at.display.sent.splice(0, at.display.sent.findIndex((sent) => sent === `${from} 1 2 -`));
-    await felt(at, [`${from} 1 2 -`, ...pulsing(from + 3000, '1 2 -', '1 - -', '1 (2) -')]);
   });
 
-  it('a change of something else goes out at once, and then the shape moves again', async () => {
-    const at = await visit({ pulses, roles: [OFF, ON, ON] });
-    at.come(1);
-    await run(A_WHILE);
-    at.session.redraw();
-    await run(5000);
+  it('gives way to the next one that the person comes to, without a word', async () => {
+    const at = await visit({ alone: true, roles: [ON, ON, OFF] });
+    at.come(0);
+    await run(1000);
+    expect(at.display.sent).toEqual(['500 1 - -']);
     at.fromNow();
-    at.putBack(0, ON);
-    await run(100);
-    // On the endless one a picture may have been on its way.
-    const [first] = at.display.sent;
-    expect(first.replace(/^\d+ /, '')).toBe('1 2 3');
-    await felt(at, [first, ...pulsing(3000 + parseInt(first, 10), '1 2 3', '1 - 3', '1 (2) 3')]);
+    expect(at.tell('walk', [1])).toBeNull();
+    await run(1000);
+    at.come(2);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual(['500 - 2 -', '1500 - - 3']);
+    expect(at.said).toEqual([]);
   });
 
-  it('several selected shapes move together, if the person is on one of them', async () => {
-    const at = await visit({ pulses });
+  it('is several when the person is on one of those that are selected', async () => {
+    const at = await visit({ roles: [ON, ON, OFF] });
     at.select(0, 2);
     at.come(2);
-    await felt(at, pulsing(500, '1 2 3', '- 2 -', '(1) 2 (3)'));
-  });
-
-  it('only the shape they are on moves, if it is not one of the selected', async () => {
-    const at = await visit({ pulses });
-    at.select(0, 2);
-    at.come(1);
-    await felt(at, PULSE);
-  });
-
-  it('of several selected shapes, the ones that are Off stay down', async () => {
-    const at = await visit({ pulses, roles: [ON, OFF, ON] });
-    at.select(0, 1);
-    at.come(1);
-    await felt(at, pulsing(500, '1 - 3', '- - 3', '(1) - 3'));
-  });
-
-  it('several shapes that are all Off are raised together, as soon as they are selected', async () => {
-    const at = await visit({ pulses, roles: [OFF, OFF, ON] });
+    await run(1000);
+    at.fromNow();
+    at.follower.switchShapes();
+    expect(at.said).toEqual(['Only the 2 selected shapes.']);
+    await run(1000);
+    // To one that is not selected, and back.
     at.come(1);
     await run(1000);
-    expect(at.display.sent).toEqual(['500 - 2 3']);
-    at.fromNow();
-    at.select(0, 1);
-    await heldStill(at, turns(500, '1 2 3', '- - 3', '1 2 3', '- - 3', '1 2 3', '- - 3'));
-    // One of them alone is nothing that the person came to.
-    at.fromNow();
-    at.select(0);
-    await heldStill(at, []);
-  });
-
-  it('a shape that is Off stays down when others are selected', async () => {
-    const at = await visit({ pulses, roles: [ON, OFF, ON] });
-    at.come(1);
-    await run(A_WHILE);
-    at.fromNow();
-    at.select(0, 2);
-    await heldStill(at, []);
-  });
-
-  it('what a selection was is not shown any more when it is gone', async () => {
-    const off = await visit({ pulses, roles: [OFF, OFF, ON] });
-    off.come(1);
-    off.select(0, 1);
-    await run(1000);
-    off.select();
-    await heldStill(off, ['500 1 2 3', '1500 - - 3']);
-    // Two squares in each of two places, so that only their marks can tell them.
-    const prepare = (list) => (list.rows = [0, 0, 2, 2].map((place) => ({ key: {}, role: ON, layer: 1, pathData: square(place) })));
-    const twins = await visit({ pulses, prepare });
-    twins.come(0);
-    twins.select(0, 2);
-    await run(5000);
-    expect(twins.display.sent).toEqual(['500 (1) - (3)']);
-    twins.fromNow();
-    twins.select();
-    await heldStill(twins, ['500 (1) - 3']);
-  });
-
-  it('nothing moves when every raised shape is selected, and that is said once', async () => {
-    const at = await visit({ pulses, roles: [ON, CUT, OFF] });
     at.come(0);
-    await run(2000);
-    at.fromNow();
-    at.select(0, 1);
-    await run(100);
-    expect(at.said).toEqual([WORDS.allSelected]);
-    // The first square was down, and does not stay down.
-    await heldStill(at, ['500 1 2 -']);
+    await run(1000);
+    at.select(0);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual(['0 1 - 3', '1500 - 2 -', '2500 1 - 3', '3500 1 - -']);
+  });
+
+  it('stays up when it is turned Off, and everything else can change unfelt', async () => {
+    const at = await visit({ alone: true });
     at.come(1);
+    await run(1000);
+    at.fromNow();
+    for (const role of [OFF, CUT, ON]) expect(at.set([1], role)).toBeNull();
+    at.set([0], OFF);
+    at.putBack(2, CUT);
+    await run(A_WHILE);
+    expect(at.display.sent.map((sent) => sent.replace(' whole', '').replace(/^\d+ /, ''))).toEqual(
+      Array(at.display.sent.length).fill('- 2 -')
+    );
+    // Its own outline is another one after an Offset, or after Undo.
+    at.fromNow();
+    at.list.rows[1].pathData = square(0);
     at.tell('rows', []);
     await run(A_WHILE);
-    expect(at.said).toEqual([WORDS.allSelected]);
-    // One of them alone moves again, and all of them are news again after that.
-    at.select(1);
-    await run(1000);
-    expect(at.display.last()).toBe('1 - -');
-    at.select(0, 1, 2);
-    await run(100);
-    expect(at.said).toEqual([WORDS.allSelected, WORDS.allSelected]);
-    await run(A_WHILE);
-    expect(at.display.last()).toBe('1 2 -');
+    expect(at.display.sent).toEqual(['100 1 - -']);
   });
 
-  it('one raised shape alone still moves, and so do several when none is raised', async () => {
-    const alone = await visit({ pulses, roles: [OFF, ON, OFF] });
-    alone.come(1);
-    await felt(alone, pulsing(500, '- 2 -', '- - -', '- (2) -'));
-    expect(alone.said).toEqual([]);
-    const none = await visit({ pulses, roles: [OFF, OFF, OFF] });
-    none.select(0, 1, 2);
-    none.come(0);
+  it('needs a shape, and says how to get one', async () => {
+    const onAlone = vi.fn();
+    const at = await visit({ onAlone });
+    at.follower.switchShapes();
+    expect(at.said).toEqual([NONE]);
+    at.come(1);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual([]);
+    expect(onAlone).not.toHaveBeenCalled();
+    // One that is removed leaves the others up, and there is a way back from there too.
+    at.follower.switchShapes();
     await run(1000);
-    expect(none.display.last()).toBe('1 2 3');
-    expect(none.said).toEqual([]);
+    at.list.rows.splice(1, 1);
+    at.tell('rows', []);
+    await run(1000);
+    expect(at.display.last()).toBe('1 - 3');
+    at.follower.switchShapes();
+    expect(at.said.at(-1)).toBe('All 2 shapes.');
+    expect(onAlone.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('has a word for all when no more than one of them is On', async () => {
+    const at = await visit({ alone: true, roles: [OFF, ON, OFF] });
+    at.come(0);
+    at.follower.switchShapes();
+    expect(at.said).toEqual(['All shapes. 1 shape is up.']);
+    at.follower.switchShapes();
+    at.set([1], OFF);
+    at.follower.switchShapes();
+    expect(at.said.at(-1)).toBe('No shape is On, so every pin is down.');
+  });
+
+  it('is filled at a height, whatever stands there, and its name comes with the height', async () => {
+    const prepare = (list) => {
+      list.layerWords = ['Layer 1, 0.8 mm up', 'Layer 2, 1.6 mm up'];
+      list.rows[2].layer = 2;
+    };
+    const at = await visit({ roles: [ON, CUT, ON], prepare });
+    at.come(1);
+    at.follower.setShow(1);
+    await run(5000);
+    at.fromNow();
+    at.follower.switchShapes();
+    await run(1000);
+    at.follower.switchShapes();
+    await run(1000);
+    expect(at.display.sent).toEqual(['0 - (2) -', '1000 (1) - (3)']);
+    expect(at.said).toEqual(['Only Square 2.', 'Layer 1, 0.8 mm up. 2 shapes.']);
+    // One that is lower is up all the same, and that is told.
+    at.follower.setShow(2);
+    await run(1000);
+    at.fromNow();
+    at.follower.switchShapes();
+    expect(at.said).toEqual(['Only Square 2. Not at this height. It is on layer 1.']);
+    at.come(2);
+    at.follower.setShow('all');
+    await run(1000);
+    expect(at.display.last()).toBe('- - 3');
+  });
+
+  it('goes back from the overview first, in one message', async () => {
+    const at = await visit();
+    at.come(1);
+    at.move('in');
+    const { view } = at.list;
+    at.follower.overview();
+    await run(5000);
+    at.said.length = 0;
+    at.follower.switchShapes();
+    expect(at.said).toEqual(['Back where you were. Only Square 2.']);
+    expect(at.list.view).toBe(view);
+    // The overview of one shape has that one in it, and nothing else but the box.
+    at.follower.overview();
+    await run(5000);
+    const { only, withBox, boxOf } = createPictures();
+    const state = at.list.pictureState();
+    const whole = pinWindow(WHOLE, GRID, boxOf(state));
+    expect(at.display.pictures.at(-1)).toEqual(withBox(only(state, 'all', [1], whole), whole, pinWindow(view, GRID, null)));
+  });
+
+  it('is what the editor begins with if it is told so, also after a lost link, and not on another display', async () => {
+    const onAlone = vi.fn();
+    const at = await visit({ alone: true, onAlone });
+    at.come(1);
+    await run(1000);
+    at.display.lose();
+    await run(5000);
+    expect(at.display.last()).toBe('- 2 - whole');
+    expect(onAlone).not.toHaveBeenCalled();
+    at.session.disconnect();
+    await run(5000);
+    await at.session.connect(at.display);
+    await run(5000);
+    expect(at.display.last()).toBe('1 2 3 whole');
+    expect(onAlone).toHaveBeenLastCalledWith(false);
+  });
+
+  it('does nothing without a display, and works for the copy on screen', async () => {
+    const at = await visit({ isConnected: false });
+    at.come(1);
+    at.follower.switchShapes();
+    const draw = vi.fn();
+    at.session.copyTo({ facts: GRID, draw });
+    await run(1000);
+    expect(nameOf(draw.mock.lastCall[0])).toBe('1 2 3');
+    expect(at.said).toEqual([]);
+    at.follower.switchShapes();
+    await run(1000);
+    expect(nameOf(draw.mock.lastCall[0])).toBe('- 2 -');
+    expect(at.said).toEqual(['Only Square 2.']);
   });
 });
 
@@ -500,74 +492,17 @@ describe('what is said', () => {
     expect(at.said).toEqual([]);
   });
 
-  it('comes back for a role that raises the selected shapes and nothing else', async () => {
-    const at = await visit({ roles: [OFF, OFF, OFF] });
-    at.come(0);
-    at.select(0, 1);
-    expect(at.set([0, 1], ON)).toBe(WORDS.allSelected);
-  });
-
-  it('comes back for a role that leaves nothing else raised', async () => {
-    const at = await visit();
-    at.select(0, 1);
-    at.come(0);
-    await run(1000);
-    expect(at.set([2], OFF)).toBe(WORDS.allSelected);
-    await run(A_WHILE);
-    expect(at.said).toEqual([]);
-    expect(at.display.last()).toBe('1 2 - whole');
-  });
-
-  it('comes back for a walk, and is not said again after it', async () => {
-    const at = await visit({ roles: [ON, ON, OFF] });
-    at.come(2);
-    at.select(0, 1);
-    await run(1000);
-    expect(at.tell('walk', [0])).toBe(WORDS.allSelected);
-    expect(at.tell('walk', [1])).toBeNull();
-    await run(A_WHILE);
-    expect(at.said).toEqual([]);
-  });
-
-  it('is news again after a walk to another shape, however short that was', async () => {
-    const at = await visit({ roles: [ON, ON, OFF] });
-    at.come(0);
-    at.select(0, 1);
-    await run(1000);
-    expect(at.said).toEqual([WORDS.allSelected]);
-    // To the one that is Off, and it joins the others before any picture is worked out.
-    expect(at.tell('walk', [2])).toBeNull();
-    at.select(0, 1, 2);
-    await run(1000);
-    expect(at.said).toEqual([WORDS.allSelected, WORDS.allSelected]);
-  });
-
-  it('is said aloud for the keyboard, because nothing takes an answer there', async () => {
-    const at = await visit({ roles: [ON, ON, OFF] });
-    at.come(2);
-    at.select(0, 1);
-    await run(1000);
-    expect(at.come(0)).toBeNull();
-    expect(at.said).toEqual([]);
-    await run(100);
-    expect(at.said).toEqual([WORDS.allSelected]);
-  });
-
   it('can be asked for by a host that has something to say itself, and is not said after that', async () => {
     const at = await visit({ isConnected: false });
-    at.select(0, 1, 2);
     at.come(1);
     await run(1000);
     expect(at.follower.news()).toBeNull();
     await at.session.connect(at.display);
     // Three squares are a lot for so few pins.
-    expect(at.follower.news()).toBe(`${WORDS.allSelected} ${WORDS.crowded}`);
+    expect(at.follower.news()).toBe(WORDS.crowded);
     expect(at.follower.news()).toBeNull();
     await run(A_WHILE);
     expect(at.said).toEqual([]);
-    at.select(0, 1);
-    expect(at.follower.news()).toBeNull();
-    at.select(0, 1, 2);
     at.follower.close();
     expect(at.follower.news()).toBeNull();
   });
@@ -583,17 +518,18 @@ describe('what is said', () => {
 });
 
 describe('one picture for what comes together', () => {
-  it('for a key held down in the list, only the last shape is drawn and moves', async () => {
-    const at = await visit();
+  it('for a key held down in the list, only the last shape is drawn', async () => {
+    const at = await visit({ alone: true });
     for (let step = 0; step < 30; step++) {
       at.come(step % 3);
       await run(33);
     }
     expect(callsOf(at.pictures)).toBe(0);
     expect(at.display.sent).toEqual([]);
-    await run(600);
-    expect(at.pictures.pulsePair).toHaveBeenCalledTimes(1);
-    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 2 -']);
+    await run(A_WHILE);
+    // Once to draw it, and once to see whether it is in view.
+    expect(at.pictures.only).toHaveBeenCalledTimes(2);
+    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['- - 3']);
   });
 
   it('for a role that comes just after the keyboard', async () => {
@@ -604,75 +540,71 @@ describe('one picture for what comes together', () => {
     at.come(1);
     at.set([1], OFF);
     await run(A_WHILE);
-    // The person came to a shape that they turned Off themselves: it is not raised.
-    expect(at.display.sent.at(-1)).toMatch(/ 1 - 3 whole$/);
-    expect(at.display.sent.filter((sent) => / 1 2 3/.test(sent))).toEqual([]);
-    expect(at.pictures.pulsePair).toHaveBeenCalledTimes(2);
+    expect(at.display.sent).toEqual(['0 1 - 3', '1000 1 - 3 whole']);
+    expect(at.pictures.allShapes).toHaveBeenCalledTimes(1);
   });
 
   it('and none when the pins would show the same', async () => {
-    const at = await visit();
+    const at = await visit({ alone: true });
     at.come(1);
     for (let i = 0; i < 40; i++) {
       await run(500);
       at.tell('rows', []);
       at.select(1);
     }
-    expect(at.display.sent).toEqual(turns(500, '1 - 3', '1 2 3', '1 - 3', '1 2 3', '1 - 3', '1 2 3', '1 - 3'));
-  });
-
-  it('a raised shape that is Off ends its three times, whatever else is told', async () => {
-    const at = await visit({ roles: [ON, OFF, ON] });
-    at.come(1);
-    await run(4000);
-    at.tell('rows', []);
-    at.select(1);
-    await run(A_WHILE);
-    expect(at.display.sent).toEqual(turns(500, '1 2 3', '1 - 3', '1 2 3', '1 - 3', '1 2 3', '1 - 3'));
-  });
-
-  it('but another view ends them, because the person has gone on', async () => {
-    const at = await visit({ roles: [ON, OFF, ON] });
-    at.come(1);
-    await run(4000);
-    at.fromNow();
-    at.list.view = { ...WHOLE, x: 8 };
-    at.tell('view', []);
-    await run(A_WHILE);
     expect(at.display.sent).toEqual(['500 - 2 -']);
+  });
+
+  it('for another view, when that holds still', async () => {
+    const at = await visit();
+    // Eight pins to the right: the second square stands in the first place then.
+    for (const x of [2, 4, 6, 8]) {
+      at.list.view = { ...WHOLE, x };
+      at.tell('view', []);
+      await run(90);
+    }
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual([`${3 * 90 + 500} 1 2 -`]);
+  });
+
+  it('for Undo and Redo, at once', async () => {
+    const at = await visit({ roles: [OFF, ON, ON] });
+    at.come(1);
+    await run(1000);
+    at.fromNow();
+    at.putBack(0, ON);
+    await run(A_WHILE);
+    expect(at.display.sent).toEqual(['100 1 2 3']);
   });
 });
 
 describe('the shape that is followed', () => {
   it('is the same one when a row above it is removed, and when that is undone', async () => {
-    const at = await visit();
+    const at = await visit({ alone: true });
     at.come(2);
-    await run(A_WHILE);
+    await run(1000);
+    expect(at.display.last()).toBe('- - 3');
+    at.fromNow();
     const [removed] = at.list.rows.splice(1, 1);
     at.tell('rows', []);
-    await run(9000);
-    at.fromNow();
-    await run(6000);
-    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, '')).sort()).toEqual(['1 - -', '1 - 3']);
+    await run(5000);
     at.list.rows.splice(1, 0, removed);
     at.tell('rows', []);
-    await run(9000);
-    at.fromNow();
-    await run(6000);
-    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, '')).sort()).toEqual(['1 2 -', '1 2 3']);
+    await run(5000);
+    expect(at.display.sent).toEqual([]);
   });
 
   it('is the same one when a row above it is removed at that moment', async () => {
-    const at = await visit();
+    const at = await visit({ alone: true });
     at.come(1);
     at.list.rows.splice(0, 1, ...at.list.rows.splice(1, 1), at.list.rows[0]);
     at.tell('rows', []);
     await run(1000);
-    expect(at.display.sent).toEqual(['500 1 - 3']);
+    expect(at.display.sent).toEqual(['100 - 2 -']);
   });
 
   it('is one of the selected by its number of now', async () => {
-    const at = await visit({ roles: [ON, OFF, ON] });
+    const at = await visit({ alone: true, roles: [ON, OFF, ON] });
     at.come(2);
     await run(1000);
     at.list.rows.splice(1, 1);
@@ -680,34 +612,31 @@ describe('the shape that is followed', () => {
     await run(1000);
     at.list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
     at.tell('rows', []);
-    await run(A_WHILE);
+    await run(1000);
     at.fromNow();
     at.select(0, 1);
-    await run(4000);
-    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, ''))).toContain('- 2 -');
+    await run(1000);
+    expect(at.display.sent).toEqual(['500 1 - 3']);
   });
 
   it('is none when it is removed itself, and is that one again when it is put back', async () => {
-    const at = await visit();
+    const at = await visit({ alone: true });
     at.come(1);
-    await run(1000);
+    await run(5000);
+    at.fromNow();
     const [removed] = at.list.rows.splice(1, 1);
     at.tell('rows', []);
-    await run(A_WHILE);
-    expect(at.display.last()).toBe('1 - 3');
-    at.fromNow();
-    await run(A_WHILE);
-    expect(at.display.sent).toEqual([]);
+    await run(1000);
     at.list.rows.splice(1, 0, removed);
     at.tell('rows', []);
-    await run(3200);
-    expect(at.display.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 2 3', '1 - 3']);
+    await run(1000);
+    expect(at.display.sent).toEqual(['100 1 - 3', '1100 - 2 -']);
   });
 
   it('is none in a new drawing', async () => {
-    const at = await visit();
+    const at = await visit({ alone: true });
     at.come(1);
-    await run(4600);
+    await run(5000);
     at.fromNow();
     at.list.rows = at.list.rows.map((row) => ({ ...row, key: {} }));
     at.list.rows[0].role = OFF;
@@ -716,12 +645,12 @@ describe('the shape that is followed', () => {
     expect(at.display.sent).toEqual(['100 - 2 3']);
   });
 
-  it('is none on a row that has no shape to show, and the one before stops', async () => {
+  it('is none on a row that has no shape to show', async () => {
     const prepare = (list) => (list.rows[1].isLeftOut = true);
-    const at = await visit({ prepare, roles: [ON, OFF, ON] });
+    const at = await visit({ alone: true, prepare, roles: [ON, OFF, ON] });
     at.come(0);
     await run(1600);
-    expect(at.display.last()).toBe('- - 3');
+    expect(at.display.last()).toBe('1 - -');
     at.fromNow();
     at.come(1);
     await run(A_WHILE);
@@ -731,16 +660,16 @@ describe('the shape that is followed', () => {
     delete at.list.rows[1].isLeftOut;
     at.set([1], ON);
     await run(4000);
-    expect(at.display.sent).toEqual(['0 1 2 3', '3000 1 - 3']);
+    expect(at.display.sent).toEqual(['0 - 2 -']);
   });
 
   it('can be reached from such a row, when several are selected', async () => {
-    const prepare = (list) => (list.rows[0].isLeftOut = true);
-    const at = await visit({ prepare, roles: [OFF, ON, CUT] });
-    at.come(0);
-    at.select(0, 1, 2);
-    await run(100);
-    expect(at.said).toEqual([WORDS.allSelected]);
+    const prepare = (list) => (list.rows[1].isLeftOut = true);
+    const at = await visit({ alone: true, prepare, roles: [ON, OFF, CUT] });
+    at.come(1);
+    at.select(1, 2);
+    await run(1000);
+    expect(at.display.sent).toEqual(['500 - - 3']);
   });
 });
 
@@ -761,19 +690,17 @@ describe('what there is to draw', () => {
   });
 
   it('is seen anew when an edge leaves the display, although nothing else tells of it', async () => {
-    // With its edge on the last pins or past them, the shape has the same mark.
     const upTo = (right) => `M10 -5 H${right} V20 H10 Z`;
     const name = ({ pins }) => [...pins.slice(4 * GRID.cols, 5 * GRID.cols).keys()].filter((col) => pins[4 * GRID.cols + col]).join();
-    const at = await visit({ pulses: 3, name, roles: [ON], prepare: (list) => (list.rows[0].pathData = upTo(24)) });
-    at.come(0);
-    await run(A_WHILE);
-    expect(at.display.sent.slice(0, 2)).toEqual(['500 ', '3500 10,23']);
-    expect(at.display.last()).toBe('10,11,12,13,14,15,16,17,18,19,20,21,22,23');
-    at.fromNow();
-    at.list.rows[0].pathData = upTo(25);
-    at.tell('rows', []);
-    await run(1000);
-    expect(at.display.sent).toEqual(['100 10']);
+    const at = await visit({ name, roles: [ON], prepare: (list) => (list.rows[0].pathData = upTo(24)) });
+    // With its edge on the last pins, and past them.
+    for (const [right, columns] of [[25, '10'], [24, '10,23']]) {
+      at.fromNow();
+      at.list.rows[0].pathData = upTo(right);
+      at.tell('rows', []);
+      await run(1000);
+      expect(at.display.sent).toEqual([`100 ${columns}`]);
+    }
   });
 
   it('is the whole drawing when it has no view box', async () => {
@@ -814,7 +741,7 @@ describe('what there is to draw', () => {
 });
 
 describe('without a display', () => {
-  it('nothing is worked out, and the shape a person came to moves when there is one', async () => {
+  it('nothing is worked out, and the shape a person came to is known when there is one', async () => {
     const at = await visit({ isConnected: false });
     at.come(1);
     at.select(0, 1, 2);
@@ -829,7 +756,9 @@ describe('without a display', () => {
     start = Date.now();
     await at.session.connect(at.display);
     await run(4000);
-    expect(at.display.sent).toEqual(['100 1 2 - whole', '3100 1 - -']);
+    at.follower.switchShapes();
+    await run(1000);
+    expect(at.display.sent).toEqual(['100 1 2 - whole', '4000 - 2 -']);
   });
 
   it('the shape is still the right one when a row above it was put back', async () => {
@@ -843,7 +772,9 @@ describe('without a display', () => {
     start = Date.now();
     await at.session.connect(at.display);
     await run(4000);
-    expect(at.display.sent).toEqual(['100 1 2 3 whole', '3100 1 2 -']);
+    at.follower.switchShapes();
+    await run(1000);
+    expect(at.display.sent).toEqual(['100 1 2 3 whole', '4000 - - 3']);
   });
 
   it('a row that gets its shape there is still known when a row above it is removed', async () => {
@@ -859,17 +790,9 @@ describe('without a display', () => {
     start = Date.now();
     await at.session.connect(at.display);
     await run(4000);
-    expect(at.display.sent).toEqual(['100 1 - 3 whole', '3100 1 - -']);
-  });
-
-  it('a shape that is Off is not raised again for a display that came later', async () => {
-    const at = await visit({ isConnected: false, roles: [ON, OFF, ON] });
-    at.come(1);
+    at.follower.switchShapes();
     await run(1000);
-    start = Date.now();
-    await at.session.connect(at.display);
-    await run(A_WHILE);
-    expect(at.display.sent).toEqual(['100 1 - 3 whole']);
+    expect(at.display.sent).toEqual(['100 1 - 3 whole', '4000 - - 3']);
   });
 
   it('the same one gets its picture again when it is connected again', async () => {
@@ -881,7 +804,9 @@ describe('without a display', () => {
     at.fromNow();
     await at.session.connect(at.display);
     await run(4000);
-    expect(at.display.sent).toEqual(['100 1 2 3 whole', '3100 1 - 3']);
+    at.follower.switchShapes();
+    await run(1000);
+    expect(at.display.sent).toEqual(['100 1 2 3 whole', '4000 - 2 -']);
   });
 
   it('nothing is drawn when it is gone, and all of it when there is another', async () => {
@@ -901,12 +826,12 @@ describe('without a display', () => {
     start = Date.now();
     await at.session.connect(other);
     await run(4000);
-    expect(other.sent).toEqual(['100 768 whole', '3100 768']);
+    expect(other.sent).toEqual(['100 768 whole']);
   });
 });
 
-const PAD = { cols: 60, rows: 40, lineCells: 20, lineInPicture: false, minFeelMs: 0 };
-const MONARCH = { cols: 96, rows: 36, lineCells: 32, lineInPicture: true, minFeelMs: 0 };
+const PAD = { cols: 60, rows: 40, lineCells: 20, lineInPicture: false };
+const MONARCH = { cols: 96, rows: 36, lineCells: 32, lineInPicture: true };
 const DISPLAYS = [
   ['a Dot Pad', PAD],
   ['a Monarch', MONARCH],
@@ -950,6 +875,41 @@ const isIn = (box, view) => {
 };
 /** A few rows of a long drawing, to stand for all of them. */
 const someOf = (rows) => [...rows.keys()].filter((i) => i < 6 || i % 12 === 0);
+
+describe.each(DISPLAYS)('one shape by itself on %s', (_, facts) => {
+  it.each(['bird-drawing.svg', 'nested-squares.svg', 'create-logo-colors-trace.svg'])(
+    'is exactly where it was among all, however close, and leaves the place alone: %s',
+    async (name) => {
+      const at = await lookAt(name, facts);
+      const setView = vi.spyOn(at.list.picture, 'setView');
+      const { allShapes, only } = createPictures();
+      const last = () => at.display.pictures.at(-1);
+      for (const [row, ...moves] of [[1], [0, 'in', 'in', 'right'], [2, 'in', 'down'], [1, 'left']]) {
+        at.come(row);
+        moves.forEach(at.move);
+        await run(5000);
+        const [{ view }, count] = [at.list, setView.mock.calls.length];
+        const state = at.list.pictureState();
+        const [all, own] = [allShapes(state, at.win()), only(state, 'all', [row], at.win())];
+        expect(last()).toEqual(all);
+        at.follower.switchShapes();
+        await run(5000);
+        expect(last()).toEqual(own);
+        // To another shape and back, which may be out of view by now.
+        at.come((row + 1) % 3);
+        await run(5000);
+        at.come(row);
+        await run(5000);
+        expect(last()).toEqual(own);
+        at.follower.switchShapes();
+        await run(5000);
+        expect(last()).toEqual(all);
+        expect(at.list.view).toBe(view);
+        expect(setView).toHaveBeenCalledTimes(count);
+      }
+    }
+  );
+});
 
 describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
   it.each(['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg', 'create-logo-colors-trace.svg'])(
@@ -1078,20 +1038,11 @@ describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
     for (const [row, ...moves] of [[3, 'in'], [40, 'in', 'in', 'left', 'up'], [80, 'right', 'down'], [7, 'out', 'out']]) {
       at.come(row);
       moves.forEach(at.move);
+      await run(5000);
       at.move('fit');
       expect(at.list.view).toEqual(at.list.natural);
-      at.session.hold(true);
-      await run(9000);
-      // Held, the pins show the mark, so a change that shows none asks for the picture.
-      at.list.rows[row].role = OFF;
-      at.tell('rows', []);
-      await run(9000);
-      at.list.rows[row].role = ON;
-      at.come(null);
-      at.tell('rows', []);
-      await run(9000);
+      await run(5000);
       expect(at.display.pictures.at(-1)).toEqual(whole);
-      at.session.hold(false);
     }
   });
 
@@ -1184,6 +1135,19 @@ describe('where the picture can go', () => {
     at.list.picture.setView({ x: 55, y: 0, w: 30, h: 20 });
     at.move('in');
     expect(middle()).toBeCloseTo(59, 6);
+  });
+
+  it('is closer to the middle of the pins when the shape is out of view, and not to that', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.list.picture.setView({ x: 25, y: 15, w: 30, h: 20 });
+    for (const kind of ['in', 'in', 'out']) {
+      at.move(kind);
+      const { x, y, w, h } = at.place();
+      expect(x + w / 2).toBeCloseTo(40, 6);
+      expect(y + h / 2).toBeCloseTo(25, 6);
+    }
+    expect(at.isFelt(0)).toBe(false);
   });
 
   it('is all of the drawing for Fit, with a shape that lies beside the page', async () => {
@@ -1411,30 +1375,6 @@ describe('what is said of a move', () => {
     expect(await at.heard()).toEqual(['Zoomed to 1.5 times. Nothing more to the left. More to the right, above and below.']);
   });
 
-  it('has the news of the selection in the same message', async () => {
-    const at = await onPage();
-    at.come(0);
-    at.select(0, 1, 2, 3);
-    at.move('in');
-    expect(await at.heard()).toEqual([`Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`]);
-    // It is news again when others were selected in between, however short that was.
-    at.move('out');
-    at.select(0, 1);
-    await run(150);
-    at.select(0, 1, 2, 3);
-    expect(await at.heard()).toEqual([`The whole drawing. ${WORDS.allSelected}`]);
-  });
-
-  it('leaves the news of the selection alone where there is no place to tell', async () => {
-    // Nobody can read these two paths, so there is no outline, and a move goes by the screen.
-    const rows = [shapeAt(1, 1), shapeAt(51, 1)].map((row) => ({ ...row, pathData: 'M1 1' }));
-    const at = await onPage({ rows });
-    at.come(0);
-    at.select(0, 1);
-    at.list.picture.setView({ x: 10, y: 10, w: 20, h: 10 });
-    expect(await at.heard()).toEqual([WORDS.allSelected]);
-  });
-
   it('is told of a mouse that was quicker than the first picture', async () => {
     const at = await onPage({ isConnected: false });
     await at.session.connect(at.display);
@@ -1462,7 +1402,7 @@ describe('what is said of a move', () => {
     const at = await onPage();
     at.move('in');
     at.come(0);
-    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
+    expect(await at.heard()).toEqual(['Out of view, to the left. Go to the shape shows it.']);
     at.move('right');
     at.set([0], CUT);
     expect(await at.heard()).toEqual([]);
@@ -1496,28 +1436,26 @@ describe('a crowded picture', () => {
     expect(other.said).toEqual([CROWDED]);
   });
 
-  it('is told again of a display that is connected again, and so is the selection', async () => {
+  it('is told again of a display that is connected again', async () => {
     const at = await visit({ isConnected: false });
-    at.come(0);
-    at.select(0, 1, 2);
     const heard = [];
     for (let i = 0; i < 2; i++) {
       await at.session.connect(at.display);
       heard.push(at.follower.news());
       await run(5000);
       // With a copy on the page there is still something to draw on, and nothing new to say.
-      const stop = at.session.copyTo({ facts: { ...GRID }, pulses: Infinity, draw: vi.fn() });
+      const stop = at.session.copyTo({ facts: { ...GRID }, draw: vi.fn() });
       at.session.disconnect();
       await run(5000);
       stop();
     }
-    expect(heard).toEqual(Array(2).fill(`${WORDS.allSelected} ${CROWDED}`));
+    expect(heard).toEqual(Array(2).fill(CROWDED));
     expect(at.said).toEqual([]);
   });
 
   it('is not told of the copy on screen, which is for the eyes', async () => {
     const at = await visit({ isConnected: false });
-    at.session.copyTo({ facts: GRID, pulses: Infinity, draw: vi.fn() });
+    at.session.copyTo({ facts: GRID, draw: vi.fn() });
     await run(5000);
     expect(at.said).toEqual([]);
   });
@@ -1545,19 +1483,20 @@ describe('a crowded picture', () => {
     expect(at.said).toEqual([]);
   });
 
-  it('is told where a person comes to a shape, and where they go back to it', async () => {
+  it('is told where a person goes to a shape, and where they go back to it', async () => {
     const at = await onPage({ rows: crowd() });
     at.come(0);
     for (let i = 0; i < 3; i++) at.move('in');
     expect((await at.heard())[0]).not.toContain(CROWDED);
-    at.come(64);
-    expect(await at.heard()).toEqual([`Moved to show Square 65. ${CROWDED}`]);
     at.come(37);
-    for (let i = 0; i < 8; i++) at.move('left');
-    expect((await at.heard())[0]).not.toContain(CROWDED);
-    at.said.length = 0;
-    at.follower.goToShape();
-    expect(at.said).toEqual([`Moved to show Square 38. More to the left, above and below. ${CROWDED}`]);
+    await run(5000);
+    for (let i = 0; i < 2; i++) {
+      at.said.length = 0;
+      at.follower.goToShape();
+      expect(at.said).toEqual([`Moved to show Square 38. More to the left, above and below. ${CROWDED}`]);
+      for (let k = 0; k < 8; k++) at.move('left');
+      expect((await at.heard())[0]).not.toContain(CROWDED);
+    }
   });
 
   it('is told once, and again only when it was less in between', async () => {
@@ -1596,40 +1535,68 @@ describe('coming to a shape that is out of view', () => {
     return at;
   }
 
-  it('moves the pins as little as can be, by whole pins, and says so once', async () => {
+  const goTo = 'Go to the shape shows it.';
+
+  it('moves nothing, and says once where it is', async () => {
     const at = await closeUp();
-    const before = at.place();
-    const views = at.views();
+    const [{ view }, views] = [at.list, at.views()];
     at.come(3);
-    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
-    expect(at.views()).toBe(views + 1);
-    const { x, y, w, h } = at.place();
-    const pins = (units) => units * at.win().pinsPerUnit;
-    expect(w).toBeCloseTo(before.w, 9);
-    for (const by of [pins(x - before.x), pins(y - before.y)]) expect(by).toBeCloseTo(Math.round(by), 6);
-    // The square ends at 59 across and 39 down: one pin to spare, and no two.
-    for (const spare of [pins(x + w - 59), pins(y + h - 39)]) {
-      expect(spare).toBeGreaterThan(1 - 1e-6);
-      expect(spare).toBeLessThan(2);
-    }
-    // The true picture is felt first, and then the shape moves.
+    expect(await at.heard()).toEqual([`Out of view, to the right and below. ${goTo}`]);
+    await run(A_WHILE);
+    expect(at.said).toHaveLength(1);
+    expect(at.display.sent).toEqual([]);
+    expect([at.list.view, at.views()]).toEqual([view, views]);
+    at.follower.goToShape();
+    expect(at.isWhole(3)).toBe(true);
+    // From there the first one is the other way.
+    at.come(0);
+    expect(await at.heard()).toEqual([`Out of view, to the left and above. ${goTo}`]);
+  });
+
+  it.each([
+    [0, 'to the left and above'],
+    [1, 'to the right and above'],
+    [2, 'to the left and below'],
+    [3, 'to the right and below'],
+    [4, 'to the left'],
+    [5, 'to the right'],
+    [6, 'above'],
+    [7, 'below'],
+  ])('knows every side: shape %i is %s', async (row, where) => {
+    const between = [[1, 16], [51, 16], [26, 1], [26, 31]].map(([x, y]) => shapeAt(x, y));
+    const at = await onPage({ rows: [...cornered(), ...between] });
+    at.list.picture.setView({ x: 24, y: 16, w: 12, h: 8 });
     await run(5000);
-    const [first, second, third] = at.display.pictures;
-    expect(at.display.sent[0]).toMatch(/^500 /);
-    expect(first).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
-    expect(second).not.toEqual(first);
-    expect(third).toEqual(first);
+    at.come(row);
+    expect(await at.heard()).toEqual([`Out of view, ${where}. ${goTo}`]);
+  });
+
+  it('leaves the pins blank for one that shows by itself, until the person goes to it', async () => {
+    const at = await closeUp({ alone: true, rows: [...cornered().slice(0, 3), shapeAt(51, 31, 8, 8, OFF)] });
+    const up = () => at.display.pictures.at(-1).reduce((sum, pin) => sum + pin, 0);
+    at.come(3);
+    expect(await at.heard()).toEqual([`Out of view, to the right and below. ${goTo}`]);
+    expect(up()).toBe(0);
+    at.follower.goToShape();
+    await run(5000);
+    // The whole outline of the square, 27 pins wide.
+    expect(up()).toBe(104);
+    // The switch says it as well.
+    at.come(0);
+    await run(5000);
+    at.said.length = 0;
+    for (let i = 0; i < 2; i++) at.follower.switchShapes();
+    expect(at.said).toEqual(['All 3 shapes.', `Only Square 1. Out of view, to the left and above. ${goTo}`]);
   });
 
   it('gives the words back for a walk, because its line is written already', async () => {
     const at = await closeUp();
-    expect(at.tell('walk', [3])).toBe('Moved to show it.');
-    expect(at.isWhole(3)).toBe(true);
-    expect(at.tell('walk', [3])).toBeNull();
+    expect(at.tell('walk', [3])).toBe(`Out of view, to the right and below. ${goTo}`);
+    expect(at.tell('walk', [0])).toBeNull();
     expect(await at.heard()).toEqual([]);
   });
 
-  it('moves nothing for a shape that is in view, or in the whole drawing', async () => {
+  it('says nothing of a shape that is in view, or in the whole drawing', async () => {
     const at = await onPage({ rows: [...cornered(), shapeAt(20, 14)] });
     for (const row of [3, 0, 4]) at.come(row);
     expect(at.tell('walk', [1])).toBeNull();
@@ -1643,110 +1610,57 @@ describe('coming to a shape that is out of view', () => {
     expect(at.views()).toBe(views);
   });
 
-  it('shows the whole drawing again when that is where it is', async () => {
-    const at = await onPage();
-    at.list.picture.setView({ ...PAGE, x: PAGE.w / 4 });
-    await run(5000);
-    at.fromNow();
-    expect(at.list.view).not.toBe(PAGE);
-    at.come(0);
-    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
-    expect(at.list.view).toBe(PAGE);
-  });
-
-  it.each(DISPLAYS)('ends with all of it in view, or a part that can be felt, on %s', async (_, facts) => {
+  it.each(DISPLAYS)('is told of each shape without a pin on the display, and of no other, on %s', async (_, facts) => {
     const at = await lookAt('bird-drawing.svg', facts);
     for (let i = 0; i < 4; i++) at.move('in');
-    let moves = 0;
-    for (const row of [...at.boxes.keys(), ...[...at.boxes.keys()].reverse()]) {
-      const before = at.place();
-      const extra = at.tell('walk', [row]);
-      const after = at.place();
-      expect(at.isFelt(row), `row ${row}`).toBe(true);
-      expect(at.isWhole(row), `row ${row}`).toBe(at.couldBe(row));
-      expect(after.w).toBeCloseTo(before.w, 9);
-      const hasMoved = after.x !== before.x || after.y !== before.y;
-      expect(extra).toBe(hasMoved ? 'Moved to show it.' : null);
-      if (hasMoved) moves += 1;
-    }
-    expect(moves).toBeGreaterThan(9);
+    const { view } = at.list;
+    const told = [...at.boxes.keys()].map((row) => at.tell('walk', [row]) !== null);
+    expect(told).toEqual([...at.boxes.keys()].map((row) => !at.isFelt(row)));
+    expect(new Set(told).size).toBe(2);
+    expect(at.list.view).toBe(view);
   });
 
-  it('brings in the closest part of a shape that is too large to show whole', async () => {
+  it('goes by the closest part of a shape that lies all round', async () => {
     // A frame round the page, and a square in the middle of it.
     const at = await onPage({ rows: [shapeAt(1, 1, 58, 38), shapeAt(26, 16)] });
     at.come(1);
     for (let i = 0; i < 3; i++) at.move('in');
     expect(at.isFelt(0)).toBe(false);
-    at.come(0);
-    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
-    expect(at.isFelt(0)).toBe(true);
-    // Its upper edge is the closest one. It is a quarter of the display inside, which is
-    // 10 pins, so that a hand comes across it, and the display has not gone sideways.
-    const { x, y, w } = at.place();
-    const inside = (1 - y) * at.win().pinsPerUnit;
-    expect(inside).toBeGreaterThan(10);
-    expect(inside).toBeLessThan(13);
-    expect(x + w / 2).toBeCloseTo(30, 6);
-    // A part of it can be felt now, so there is no reason to move again.
-    const views = at.views();
-    at.come(0);
-    expect(await at.heard()).toEqual([]);
-    expect(at.views()).toBe(views);
-  });
-
-  it('keeps the side of it that fits, when a part of it is brought in', async () => {
-    // Two pieces, far apart: together as wide as the display, and much higher.
-    const pieces = { ...shapeAt(0, 0), pathData: 'M2 0 h56 v4 h-56 Z M2 96 h4 v4 h-4 Z' };
-    const at = await onPage({ page: { x: 0, y: 0, w: 60, h: 100 }, rows: [pieces, shapeAt(20, 60)] });
-    at.come(1);
-    at.list.picture.setView({ x: 0, y: 50, w: 60, h: 40 });
     await run(5000);
-    expect(at.isFelt(0)).toBe(false);
     at.come(0);
-    expect(await at.heard()).toEqual(['Moved to show Square 1.']);
-    expect(at.isFelt(0)).toBe(true);
-    near(at.place(), [0, 67, 60, 40]);
+    expect(await at.heard()).toEqual([`Out of view, above. ${goTo}`]);
   });
 
   it('is for a click too, which comes to a shape and changes it in one go', async () => {
     const at = await closeUp({ rows: [...cornered(), shapeAt(51, 31)] });
     const views = at.views();
     for (const [row, role, reason, extra] of [
-      [3, OFF, 'role', 'Moved to show it. Another shape is still raised here.'],
-      [0, CUT, 'role', 'Moved to show it.'],
-      [2, ON, 'layer', 'Moved to show it.'],
-      [2, CUT, 'role', null],
+      [3, OFF, 'role', `Out of view, to the right and below. ${goTo}`],
+      [0, CUT, 'role', null],
+      [2, ON, 'layer', `Out of view, below. ${goTo}`],
+      [2, CUT, 'role', `Out of view, below. ${goTo}`],
     ]) {
       at.come(row);
       expect(at.set([row], role, reason)).toBe(extra);
-      expect(at.isWhole(row)).toBe(true);
-      const shown = createPictures().allShapes(at.list.pictureState(), at.win());
       expect(await at.heard()).toEqual([]);
-      expect(at.display.pictures).toContainEqual(shown);
     }
-    expect(at.views()).toBe(views + 3);
-    // Later it is a change like every other, wherever the picture has gone since.
-    for (let i = 0; i < 9; i++) at.move('right');
-    await run(5000);
+    // Later it is a change like every other.
     expect(at.set([2], ON)).toBeNull();
-    expect(at.isWhole(2)).toBe(false);
+    expect(at.views()).toBe(views);
   });
 
-  it('moves once for a key held down in the list, to the last shape', async () => {
+  it('is told once for a key held down in the list, of the last shape', async () => {
     const at = await closeUp();
-    const views = at.views();
     for (let step = 0; step < 30; step++) {
       at.come(step % 4);
       await run(33);
     }
-    expect(at.views()).toBe(views);
-    at.come(3);
-    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
-    expect(at.views()).toBe(views + 1);
+    expect(at.said).toEqual([]);
+    at.come(2);
+    expect(await at.heard()).toEqual([`Out of view, below. ${goTo}`]);
   });
 
-  it('moves nothing for a part of a large shape, even when one side of it would fit', async () => {
+  it('says nothing of a large shape that has a part in view', async () => {
     // Close up it is 135 pins across and 13 down. Its upper edge is above the display.
     const at = await closeUp({ rows: [...cornered(), shapeAt(5, 12, 40, 4)] });
     at.list.picture.setView({ x: 10, y: 13, w: 160 / 9, h: 320 / 27 });
@@ -1758,36 +1672,27 @@ describe('coming to a shape that is out of view', () => {
     expect(at.isFelt(4)).toBe(true);
   });
 
-  it('is not for a change of the selection alone, and brings in the one they came to', async () => {
+  it('is told of the one they came to, and of several only when none of them is in view', async () => {
     const at = await closeUp();
-    const views = at.views();
     at.select(1, 2);
     at.select(0, 1, 2);
     expect(await at.heard()).toEqual([]);
-    expect(at.views()).toBe(views);
+    // It has just been named, and only another one of the three is in view.
     at.come(2);
-    expect(await at.heard()).toEqual(['Moved to show Square 3.']);
-    expect(at.isWhole(2)).toBe(true);
+    expect(await at.heard()).toEqual([`Out of view, below. ${goTo}`]);
+    at.select(2, 3);
+    expect(await at.heard()).toEqual([`Out of view, below. ${goTo}`]);
+    at.select(0, 2);
+    expect(await at.heard()).toEqual([]);
+    at.follower.switchShapes();
+    expect(at.said).toEqual(['Only the 2 selected shapes.']);
   });
 
-  it('raises a shape that is Off where it can be felt', async () => {
-    const at = await closeUp({ rows: [...cornered().slice(0, 3), shapeAt(51, 31, 8, 8, OFF)] });
-    at.come(3);
-    expect(await at.heard()).toEqual(['Moved to show Square 4.']);
-    await run(A_WHILE);
-    // Three times up and down again: 104 pins are the whole outline of the square.
-    const up = at.display.pictures.map((pins) => pins.reduce((sum, pin) => sum + pin, 0));
-    expect(up.filter((pins) => pins > 0)).toEqual([104, 104, 104]);
-    expect(up.at(-1)).toBe(0);
-  });
-
-  it('gives way to a pan that comes just after it', async () => {
+  it('comes in the message of a pan that is just after it', async () => {
     const at = await closeUp();
     at.come(3);
     at.move('right');
-    const { x, y } = at.place();
-    expect(await at.heard()).toEqual(['Moved right. More to the left, to the right and below.']);
-    expect([at.place().x, at.place().y]).toEqual([x, y]);
+    expect(await at.heard()).toEqual([`Moved right. More to the left, to the right and below. Out of view, to the right and below. ${goTo}`]);
   });
 
   it('is not without a display, nor with the copy on screen alone', async () => {
@@ -1798,7 +1703,7 @@ describe('coming to a shape that is out of view', () => {
     expect(at.tell('walk', [3])).toBeNull();
     for (const kind of ['in', 'right', 'fit']) expect(at.follower.onPictureMove(kind)).toBeNull();
     await run(5000);
-    const copy = { facts: PAD, pulses: Infinity, draw: vi.fn() };
+    const copy = { facts: PAD, draw: vi.fn() };
     at.session.copyTo(copy);
     await run(5000);
     expect(copy.draw).toHaveBeenCalled();
@@ -1812,25 +1717,23 @@ describe('coming to a shape that is out of view', () => {
 });
 
 describe('Go to the shape', () => {
-  it('has it in the middle of the display, and moves it once more', async () => {
-    const at = await onPage({ pulses: 3 });
+  it('has it in the middle of the display, with one picture', async () => {
+    const at = await onPage();
     at.come(3);
     for (let i = 0; i < 3; i++) at.move('in');
-    await run(A_WHILE);
+    await run(5000);
     at.move('left');
-    await run(A_WHILE);
-    at.fromNow();
-    at.follower.goToShape();
-    expect(at.said).toEqual(['Moved to show Square 4. More to the left and above.']);
-    near(at.place(), [55 - 80 / 9, 35 - 160 / 27, 160 / 9, 320 / 27]);
-    await run(A_WHILE);
-    expect(at.said).toHaveLength(1);
-    // The true picture, three beats, and the mark that it rests on.
-    expect(at.display.sent).toHaveLength(8);
-    at.fromNow();
-    at.follower.goToShape();
-    await run(A_WHILE);
-    expect(at.display.sent.length).toBeGreaterThan(5);
+    await run(5000);
+    for (const pictures of [1, 0]) {
+      at.fromNow();
+      at.follower.goToShape();
+      expect(at.said).toEqual(['Moved to show Square 4. More to the left and above.']);
+      near(at.place(), [55 - 80 / 9, 35 - 160 / 27, 160 / 9, 320 / 27]);
+      await run(A_WHILE);
+      expect(at.said).toHaveLength(1);
+      // It is there already the second time.
+      expect(at.display.sent).toHaveLength(pictures);
+    }
   });
 
   it('goes out by whole steps until all of it fits, and says how close that is', async () => {
@@ -1882,13 +1785,15 @@ describe('Go to the shape', () => {
     expect(at.win().pinsPerUnit).not.toBe(pinsPerUnit);
   });
 
-  it('is one message, with what had not been said yet', async () => {
+  it('is one message, also when it comes just after a move', async () => {
     const at = await onPage();
     at.come(0);
-    at.select(0, 1, 2, 3);
+    at.move('in');
+    await run(5000);
+    at.said.length = 0;
     at.move('right');
     at.follower.goToShape();
-    expect(at.said).toEqual([`Moved to show Square 1. More to the right and below. ${WORDS.allSelected}`]);
+    expect(at.said).toEqual(['Moved to show Square 1. More to the right and below.']);
     await run(5000);
     expect(at.said).toHaveLength(1);
   });
@@ -2024,51 +1929,6 @@ describe('the overview', () => {
     expect(at.display.pictures[0]).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
   });
 
-  it('has the news of the selection in the message that ends it', async () => {
-    const at = await closeUp();
-    at.follower.overview();
-    at.select(0, 1, 2, 3);
-    await run(5000);
-    expect(at.said).toEqual([SHOWN]);
-    at.follower.endOverview();
-    await run(5000);
-    expect(at.said).toEqual([SHOWN, `${BACK} ${WORDS.allSelected}`]);
-    // And in the one that says that everything shows.
-    const other = await onPage();
-    other.come(0);
-    other.select(0, 1, 2, 3);
-    other.follower.overview();
-    await run(5000);
-    expect(other.said).toEqual([`The whole drawing. ${WORDS.allSelected}`]);
-  });
-
-  it('has it once more when others were selected while it showed', async () => {
-    const at = await closeUp();
-    at.select(0, 1, 2, 3);
-    await run(5000);
-    at.follower.overview();
-    for (const rows of [[0, 3], [0, 1, 2, 3]]) {
-      at.select(...rows);
-      await run(5000);
-    }
-    at.follower.endOverview();
-    expect(at.said).toEqual([WORDS.allSelected, SHOWN, `${BACK} ${WORDS.allSelected}`]);
-  });
-
-  it('has it once more after it has shown for another shape, however short that was', async () => {
-    const at = await closeUp();
-    at.set([1], OFF);
-    at.select(0, 2, 3);
-    at.come(3);
-    await run(5000);
-    expect(at.said).toEqual([WORDS.allSelected]);
-    at.come(1);
-    at.follower.overview();
-    at.come(3);
-    await run(5000);
-    expect(at.said).toEqual([WORDS.allSelected, SHOWN, `${BACK} ${WORDS.allSelected}`]);
-  });
-
   it.each(['in', 'out', 'left', 'right', 'up', 'down', 'fit'])('ends with a key that moves the picture, which does only that: %s', async (kind) => {
     const at = await closeUp();
     at.follower.overview();
@@ -2083,13 +1943,14 @@ describe('the overview', () => {
     expect(at.list.view).not.toBe(at.place);
   });
 
-  it('ends when the person comes to a shape, with one sentence for both', async () => {
+  it('ends when the person comes to a shape, with one message for both', async () => {
     const at = await closeUp();
+    const away = `${BACK} Out of view, to the left and above. Go to the shape shows it.`;
     for (const [act, extra, said] of [
       [() => at.come(3), undefined, [BACK]],
-      [() => at.come(0), undefined, ['Moved to show Square 1.']],
-      [() => at.tell('walk', [0]), BACK, []],
-      [() => at.tell('walk', [3]), 'Moved to show it.', []],
+      [() => at.come(0), undefined, [away]],
+      [() => at.tell('walk', [0]), away, []],
+      [() => at.tell('walk', [3]), BACK, []],
       [() => at.come(3) ?? at.set([3], CUT), BACK, []],
     ]) {
       at.follower.overview();
@@ -2098,7 +1959,7 @@ describe('the overview', () => {
       expect(act() ?? undefined).toBe(extra);
       await run(5000);
       expect(at.said).toEqual(said);
-      expect(at.place.w).toBe(at.list.view.w);
+      expect(at.list.view).toBe(at.place);
     }
   });
 
@@ -2228,12 +2089,13 @@ describe('Where am I', () => {
     at.move('in');
     expect(ask()).toBe('No shape yet. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
     at.come(3);
-    expect(ask()).toBe('Square 4, hole. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below.');
+    const away = 'Out of view, to the right. Go to the shape shows it.';
+    expect(ask()).toBe(`Square 4, hole. Height: All shapes. Zoomed to 1.5 times. More to the left, to the right, above and below. ${away}`);
     at.move('fit');
     expect(ask()).toBe('Square 4, hole. Height: All shapes. The whole drawing.');
     // Dragged from the whole drawing, it is as large as before.
     at.list.picture.setView({ ...PAGE, x: -PAGE.w / 4 });
-    expect(ask()).toBe('Square 4, hole. Height: All shapes. Not zoomed in. More to the right.');
+    expect(ask()).toBe(`Square 4, hole. Height: All shapes. Not zoomed in. More to the right. ${away}`);
   });
 
   it('goes back to the place first, during the overview', async () => {
@@ -2258,14 +2120,37 @@ describe('Where am I', () => {
     const at = await onPage();
     at.come(0);
     at.move('in');
-    at.select(0, 1, 2, 3);
     await run(ms);
     at.follower.whereAmI();
     await run(5000);
-    expect(at.said).toEqual([
-      `Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below. ${WORDS.allSelected}`,
-    ]);
+    expect(at.said).toEqual(['Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below.']);
     expect(at.display.pictures.at(-1)).toEqual(createPictures().allShapes(at.list.pictureState(), at.win()));
+  });
+
+  it('is all that is said of a shape out of view when it is asked just after coming there', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.move('in');
+    await run(5000);
+    at.said.length = 0;
+    at.come(3);
+    at.follower.whereAmI();
+    await run(5000);
+    expect(at.said).toEqual([
+      'Square 4, foreground. Height: All shapes. Zoomed to 1.5 times. More to the right and below. Out of view, to the right and below. Go to the shape shows it.',
+    ]);
+  });
+
+  it('says that no other shape is up, and what there is of this one past the edges', async () => {
+    const at = await onPage();
+    at.come(0);
+    at.move('in');
+    at.follower.switchShapes();
+    at.follower.whereAmI();
+    expect(at.said.at(-1)).toBe('Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. Only this shape is up. Nothing more past the edges.');
+    at.select(0, 3);
+    at.follower.whereAmI();
+    expect(at.said.at(-1)).toBe('Square 1, foreground. Height: All shapes. Zoomed to 1.5 times. Only the selected shapes are up. More to the right and below.');
   });
 
   it('is said of a display that is connected while the view is closer', async () => {
@@ -2291,7 +2176,7 @@ describe('the three commands without a display', () => {
     const before = at.list.view;
     expect(commands()).toEqual([]);
     expect(at.list.view).toBe(before);
-    at.session.copyTo({ facts: PAD, pulses: Infinity, draw: vi.fn() });
+    at.session.copyTo({ facts: PAD, draw: vi.fn() });
     await run(5000);
     expect(commands()).toEqual([
       'Moved to show Square 1. More to the right and below.',
@@ -2358,57 +2243,33 @@ describe('another height', () => {
     expect(at.display.sent).toEqual([`${2 * 90 + 500} - - (3)`]);
   });
 
-  it('has the same place, and the shape the person is on goes on there', async () => {
-    const at = await visit({ pulses: 3, prepare: onLayers(1, 2, 2) });
-    at.list.view = { ...WHOLE, x: 0 };
+  it('has the same place, and the shape that shows by itself is the only one there too', async () => {
+    const at = await visit({ alone: true, prepare: onLayers(1, 2, 2) });
     const { view } = at.list;
     at.come(1);
-    await run(A_WHILE);
+    await run(1000);
     at.fromNow();
     at.follower.setShow(2);
     await run(A_WHILE);
-    const [rest, other] = ['- (2) (3)', '- - (3)'];
-    // Filled as it is, it rests as an outline.
-    const mark = '- 2 (3)';
-    expect(at.display.sent).toEqual([`500 ${rest}`, ...turns(3500, other, rest, other, rest, other, rest, mark)]);
+    expect(at.said).toEqual(['Layer 2, 1.6 mm up. 2 shapes.']);
+    expect(at.display.sent).toEqual(['500 - (2) -']);
     expect(at.list.view).toBe(view);
   });
 
-  it('has a hole where a shape is Cut out, which comes up and goes down again', async () => {
-    const at = await visit({ pulses: 3, roles: [ON, CUT, ON] });
-    at.follower.setShow(1);
-    await run(5000);
-    at.fromNow();
+  it('has a hole where a shape is Cut out, for a person who is on it too', async () => {
+    const at = await atHeight(1, { roles: [ON, CUT, ON] });
+    expect(at.display.pictures).toHaveLength(2);
     at.come(1);
     await run(A_WHILE);
-    const [rest, other] = ['(1) - (3)', '(1) (2) (3)'];
-    expect(at.display.sent).toEqual(turns(500, other, rest, other, rest, other, rest, 'another picture'));
-    // Its mark is a wall round it.
-    const { boxOf, restMark } = createPictures();
-    const state = at.list.pictureState();
-    const wall = restMark(state, 1, [1], pinWindow(WHOLE, GRID, boxOf(state)), 'outline');
-    expect(at.display.pictures.at(-1)).toEqual(wall);
-    expect(at.said).toEqual([]);
+    expect(nameOf({ pins: at.display.pictures.at(-1) })).toBe('(1) - (3)');
+    expect([at.display.sent, at.said]).toEqual([[], []]);
   });
 
-  it('does not fill a hole to mark the shape round it', async () => {
-    // All of the first square is cut out but its edge, so its outline would change nothing.
-    const hole = { key: {}, role: CUT, layer: 1, pathData: 'M2 2 h4 v4 h-4 Z' };
-    const at = await atHeight(1, { pulses: 3, prepare: (list) => list.rows.push(hole) });
-    at.come(0);
-    await run(A_WHILE);
-    expect(at.display.sent.slice(0, 2)).toEqual(turns(500, '- (2) (3)', '1 (2) (3)'));
-    const mark = at.display.pictures.at(-1);
-    const inside = [2, 3, 4, 5].flatMap((y) => [2, 3, 4, 5].map((x) => mark[y * GRID.cols + x]));
-    expect(inside).not.toContain(1);
-  });
-
-  it('raises a shape of a lower one three times, and says where it is', async () => {
+  it('says where a shape is that is lower', async () => {
     const at = await atHeight(3, { prepare: onLayers(1, 2, 3) });
     at.come(0);
     await run(A_WHILE);
-    const [up, down] = ['(1) - (3)', '- - (3)'];
-    expect(at.display.sent).toEqual(turns(500, up, down, up, down, up, down));
+    expect(at.display.sent).toEqual([]);
     expect(at.said).toEqual(['Not at this height. It is on layer 1.']);
     // Given back where something takes an answer, and not said beside it.
     at.said.length = 0;
@@ -2502,9 +2363,7 @@ describe('another height', () => {
     at.select(0, 1);
     await run(A_WHILE);
     expect(at.said).toEqual(['Not at this height.']);
-    // They are raised for the person, as any that one comes to. Two of three fill the pins more.
-    const [down, up] = ['- - -', 'another picture'];
-    expect(at.display.sent).toEqual(turns(500, down, up, down, up, down, up, down));
+    expect(at.display.sent).toEqual(['100 - - -']);
   });
 
   it('says once where a shape is, for a walk that comes just after the keyboard', async () => {
@@ -2536,21 +2395,6 @@ describe('another height', () => {
     expect(parts.set([0], OFF)).toBeNull();
   });
 
-  it('has its own news of the selection, in the same message', async () => {
-    const at = await visit({ roles: [CUT, ON, ON], prepare: onLayers(2, 2, 2) });
-    at.come(1);
-    at.select(1, 2);
-    await run(1000);
-    expect(at.said).toEqual([]);
-    // What is Cut out is blank there, so nothing is left to tell the two from.
-    at.follower.setShow(2);
-    expect(at.said).toEqual([`Layer 2, 1.6 mm up. 2 shapes. ${WORDS.allSelected}`]);
-    await run(A_WHILE);
-    expect(at.said).toHaveLength(1);
-    expect(at.display.last()).toBe('- (2) (3)');
-    expect(at.session.state.moving).toBe(false);
-  });
-
   it('is asked for by a key on the picture, which leaves the view and tells no move', async () => {
     const at = await visit({ prepare: onLayers(1, 2, 3) });
     expect(at.follower.onPictureMove('higher')).toBe(at.list.view);
@@ -2567,7 +2411,7 @@ describe('another height', () => {
     at.follower.setShow(1);
     at.follower.stepShow(1);
     const draw = vi.fn();
-    at.session.copyTo({ facts: GRID, pulses: Infinity, draw });
+    at.session.copyTo({ facts: GRID, draw });
     await run(1000);
     expect(at.follower.onPictureMove('higher')).toBeNull();
     expect(at.said).toEqual([]);
@@ -2966,6 +2810,7 @@ describe('the keys of a display', () => {
     ['goTo', ['Moved to show Square 2. The whole drawing.']],
     ['overview', ['The whole drawing.']],
     ['where', [`Square 2, ${ON}. Height: All shapes. The whole drawing.`]],
+    ['only', ['Only Square 2.']],
     ['undo', []],
     ['nextPart', []],
   ])('%s is done here, from every key that means it', async (id, said) => {
@@ -2979,7 +2824,7 @@ describe('the keys of a display', () => {
   });
 
   it('has something to do for each command, and each is tried here', () => {
-    expect(COMMANDS).toHaveLength(14 + 8 + 1);
+    expect(COMMANDS).toHaveLength(14 + 9);
   });
 
   it('a set runs once, when the last key is up', async () => {
@@ -3012,10 +2857,10 @@ describe('the keys of a display', () => {
   });
 
   it('sends the present picture whole for Redraw', async () => {
-    const at = await atKeys({ pulses: 3 });
+    const at = await atKeys({ alone: true });
     at.press('redraw');
     await run(5000);
-    expect(at.display.sent).toEqual(['0 1 (2) 3 whole']);
+    expect(at.display.sent).toEqual(['0 - 2 - whole']);
   });
 
   describe('a walk', () => {
@@ -3049,12 +2894,12 @@ describe('the keys of a display', () => {
     });
 
     it('ends at the last one when they come faster than the pins move', async () => {
-      const at = await atKeys({ row: 0, pulses: 3 });
+      const at = await atKeys({ row: 0, alone: true });
       at.press('next');
       await run(50);
       at.press('next');
       await run(A_WHILE);
-      expect(at.display.last()).toBe('1 2 (3)');
+      expect(at.display.sent).toEqual(['550 - - 3']);
     });
   });
 
@@ -3062,26 +2907,28 @@ describe('the keys of a display', () => {
     /** The middle of the square in a place, which is blank ground inside its outline. */
     const middleOf = (place) => [8 * place + 4, 4];
 
-    it('goes to the shape there, which moves and is named as after any walk', async () => {
-      const at = await atKeys({ row: 0, pulses: 3 });
-      at.display.touch(...middleOf(1));
-      expect(at.asked).toEqual([['walkTo', 1]]);
-      expect(at.said).toEqual([]);
-      await run(A_WHILE);
-      expect(at.display.sent.slice(0, 2)).toEqual(['500 1 - 3', '3500 1 2 3']);
-      expect(at.display.last()).toBe('1 (2) 3');
-    });
-
-    it('goes to the shape that the person is on as well, and it moves again', async () => {
-      const at = await atKeys({ row: 1, pulses: 3 });
+    it('goes to the shape there, which is named as after any walk and can show by itself', async () => {
+      const at = await atKeys({ row: 0 });
       at.display.touch(...middleOf(1));
       expect(at.asked).toEqual([['walkTo', 1]]);
       await run(1000);
-      expect(at.display.sent).toEqual(['500 1 - 3']);
+      expect([at.said, at.display.sent]).toEqual([[], []]);
+      at.press('only');
+      expect(at.said).toEqual(['Only Square 2.']);
+      await run(1000);
+      expect(at.display.sent).toEqual(['1000 - 2 -']);
+    });
+
+    it('goes to the shape that the person is on as well, and moves nothing', async () => {
+      const at = await atKeys({ row: 1 });
+      at.display.touch(...middleOf(1));
+      expect(at.asked).toEqual([['walkTo', 1]]);
+      await run(1000);
+      expect(at.display.sent).toEqual([]);
     });
 
     it('is told when there is no shape, and nothing moves', async () => {
-      const at = await atKeys({ roles: [ON, OFF, ON], row: 0, pulses: 3 });
+      const at = await atKeys({ roles: [ON, OFF, ON], row: 0 });
       at.display.touch(...middleOf(1));
       expect(at.said).toEqual(['No shape there.']);
       expect(at.asked).toEqual([]);
@@ -3160,45 +3007,27 @@ describe('the keys of a display', () => {
     it.each([
       ['is Off', { roles: [ON, OFF, ON] }, 'all'],
       ['is on another layer', { prepare: (list) => (list.layerWords = ['Layer 1', 'Layer 2']) }, 2],
-    ])('goes to a shape that %s for as long as the pins raise it', async (_, how, show) => {
-      const at = await atKeys({ row: null, pulses: 3, ...how });
+    ])('goes to a shape that %s while it shows by itself, and to no other', async (_, how, show) => {
+      const at = await atKeys({ row: 1, alone: true, ...how });
       at.follower.setShow(show);
       await run(5000);
-      at.come(1);
-      await run(2000);
-      expect(at.session.state.moving).toBe(true);
+      at.said.length = 0;
+      at.display.touch(...middleOf(0));
+      expect([at.asked, at.said]).toEqual([[], ['No shape there.']]);
       at.display.touch(...middleOf(1));
       expect(at.asked).toEqual([['walkTo', 1]]);
-      // It still stands there while its next pulse waits for quiet.
-      await run(300);
+      // It still stands there until the pins have all of them.
+      at.press('only');
       at.display.touch(...middleOf(1));
       expect(at.asked).toHaveLength(2);
-      await run(A_WHILE);
+      await run(5000);
       at.display.touch(...middleOf(1));
       expect(at.asked).toHaveLength(2);
       expect(at.said.at(-1)).toBe('No shape there.');
     });
 
-    it('does not go to one that is Off when only the others of a selection move', async () => {
-      const at = await atKeys({ roles: [ON, OFF, ON], row: 0, pulses: 3 });
-      at.select(0, 1);
-      await run(2000);
-      expect(at.session.state.moving).toBe(true);
-      at.display.touch(...middleOf(1));
-      expect([at.asked, at.said]).toEqual([[], ['No shape there.']]);
-    });
-
-    it('goes to a shape that is Off between two times that it comes up', async () => {
-      const at = await atKeys({ roles: [ON, OFF, ON], row: null, pulses: 3 });
-      at.come(1);
-      await run(4000);
-      expect(at.display.last()).toBe('1 - 3');
-      at.display.touch(...middleOf(1));
-      expect(at.asked).toEqual([['walkTo', 1]]);
-    });
-
     it('goes to one that is still up, although it has just been turned Off', async () => {
-      const at = await atKeys({ row: 0, pulses: 3 });
+      const at = await atKeys({ row: 0 });
       at.set([1], OFF);
       at.display.touch(...middleOf(1));
       expect(at.asked).toEqual([['walkTo', 1]]);
@@ -3214,20 +3043,13 @@ describe('the keys of a display', () => {
       expect([at.asked.length, at.said]).toEqual([1, ['No shape there.']]);
     });
 
-    it.each([
-      ['down', 600, '- 2 3'],
-      ['up', 3600, '1 2 3'],
-      ['marked', A_WHILE, '(1) 2 3'],
-    ])('goes to another shape with the same pins once the first one is gone, with the own one %s', async (_, ms, picture) => {
+    it('goes to another shape with the same pins once the first one is gone', async () => {
       const prepare = (list) => (list.rows[3].pathData = square(1));
-      const at = await atKeys({ roles: [ON, ON, ON, ON], row: 0, prepare, pulses: 3 });
-      at.come(0);
-      await run(ms);
-      expect(at.display.last()).toBe(picture);
+      const at = await atKeys({ roles: [ON, ON, ON, ON], row: 0, prepare });
       at.list.rows.splice(1, 1);
       at.tell('rows', []);
       await run(100);
-      expect(at.display.last()).toBe(picture);
+      expect(at.display.sent).toEqual([]);
       at.display.touch(...middleOf(1));
       expect(at.asked).toEqual([['walkTo', 2]]);
     });
@@ -3274,8 +3096,8 @@ describe('the keys of a display', () => {
     });
 
     it('does nothing while the pins still show the picture of another editor', async () => {
-      const at = await atKeys({ row: 0, pulses: 3 });
-      const list = pretendList([ON, ON, ON]);
+      const at = await atKeys({ row: 0 });
+      const list = pretendList([OFF, ON, ON]);
       list.walkTo = vi.fn();
       at.follower.close();
       const say = vi.fn();
@@ -3292,58 +3114,12 @@ describe('the keys of a display', () => {
       expect(list.walkTo).toHaveBeenCalledWith(1);
     });
 
-    // A shape that is filled, and one so small that it has a ring two pins away.
-    it.each([
-      ['that is filled', () => {}, [12, 4]],
-      ['with a ring', (list) => (list.rows[1].pathData = 'M11 3 h2 v2 h-2 Z'), [9, 3]],
-    ])('goes by the mark of a shape %s for as long as that stands there', async (_, prepare, pin) => {
-      const at = await atKeys({ row: 1, prepare, pulses: 3 });
-      const mark = at.display.pictures.at(-1);
-      // The person is on another one already, and the pins do not know it yet.
-      at.come(0);
-      at.display.touch(...pin);
-      expect(at.asked).toEqual([['walkTo', 1]]);
-      // Here all pins are sent once more, and the next pulse has to wait for that.
-      await run(450);
-      at.press('redraw');
-      await run(500);
-      expect(at.session.state.moving).toBe(true);
-      expect(at.display.pictures.at(-1)).toEqual(mark);
-      at.display.touch(...pin);
-      expect(at.asked).toEqual([['walkTo', 1], ['walkTo', 1]]);
-    });
-
-    it('goes to a small shape by the ring round it, while that is on the pins', async () => {
-      const prepare = (list) => (list.rows[1].pathData = 'M11 3 h2 v2 h-2 Z');
-      const at = await atKeys({ row: 0, prepare, pulses: 3, name: ({ pins }) => pins[3 * GRID.cols + 9] });
-      at.display.touch(9, 3);
-      expect(at.said).toEqual(['No shape there.']);
-      at.come(1);
-      await run(2000);
-      expect(at.session.state.moving).toBe(true);
-      at.display.touch(9, 3);
-      expect([at.said.length, at.asked]).toEqual([2, []]);
-      await run(A_WHILE);
-      expect(at.display.last()).toBe('1');
-      at.display.touch(9, 3);
-      expect(at.asked).toEqual([['walkTo', 1]]);
-      // In the overview nothing is pointed out.
-      at.list.picture.setView({ x: 6, y: 0, w: 12, h: 4 });
-      await run(A_WHILE);
-      at.press('overview');
-      await run(5000);
-      at.display.touch(9, 3);
-      expect(at.said.at(-1)).toBe('No shape there.');
-    });
-
     it('leaves the keyboard in its row, and a change there goes back to it', async () => {
-      const at = await atKeys({ row: 0, pulses: 3 });
+      const at = await atKeys({ row: 0 });
       at.display.touch(...middleOf(2));
-      await run(A_WHILE);
-      expect(at.display.last()).toBe('1 2 (3)');
       at.set([0], CUT);
-      await run(A_WHILE);
-      expect(at.display.last()).toBe('(1) 2 3');
+      at.press('only');
+      expect(at.said).toEqual(['Only Square 1.']);
     });
   });
 
@@ -3455,150 +3231,6 @@ describe('the keys of a display', () => {
     });
   });
 
-  describe('hold still or move again', () => {
-    it('holds a shape that moves, and lets it move again', async () => {
-      const at = await atKeys();
-      expect(at.session.state.moving).toBe(true);
-      at.press('hold');
-      expect(at.session.state).toMatchObject({ holding: true, moving: false });
-      await run(5000);
-      expect(at.display.last()).toBe('1 (2) 3 whole');
-      const { length } = at.display.sent;
-      await run(A_WHILE);
-      expect(at.display.sent).toHaveLength(length);
-      at.press('hold');
-      expect(at.session.state.holding).toBe(false);
-      await run(1000);
-      expect(at.session.state.moving).toBe(true);
-      expect(at.said).toEqual(['Holding still.', 'Moving again.']);
-    });
-
-    it('moves a shape again that has come to rest', async () => {
-      const at = await atKeys({ pulses: 3 });
-      expect(at.session.state).toMatchObject({ holding: false, moving: false });
-      at.press('hold');
-      await run(A_WHILE);
-      expect(at.said).toEqual(['Moving again.']);
-      expect(at.display.sent).toHaveLength(7);
-    });
-
-    it('says why when nothing can move', async () => {
-      const none = await atKeys({ row: null });
-      none.press('hold');
-      expect(none.said).toEqual(['No shape yet. Choose one in Shapes first.']);
-
-      const all = await atKeys({ pulses: 3 });
-      all.select(0, 1, 2);
-      await run(5000);
-      all.said.length = 0;
-      all.press('hold');
-      expect(all.said).toEqual(['Every raised shape is selected, so the pins hold still.']);
-
-      // A moment after they were selected it is the first to say it, and the only one.
-      all.select(1);
-      await run(A_WHILE);
-      all.said.length = 0;
-      all.select(0, 1, 2);
-      all.press('hold');
-      await run(5000);
-      expect(all.said).toEqual(['Every raised shape is selected, so the pins hold still.']);
-
-      // Two squares in one place: each stands on the pins of the other.
-      const prepare = (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
-      const shared = await atKeys({ row: 3, prepare });
-      shared.press('hold');
-      expect(shared.said).toEqual(['Nothing to move here.']);
-    });
-
-    it('says that a shape is not at the height that shows', async () => {
-      const prepare = (list) => (list.layerWords = ['Layer 1', 'Layer 2, 1.6 mm up']);
-      const at = await atKeys({ prepare });
-      at.press('higher');
-      at.press('higher');
-      await run(5000);
-      at.said.length = 0;
-      at.press('hold');
-      expect(at.said).toEqual(['Moving again. Not at this height. It is on layer 1.']);
-    });
-
-    it('raises a shape that is Off three times, as when a person comes to it', async () => {
-      const at = await atKeys();
-      at.press('toggle');
-      await run(A_WHILE);
-      at.fromNow();
-      at.press('hold');
-      await run(A_WHILE);
-      expect(at.said).toEqual(['Moving again.']);
-      const [up, down] = ['1 2 3', '1 - 3'];
-      expect(at.display.sent).toEqual(turns(400, up, down, up, down, up, down));
-    });
-
-    it('moves a held shape once and holds on, when the section asks for it', async () => {
-      const at = await atKeys();
-      at.press('hold');
-      await run(5000);
-      at.fromNow();
-      at.follower.moveAgain();
-      await run(A_WHILE);
-      expect(at.session.state).toMatchObject({ holding: true, moving: false });
-      expect(at.display.sent).toEqual(turns(400, '1 - 3', '1 2 3', '1 (2) 3'));
-      expect(at.said).toEqual(['Moving again.']);
-      at.list.setRole([1], OFF);
-      await run(5000);
-      at.fromNow();
-      at.follower.moveAgain();
-      await run(A_WHILE);
-      expect(at.display.sent).toEqual(turns(400, '1 2 3', '1 - 3'));
-    });
-
-    it('moves a held shape once that the person has only just come to', async () => {
-      const at = await atKeys();
-      at.press('hold');
-      await run(5000);
-      at.fromNow();
-      at.come(2);
-      at.follower.moveAgain();
-      await run(A_WHILE);
-      expect(at.display.sent).toEqual(turns(400, '1 2 -', '1 2 3', '1 2 (3)'));
-    });
-
-    it('raises one that is Off when it has come into view, however soon a person asks', async () => {
-      const at = await atKeys({ row: 0, pulses: 3, roles: [ON, ON, OFF] });
-      at.move('in');
-      at.move('in');
-      await run(A_WHILE);
-      at.fromNow();
-      at.come(2);
-      at.press('hold');
-      await run(A_WHILE);
-      const [view, up, down] = at.display.pictures.slice(-7).map(String);
-      expect(at.display.sent).toHaveLength(7);
-      expect(at.display.pictures.slice(-7).map(String)).toEqual([view, up, down, up, down, up, down]);
-      expect(down).toBe(view);
-      expect(up).not.toBe(view);
-    });
-
-    it('only goes back from the overview when the section asks for it, and does nothing without pins', async () => {
-      const at = await atKeys();
-      at.move('in');
-      at.follower.overview();
-      await run(5000);
-      at.said.length = 0;
-      at.follower.moveAgain();
-      expect(at.said).toEqual(['Back where you were.']);
-      const none = await visit({ isConnected: false });
-      none.follower.moveAgain();
-      expect(none.said).toEqual([]);
-    });
-
-    it('lets everything move again after Hold still, whatever the person is on', async () => {
-      const at = await atKeys({ row: null });
-      at.session.hold(true);
-      at.press('hold');
-      expect(at.session.state.holding).toBe(false);
-    });
-  });
-
   it('are those of the display that is connected now', async () => {
     const at = await atKeys({ row: null, isConnected: false, facts: { ...GRID, frontKeys: true } });
     await at.session.connect(at.display);
@@ -3641,7 +3273,7 @@ describe('the keys of a display', () => {
   describe('while the keyboard is in the row of another shape', () => {
     /** The person's keyboard is in the row of square 1, and the display's keys went to square 2. */
     async function apart(more) {
-      const at = await atKeys({ row: 0, ...more });
+      const at = await atKeys({ row: 0, alone: true, ...more });
       at.press('next');
       await run(A_WHILE);
       at.fromNow();
@@ -3649,9 +3281,9 @@ describe('the keys of a display', () => {
     }
 
     it.each([
-      ['a change', (at) => at.set([0], OFF), ['0 - 2 3', '1000 - 2 3 whole']],
-      ['another layer', (at) => at.set([0], ON, 'layer'), turns(400, '- 2 3', '1 2 3', '- 2 3')],
-      ['a selection', (at) => at.select(0), turns(500, '- 2 3', '1 2 3', '- 2 3')],
+      ['a change', (at) => at.set([0], OFF), ['0 1 - -', '1000 1 - - whole']],
+      ['another layer', (at) => at.set([0], ON, 'layer'), ['0 1 - -']],
+      ['a selection', (at) => at.select(0), ['500 1 - -']],
     ])('%s there comes to that shape', async (_, act, pictures) => {
       const at = await apart();
       expect(act(at)).toBeNull();
@@ -3661,11 +3293,11 @@ describe('the keys of a display', () => {
       expect(at.asked.at(-1)).toEqual(['walkBy', 1, 0]);
     });
 
-    it('several that are selected there move, and not the one that the display went to', async () => {
+    it('several that are selected there show, and not the one that the display went to', async () => {
       const at = await apart();
       at.select(0, 2);
       await run(4000);
-      expect(at.display.sent).toEqual(turns(500, '- 2 -', '1 2 3'));
+      expect(at.display.sent).toEqual(['500 1 - 3']);
     });
 
     it('a change of others leaves the person where the display went', async () => {
@@ -3693,15 +3325,14 @@ describe('the keys of a display', () => {
       expect(at.asked.at(-1)).toEqual(['walkBy', 1, 1]);
     });
 
-    it('brings that shape into view, and says so', async () => {
+    it('says where that shape is when it is out of view', async () => {
       const at = await atKeys({ row: 0 });
-      at.move('in');
-      at.move('in');
-      await run(5000);
       at.press('next');
       at.press('next');
+      // A little of the third one is all that shows.
+      at.list.picture.setView({ x: 15, y: 2, w: 6, h: 2 });
       await run(5000);
-      expect(at.set([0], CUT)).toBe('Moved to show it.');
+      expect(at.set([0], CUT)).toBe('Out of view, to the left. Go to the shape shows it.');
     });
 
     it('is still so when the display goes over that row and on', async () => {
@@ -3758,9 +3389,9 @@ describe('the keys of a display', () => {
     at.follower.overview();
     await run(5000);
     at.said.length = 0;
-    at.display.press('space');
+    at.display.press('dot8');
     expect(at.said).toEqual(['Back where you were.']);
-    at.display.press('space');
+    at.display.press('dot8');
     at.display.press('dot1', 'dot7');
     await run(5000);
     expect(at.said).toHaveLength(1);
@@ -3792,11 +3423,14 @@ describe('the line of braille', () => {
   const DRAWN = { ...WIDE, lineInPicture: true };
   // Nothing is said of these when a display is connected. More would be a crowd.
   const FEW = [ON, OFF, OFF];
-  const keysOf = (id) => [...COMMANDS.find((one) => one.id === id).dots].map((dot) => `dot${dot}`);
+  const keysOf = (id) => {
+    const { dots, monarch } = COMMANDS.find((one) => one.id === id);
+    return dots ? [...dots].map((dot) => `dot${dot}`) : [monarch];
+  };
 
   /** An editor on a display with a line, some time after a person came to a shape, or to none. */
   async function atLine({ row = 1, ...more } = {}) {
-    const at = await visit({ facts: WIDE, pulses: 3, braille: readable, ...more });
+    const at = await visit({ facts: WIDE, braille: readable, ...more });
     if (row !== null) at.come(row);
     await run(A_WHILE);
     at.fromNow();
@@ -3805,31 +3439,35 @@ describe('the line of braille', () => {
 
   describe('has the shape that a person comes to', () => {
     it('at once, on a display with a line of its own', async () => {
-      const at = await atLine({ row: 0 });
+      const at = await atLine({ row: 0, alone: true });
       at.come(1);
       await run(1000);
       expect(at.display.lined).toEqual([`100 Square 2, ${ON}.`, `500 Square 2, ${ON}.`]);
-      expect(at.display.sent).toEqual(['100 (1) 2 3', '500 1 - 3']);
+      expect(at.display.sent).toEqual(['100 1 - -', '500 - 2 -']);
     });
 
     it('with its first picture, where the line is drawn with the pins', async () => {
-      const at = await atLine({ row: 0, facts: DRAWN });
+      const at = await atLine({ row: 0, alone: true, facts: DRAWN });
       at.come(1);
       await run(1000);
       expect(at.display.lined).toEqual([`500 Square 2, ${ON}.`]);
-      expect(at.display.sent).toEqual(['500 1 - 3']);
+      expect(at.display.sent).toEqual(['500 - 2 -']);
     });
 
     it('with what the picture says of it after a walk', async () => {
-      const at = await atLine({ row: 2, roles: [ON, ON, OFF] });
-      at.select(0, 1);
-      await run(A_WHILE);
-      expect(at.tell('walk', [0])).toBe(WORDS.allSelected);
+      const at = await atLine({ row: null, prepare: (list) => (list.view = { x: 0, y: 2, w: 6, h: 2 }) });
+      const away = 'Out of view, to the right. Go to the shape shows it.';
+      expect(at.tell('walk', [2])).toBe(away);
       await run(200);
-      expect(at.line()).toBe(`Square 1, ${ON}. ${WORDS.allSelected}`);
-      expect(at.tell('walk', [1])).toBeNull();
+      expect(at.line()).toBe(`Square 3, ${ON}. ${away}`);
+      expect(at.tell('walk', [0])).toBeNull();
       await run(200);
-      expect(at.line()).toBe(`Square 2, ${ON}.`);
+      expect(at.line()).toBe(`Square 1, ${ON}.`);
+      // The keyboard brings the same to the line, and there it is said as well.
+      at.come(2);
+      await run(200);
+      expect(at.said).toEqual([away]);
+      expect(at.line()).toBe(`Square 3, ${ON}. ${away}`);
     });
 
     const inLayers = (list) => {
@@ -3847,27 +3485,6 @@ describe('the line of braille', () => {
       expect(at.line()).toBe(`Square 1, ${ON}. Not at this height. It is on layer 1.`);
     });
 
-    it('and that it was brought into view, without its name a second time', async () => {
-      const at = await atLine({ row: null, prepare: (list) => (list.view = { x: 0, y: 0, w: 12, h: 4 }) });
-      at.come(2);
-      await run(200);
-      expect(at.said).toEqual(['Moved to show Square 3.']);
-      expect(at.line()).toBe(`Square 3, ${ON}. Moved to show it.`);
-      // Something else can have come in between, which had the name or needed none.
-      for (const [between, before] of [
-        [() => at.press('where'), ''],
-        [() => at.follower.onSaid('Nothing to undo.'), 'Nothing to undo. '],
-      ]) {
-        at.come(0);
-        await run(A_WHILE);
-        at.come(2);
-        between();
-        await run(200);
-        expect(at.said.at(-1)).toBe('Moved to show Square 3.');
-        expect(at.line()).toBe(`Square 3, ${ON}. ${before}Moved to show it.`);
-      }
-    });
-
     it('and what a command brings, if that is faster', async () => {
       const at = await atLine({ row: 0, prepare: inLayers });
       at.come(1);
@@ -3875,8 +3492,8 @@ describe('the line of braille', () => {
       await run(200);
       expect(at.said).toEqual(['Layer 1, 0.8 mm up. 3 shapes.']);
       expect(at.line()).toBe(`Square 2, ${ON}. Layer 1, 0.8 mm up. 3 shapes.`);
-      // Two of them name the shape themselves.
-      for (const id of ['goTo', 'where']) {
+      // Three of them name the shape themselves.
+      for (const id of ['goTo', 'where', 'only']) {
         at.come(0);
         at.press(id);
         await run(1000);
@@ -3921,7 +3538,7 @@ describe('the line of braille', () => {
       ['goTo', 'Moved to show Square 2. The whole drawing.'],
       ['overview', 'The whole drawing.'],
       ['where', `Square 2, ${ON}. Height: All shapes. The whole drawing.`],
-      ['hold', 'Moving again.'],
+      ['only', 'Only Square 2.'],
       ['next', 'No shape that way.'],
     ])('of %s', async (id, message) => {
       const at = await atLine({ prepare: (list) => (list.walkBy = () => false) });
@@ -3931,15 +3548,9 @@ describe('the line of braille', () => {
       expect(at.line()).toBe(message);
     });
 
-    it('of a shape that is held, and of no shape at all', async () => {
-      const at = await atLine();
-      at.press('hold');
-      await run(1000);
-      at.press('hold');
-      await run(1000);
-      expect(at.line()).toBe('Holding still.');
+    it('of no shape at all', async () => {
       const nowhere = await atLine({ row: null });
-      for (const id of ['goTo', 'toggle']) {
+      for (const id of ['goTo', 'toggle', 'only']) {
         nowhere.press('redraw');
         await run(2000);
         nowhere.press(id);
@@ -4036,22 +3647,6 @@ describe('the line of braille', () => {
       at.follower.onSaid('Nothing to undo.');
       await run(1000);
       expect(at.line()).toBe('Nothing to undo.');
-    });
-
-    it('of Undo, with what there is to say besides', async () => {
-      const at = await atLine({ roles: [ON, ON, OFF] });
-      at.select(0, 1, 2);
-      await run(1000);
-      at.set([2], ON);
-      await run(1000);
-      at.select(0, 1);
-      await run(1000);
-      at.fromNow();
-      at.putBack(2, OFF);
-      at.follower.onSaid('Undone: Square 3 set to On.');
-      await run(1000);
-      expect(at.said).toEqual([WORDS.allSelected]);
-      expect(at.line()).toBe(`Undone: Square 3 set to On. ${WORDS.allSelected}`);
     });
   });
 
@@ -4250,7 +3845,7 @@ describe('the line of braille', () => {
 
     it('is not missed on a display that has gone, and is told of the next one', async () => {
       const at = await atLine({ row: null, roles, braille: failingLate });
-      at.session.copyTo({ facts: GRID, pulses: 3, draw() {} });
+      at.session.copyTo({ facts: GRID, draw() {} });
       at.press('redraw');
       await run(1000);
       at.session.disconnect();
@@ -4300,7 +3895,7 @@ describe('the line of braille', () => {
   ])('is not made for %s', async (_, more) => {
     const cellsFor = vi.fn(readable.cellsFor);
     const at = await visit({ braille: { cellsFor }, ...more });
-    if (!at.session.state.facts) at.session.copyTo({ facts: GRID, pulses: 3, draw() {} });
+    if (!at.session.state.facts) at.session.copyTo({ facts: GRID, draw() {} });
     at.come(1);
     at.follower.whereAmI();
     await run(5000);
@@ -4429,17 +4024,15 @@ describe('with the real shape list', () => {
     const { workspace, display, pictures, row, set, fromNow } = await opened();
     row(1).focus();
     await run(1000);
-    expect(display.sent).toEqual(['500 1 - 3 4']);
+    expect(display.sent).toEqual([]);
     set(1, OFF);
     await run(A_WHILE);
     expect(display.last()).toBe('1 - 3 4 whole');
     fromNow();
     workspace.undo();
-    await run(100);
+    await run(A_WHILE);
     expect(display.sent).toEqual(['100 1 2 3 4']);
-    expect(pictures.pulsePair).toHaveBeenCalledTimes(1);
-    await run(4000);
-    expect(display.last()).toBe('1 - 3 4');
+    expect(pictures.allShapes).toHaveBeenCalledTimes(1);
     workspace.destroy();
   });
 
@@ -4492,16 +4085,17 @@ describe('with the real shape list', () => {
   });
 
   it('a keyboard that comes along to the next shape is no second arrival', async () => {
-    const { workspace, display, row, said, fromNow } = await opened({
+    const { workspace, display, follower, row, said, fromNow } = await opened({
       onPictureWalk: (to) => to.focus(),
     });
     row(1).focus();
+    follower.switchShapes();
     await run(5000);
     fromNow();
     display.press('dot4');
     expect(document.activeElement).toBe(row(2));
     await run(1000);
-    expect(display.sent).toEqual(['500 1 2 - 4']);
+    expect(display.sent).toEqual(['500 - - 3 -']);
     expect(said).toEqual([]);
     // What the keyboard does now is done to that shape.
     display.press('dot1');
@@ -4510,17 +4104,19 @@ describe('with the real shape list', () => {
   });
 
   it('a finger that presses a shape goes to it, and the list says nothing by itself', async () => {
-    const { workspace, display, said, row, fromNow } = await opened();
+    const { workspace, display, follower, said, row, fromNow } = await opened();
     row(1).focus();
     const { activeElement } = document;
     await run(5000);
     fromNow();
     display.touch(4, 12);
     await run(1000);
-    expect(display.sent).toEqual(['500 1 2 3 -']);
     expect([said, document.activeElement]).toEqual([[], activeElement]);
     display.touch(12, 12);
     expect(said).toEqual(['No shape there.']);
+    follower.switchShapes();
+    await run(1000);
+    expect(display.sent).toEqual(['1000 - - - 4']);
     workspace.destroy();
   });
 
@@ -4537,8 +4133,9 @@ describe('with the real shape list', () => {
   });
 
   it('a mouse over a row, a Tab inside it and a tool that changes no shape do nothing', async () => {
-    const { workspace, display, row, fromNow } = await opened();
+    const { workspace, display, follower, row, fromNow } = await opened();
     row(1).focus();
+    follower.switchShapes();
     await run(1500);
     fromNow();
     row(2).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
@@ -4546,18 +4143,22 @@ describe('with the real shape list', () => {
     workspace._refs.rolesToggleBtn.click();
     document.body.appendChild(document.createElement('button')).focus();
     await run(5000);
-    expect(display.sent).toEqual(turns(2000, '1 2 3 4', '1 - 3 4'));
+    expect(display.sent).toEqual([]);
     workspace.destroy();
   });
 
-  it('Tab through the rows moves the last one', async () => {
-    const { workspace, display, row } = await opened();
-    for (const i of [0, 1, 2, 3]) {
+  it('Tab through the rows shows the last one by itself, once', async () => {
+    const { workspace, display, follower, row, fromNow } = await opened();
+    row(0).focus();
+    follower.switchShapes();
+    await run(5000);
+    fromNow();
+    for (const i of [1, 2, 3]) {
       row(i).focus();
       await run(50);
     }
-    await run(1000);
-    expect(display.sent).toEqual(['650 1 2 3 -']);
+    await run(5000);
+    expect(display.sent).toEqual(['600 - - - 4']);
     workspace.destroy();
   });
 
@@ -4573,7 +4174,7 @@ describe('with the real shape list', () => {
   });
 
   it('the keys on the picture keep the shape on the screen too, and 0 shows all of it', async () => {
-    const { workspace, row, said } = await opened();
+    const { workspace, follower, row, said } = await opened();
     const pane = workspace._refs.resultPane;
     const press = (key, more) => pane.dispatchEvent(new KeyboardEvent('keydown', { key, ...more, bubbles: true, cancelable: true }));
     const view = () => pane.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
@@ -4593,12 +4194,16 @@ describe('with the real shape list', () => {
     expect(view()[0]).toBeCloseTo(x + 6 / 3.375, 6);
     await run(5000);
     said.length = 0;
-    // The third one is 17 to 23 across.
+    // The third one is 17 to 23 across. The screen goes there when it is asked to.
+    const before = view();
     row(2).focus();
     await run(5000);
-    expect(said).toEqual([`Moved to show ${row(2).getAttribute('aria-label').split(',')[0]}.`]);
-    expect(view()[0]).toBeLessThan(17);
-    expect(view()[0] + w).toBeGreaterThan(23);
+    expect(said).toEqual(['Out of view, to the right and above. Go to the shape shows it.']);
+    expect(view()).toEqual(before);
+    follower.goToShape();
+    const [left, , wide] = view();
+    expect(left).toBeLessThan(17);
+    expect(left + wide).toBeGreaterThan(23);
     press('0');
     expect(view()).toEqual(page);
     workspace.destroy();

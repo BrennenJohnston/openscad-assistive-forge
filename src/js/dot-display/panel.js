@@ -10,11 +10,6 @@
 
 import { translateText } from '../braille-translator.js';
 import { setBusy } from '../focus-trap.js';
-import {
-  safeGetItem,
-  safeSetItem,
-  STORAGE_KEY_DOT_DISPLAY_FEEL,
-} from '../storage-keys.js';
 import { createBrailleLine } from './braille-line.js';
 import { createDotPad } from './dot-pad.js';
 import { keysOnPad } from './commands.js';
@@ -24,11 +19,6 @@ import { createOnScreen } from './on-screen.js';
 import { createPictures } from './pictures.js';
 import { DotDisplayError, dotDisplay } from './session.js';
 import { DOT_STRINGS as S } from './strings.js';
-
-/** How long the pins can be left standing to be felt, in ms. */
-const FEELS = [500, 1000, 2000, 3000];
-/** The first choice, until a person makes their own. */
-const FIRST_FEEL = 1000;
 
 // These belong to the page, because an editor is built anew whenever a setting changes.
 /** The open panels. The last one has the pins. */
@@ -48,7 +38,7 @@ export const isConnected = () => dotDisplay().state.status !== 'off';
 const translate = (text) =>
   translateText(text, 'en-ueb-g1.ctb', { preserveCaps: true });
 
-/** Such as "F1, F2 and F4: hold still, or move again", from left to right. */
+/** Such as "Left panning key, F2 and F4: overview", from left to right. */
 function keyInWords({ id, dots }) {
   const names = [...'321456']
     .filter((dot) => dots.includes(dot))
@@ -57,11 +47,6 @@ function keyInWords({ id, dots }) {
     .filter(Boolean)
     .join(' and ');
   return `${keys[0].toUpperCase()}${keys.slice(1)}: ${S.commands[id]}`;
-}
-
-function feelChosen() {
-  const ms = Number(safeGetItem(STORAGE_KEY_DOT_DISPLAY_FEEL));
-  return FEELS.includes(ms) ? ms : FIRST_FEEL;
 }
 
 function make(tag, properties, ...children) {
@@ -108,6 +93,8 @@ export function mountPanel({ host, workspace, say, undo }) {
   let stopCopy = null;
   // The height it shows, which it still has when a panel over it has closed.
   let height = 'all';
+  /** Whether it shows only the shape that the person is on. */
+  let isAlone = false;
 
   async function connect(driver) {
     if (session.state.status !== 'off') return;
@@ -178,12 +165,19 @@ export function mountPanel({ host, workspace, say, undo }) {
     ways.size ? listHelp : make('p', { textContent: S.cannotConnect })
   );
 
-  const holdButton = makeButton(S.hold, 'dot-hold', () =>
-    session.hold(!session.state.holding)
+  const onlyButton = makeButton(S.only, 'dot-only', () =>
+    follower.switchShapes()
   );
-  const againButton = makeButton(S.again, 'dot-again', () =>
-    follower.moveAgain()
-  );
+  const onlyHelp = make('p', {
+    id: `dotDisplayOnlyHelp-${uid}`,
+    textContent: S.onlyHelp,
+  });
+  onlyButton.setAttribute('aria-describedby', onlyHelp.id);
+  function showAlone(alone) {
+    isAlone = alone;
+    onlyButton.setAttribute('aria-pressed', alone);
+  }
+  showAlone(false);
   const redrawButton = makeButton(S.redraw, 'dot-redraw', () => {
     session.redraw();
     follower.tell(S.redrawn);
@@ -238,23 +232,10 @@ export function mountPanel({ host, workspace, say, undo }) {
     heightSelect.value = show;
   }
 
-  const feelSelect = make(
-    'select',
-    { id: `dotDisplayFeel-${uid}` },
-    ...FEELS.map((value) =>
-      make('option', { value, textContent: S.seconds(value / 1000) })
-    )
-  );
-  feelSelect.addEventListener('change', () => {
-    safeSetItem(STORAGE_KEY_DOT_DISPLAY_FEEL, feelSelect.value);
-    session.setFeel(Number(feelSelect.value));
-  });
-
   const controls = make(
     'div',
     { className: 'dot-display-controls' },
-    holdButton,
-    againButton,
+    make('div', { className: 'dot-display-way' }, onlyHelp, onlyButton),
     redrawButton,
     goButton,
     overviewButton,
@@ -265,7 +246,6 @@ export function mountPanel({ host, workspace, say, undo }) {
       heightHelp,
       choiceOf(S.height, heightSelect)
     ),
-    choiceOf(S.feel, feelSelect),
     disconnectButton
   );
 
@@ -312,10 +292,9 @@ export function mountPanel({ host, workspace, say, undo }) {
 
   /** Shows what a person can do now. */
   function render() {
-    const { facts, holding } = session.state;
+    const { facts } = session.state;
     const hasDisplay = status === 'ready' || status === 'lost';
     ways.forEach((button) => setBusy(button, status === 'connecting'));
-    holdButton.setAttribute('aria-pressed', holding);
     showButton.setAttribute('aria-pressed', Boolean(isShown));
 
     const going = [];
@@ -332,7 +311,7 @@ export function mountPanel({ host, workspace, say, undo }) {
     }
     // A part that goes must not take the keyboard with it. What comes is there by now.
     if (going.some((part) => part.contains(document.activeElement))) {
-      (hasDisplay ? holdButton : ways.get(way)).focus();
+      (hasDisplay ? onlyButton : ways.get(way)).focus();
     }
     going.forEach((part) => (part.hidden = true));
   }
@@ -389,13 +368,12 @@ export function mountPanel({ host, workspace, say, undo }) {
       undo,
       show: height,
       onHeights: showHeights,
+      alone: isAlone,
+      onAlone: showAlone,
     });
     // After the follower, which then knows a new display before this speaks of it.
     stopHearing = session.subscribe(hear);
     if (isShown) startCopy();
-    const feel = feelChosen();
-    feelSelect.value = feel;
-    session.setFeel(feel);
     render();
   }
 
@@ -430,6 +408,7 @@ export function mountPanel({ host, workspace, say, undo }) {
       panels.at(-1)?.stepBack();
       panels.push(panel);
       height = 'all';
+      showAlone(false);
       comeForward();
     },
 

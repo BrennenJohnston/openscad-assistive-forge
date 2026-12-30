@@ -317,7 +317,7 @@ describe('a Dot Pad by Bluetooth', () => {
     const { driver } = nearby();
     expect(driver.available()).toBe(true);
     expect(createDotPad({ usb: true }).available()).toBe(false);
-    expect([driver.id, driver.name, driver.pulses]).toEqual(['dot-pad', 'Dot Pad', Infinity]);
+    expect([driver.id, driver.name]).toEqual(['dot-pad', 'Dot Pad']);
   });
 
   it('opens the browser\'s list in the same turn as the press, and says what the pad is', async () => {
@@ -325,7 +325,7 @@ describe('a Dot Pad by Bluetooth', () => {
     const opened = follow(() => driver.open());
     expect(radio.asked).toEqual([{ filters: [{ namePrefix: 'DotPad' }], optionalServices: [SERVICE] }]);
     await run(200);
-    expect(opened.value).toEqual({ cols: 60, rows: 40, lineCells: 20, lineInPicture: false, minFeelMs: 0, frontKeys: true });
+    expect(opened.value).toEqual({ cols: 60, rows: 40, lineCells: 20, lineInPicture: false, frontKeys: true });
   });
 
   it('says when nothing was chosen, and passes on any other error as it is', async () => {
@@ -531,7 +531,7 @@ describe('a Dot Pad by USB', () => {
     expect([driver.id, driver.name, driver.available()]).toEqual(['dot-pad-usb', 'Dot Pad', true]);
     const opened = follow(() => driver.open());
     await run(100);
-    expect(opened.value).toEqual({ cols: 60, rows: 40, lineCells: 20, lineInPicture: false, minFeelMs: 0, frontKeys: true });
+    expect(opened.value).toEqual({ cols: 60, rows: 40, lineCells: 20, lineInPicture: false, frontKeys: true });
     expect([port.opened, serial.asked]).toEqual([[{ baudRate: 115200 }], []]);
     expect(rest.flatMap(({ opened: all }) => all)).toEqual([]);
   });

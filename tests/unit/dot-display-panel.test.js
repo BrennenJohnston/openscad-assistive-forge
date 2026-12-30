@@ -28,8 +28,7 @@ vi.mock('../../src/js/braille-translator.js', () => ({
 
 const ON = 'foreground';
 const OFF = 'ignore';
-const FEEL_KEY = 'openscad-forge-dot-display-feel';
-const GRID = { cols: 24, rows: 8, lineCells: 0, lineInPicture: false, minFeelMs: 0 };
+const GRID = { cols: 24, rows: 8, lineCells: 0, lineInPicture: false };
 
 const INTRO = 'Feel the shapes on a braille dot display. Shapes that are On stand up on the pins.';
 const LIST = 'Your browser will show a list of displays. Press Tab, then Down Arrow, to hear them.';
@@ -41,8 +40,11 @@ const HEIGHT_HELP = 'While a display is connected, Page Up and Page Down on the 
 const [PAD, PAD_USB, MONARCH] = ['Connect a Dot Pad', 'Connect a Dot Pad by USB', 'Connect a Monarch'];
 const OFFERS = [LIST, PAD, USB_HELP, PAD_USB, MONARCH_HELP, MONARCH];
 const SHOW = 'Show the pins on screen';
+const ONLY = 'Only this shape';
+const ONLY_HELP = 'Or press the space bar on a Monarch, or F3 on a Dot Pad.';
 /** What finds a shape, a place and a height, with a display or with the copy alone. */
 const FIND = ['Go to the shape', 'Overview', 'Where am I', HEIGHT_HELP, 'Height'];
+const NO_SHAPE = 'No shape yet. Choose one in Shapes first.';
 
 // Three squares side by side. The pins are read as the numbers of those that are up.
 const square = (place) => `M${8 * place + 1} 1 h6 v6 h-6 Z`;
@@ -58,9 +60,9 @@ async function loadPage() {
   const { isConnected, mountPanel } = await import('../../src/js/dot-display/panel.js');
   Object.assign(page, { session: dotDisplay(), DotDisplayError, isConnected, mountPanel, asked: [], hasBraille: true });
   page.displays = {
-    'dot-pad': pretendDisplay('dot-pad', 'Dot Pad', Infinity),
-    'dot-pad-usb': pretendDisplay('dot-pad-usb', 'Dot Pad', Infinity),
-    monarch: pretendDisplay('monarch', 'Monarch', 3),
+    'dot-pad': pretendDisplay('dot-pad', 'Dot Pad'),
+    'dot-pad-usb': pretendDisplay('dot-pad-usb', 'Dot Pad'),
+    monarch: pretendDisplay('monarch', 'Monarch'),
   };
   document.body.innerHTML = '';
   vi.useFakeTimers();
@@ -73,13 +75,12 @@ let start;
 const since = () => Date.now() - start;
 
 /** A display whose pins need a second to move, and whose list waits for the person. */
-function pretendDisplay(id, name, pulses) {
+function pretendDisplay(id, name) {
   const listeners = {};
   let line = [];
   const display = {
     id,
     name,
-    pulses,
     facts: GRID,
     isThere: true,
     /** Whether it answers when it is opened again. */
@@ -156,9 +157,9 @@ function edit({ roles = [ON, ON, ON], isOpen = true, undo } = {}) {
     button,
     /** Everything a person can read, in its order. */
     onShow: () => [...host.querySelectorAll('p, button, label, figcaption')].filter(isShown).map((one) => one.textContent),
-    feel: menu('Time to feel'),
     height: menu('Height'),
     copy: () => [...host.querySelectorAll('svg')].find(isShown),
+    isOnly: () => [...host.querySelectorAll('button')].find((one) => one.textContent === ONLY).getAttribute('aria-pressed') === 'true',
     /** Goes to a button and presses it, as a person at the keyboard does. */
     press: (name) => {
       button(name).focus();
@@ -212,11 +213,12 @@ describe('what a person finds before a display is connected', () => {
   });
 
   it('is help that a screen reader reads with each control, in 25 words or fewer', () => {
-    const { button, height } = edit();
+    const { host, button, height } = edit();
     const helpOf = (control) => document.getElementById(control.getAttribute('aria-describedby')).textContent;
     expect([PAD, PAD_USB, MONARCH].map((name) => helpOf(button(name)))).toEqual([LIST, USB_HELP, MONARCH_HELP]);
     expect(helpOf(height)).toBe(HEIGHT_HELP);
-    [LIST, USB_HELP, MONARCH_HELP, HEIGHT_HELP].forEach((help) => expect(help.split(' ').length).toBeLessThanOrEqual(25));
+    expect(helpOf([...host.querySelectorAll('button')].find((one) => one.textContent === ONLY))).toBe(ONLY_HELP);
+    [LIST, USB_HELP, MONARCH_HELP, HEIGHT_HELP, ONLY_HELP].forEach((help) => expect(help.split(' ').length).toBeLessThanOrEqual(25));
   });
 
   it('has its own help in each of two editors', () => {
@@ -224,7 +226,7 @@ describe('what a person finds before a display is connected', () => {
     const ids = [one, other].flatMap(({ host }) => [...host.querySelectorAll('[id]')].map(({ id }) => id));
     expect(new Set(ids).size).toBe(ids.length);
     expect(other.host.querySelector(`#${other.button(MONARCH).getAttribute('aria-describedby')}`)).not.toBeNull();
-    expect(other.host.contains(other.feel) && other.host.contains(other.height)).toBe(true);
+    expect(other.host.contains(other.height)).toBe(true);
   });
 
   it('is only what the browser can reach', () => {
@@ -287,21 +289,20 @@ describe('connecting', () => {
     expect(editor.said).toEqual([sentence]);
   });
 
-  it('ends with the keyboard on Hold still, and what steers the pins in place of the offers', async () => {
+  it('ends with the keyboard on Only this shape, and what steers the pins in place of the offers', async () => {
     const editor = edit();
     await editor.connect();
     expect(editor.onShow()).toEqual([
       INTRO,
-      'Hold still',
-      'Move again',
+      ONLY_HELP,
+      ONLY,
       'Redraw the pins',
       ...FIND,
-      'Time to feel',
       'Disconnect',
       SHOW,
       CAPTION,
     ]);
-    expect(keyboard()).toBe('Hold still');
+    expect(keyboard()).toBe(ONLY);
   });
 
   it('takes a double press for one press, whatever its second half lands on', async () => {
@@ -325,13 +326,12 @@ describe('connecting', () => {
     editor.button(SHOW).focus();
     page.displays['dot-pad'].choose();
     await run(1000);
-    expect(editor.button('Hold still')).toBeDefined();
+    expect(editor.button(ONLY)).toBeDefined();
     expect(keyboard()).toBe(SHOW);
   });
 
-  it('says in one message that the pins hold still, if every raised shape is selected', async () => {
+  it('says in the same message that the shapes are close together', async () => {
     const editor = edit();
-    editor.select(0, 1, 2);
     editor.come(1);
     editor.press(PAD);
     editor.said.length = 0;
@@ -339,7 +339,7 @@ describe('connecting', () => {
     await run(10_000);
     expect(editor.said).toEqual([
       'Dot Pad connected. 3 shapes are up. Lift your hands each time the pins move. ' +
-        'Every raised shape is selected, so the pins hold still. Crowded here. Zoom in to feel the shapes apart.',
+        'Crowded here. Zoom in to feel the shapes apart.',
     ]);
   });
 
@@ -432,51 +432,64 @@ describe('connecting', () => {
 });
 
 describe('while a display is connected', () => {
-  it('Hold still stops the pins, and says that it is pressed until it is pressed again', async () => {
+  it('Only this shape shows the one a person is on by itself, until it is pressed again', async () => {
     const editor = edit();
     const pad = await editor.connect();
-    const hold = editor.button('Hold still');
-    expect(hold.getAttribute('aria-pressed')).toBe('false');
+    // On no shape, there is none to show.
+    editor.press(ONLY);
+    expect([editor.isOnly(), editor.said]).toEqual([false, [NO_SHAPE]]);
+    editor.said.length = 0;
     editor.come(1);
-    await run(20_000);
-    editor.press('Hold still');
-    expect(hold.getAttribute('aria-pressed')).toBe('true');
-    await run(5000);
-    pad.sent.length = 0;
     await run(60_000);
     expect(pad.sent).toEqual([]);
-    editor.press('Hold still');
-    expect(hold.getAttribute('aria-pressed')).toBe('false');
-    await run(20_000);
-    expect(pad.sent.length).toBeGreaterThan(4);
-    expect(editor.said).toEqual([]);
+    editor.press(ONLY);
+    expect(editor.isOnly()).toBe(true);
+    await run(5000);
+    expect(pad.now()).toBe('2');
+    // The next one shows by itself, too.
+    editor.come(2);
+    await run(5000);
+    expect([pad.now(), editor.isOnly()]).toEqual(['3', true]);
+    editor.press(ONLY);
+    expect(editor.isOnly()).toBe(false);
+    await run(5000);
+    expect(pad.now()).toBe('1 2 3');
+    expect(editor.said).toEqual(['Only Square 2.', 'All 3 shapes.']);
   });
 
-  it('Move again moves a shape that has come to rest, and says so', async () => {
+  it('Only this shape is pressed by a key of the display as well', async () => {
     const editor = edit();
     const monarch = await editor.connect(MONARCH, page.displays.monarch);
-    editor.come(1);
-    await run(60_000);
-    monarch.sent.length = 0;
-    editor.press('Move again');
-    await run(60_000);
-    expect(monarch.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 3', '1 2 3', '1 3', '1 2 3', '1 3', '1 2 3', '1 2 3']);
-    expect(editor.said).toEqual(['Moving again.']);
+    editor.come(0);
+    for (const [isOnly, sentence, pins] of [
+      [true, 'Only Square 1.', '1'],
+      [false, 'All 3 shapes.', '1 2 3'],
+    ]) {
+      monarch.press('space');
+      expect([editor.isOnly(), editor.said.at(-1)]).toEqual([isOnly, sentence]);
+      await run(5000);
+      expect(monarch.now()).toBe(pins);
+    }
   });
 
-  it('Move again raises a shape that has just been turned Off, and says it when there is none to move', async () => {
-    const editor = edit({ roles: [ON, OFF, ON] });
+  it('Only this shape is still pressed when an editor over this one has closed, and not for another drawing', async () => {
+    const editor = edit();
     const pad = await editor.connect();
-    editor.press('Move again');
-    expect(editor.said).toEqual(['No shape yet. Choose one in Shapes first.']);
     editor.come(1);
-    editor.panel.onPictureState('role', [1]);
+    editor.press(ONLY);
     await run(5000);
-    pad.sent.length = 0;
-    editor.press('Move again');
-    await run(60_000);
-    expect(pad.sent.map((sent) => sent.replace(/^\d+ /, ''))).toEqual(['1 2 3', '1 3', '1 2 3', '1 3', '1 2 3', '1 3']);
-    expect(editor.said.at(-1)).toBe('Moving again.');
+    const above = edit();
+    await run(5000);
+    expect([above.isOnly(), pad.now()]).toEqual([false, '1 2 3']);
+    above.panel.close();
+    editor.come(0);
+    await run(5000);
+    expect([editor.isOnly(), pad.now()]).toEqual([true, '1']);
+    editor.panel.close();
+    editor.panel.open();
+    editor.come(0);
+    await run(5000);
+    expect([editor.isOnly(), pad.now()]).toEqual([false, '1 2 3']);
   });
 
   it('a key of the display is heard, and Undo is the editor\'s own', async () => {
@@ -508,15 +521,17 @@ describe('while a display is connected', () => {
       'F1: zoom out',
       'F4: zoom in',
       'F2: turn the shape Off, or back',
-      'F3: overview',
+      'F3: only this shape, or all shapes',
       'Left panning key and F1: move left',
       'F4 and right panning key: move right',
     ]);
-    expect(listed).toContain('F1, F2 and F4: hold still, or move again');
+    expect(listed).toContain('Left panning key, F2 and F4: overview');
     expect(listed).toHaveLength(19);
     expect(listed.join()).not.toContain('undefined');
     // They are what the keys do.
     pad.press('dot4');
+    expect(editor.said.at(-1)).toBe(NO_SHAPE);
+    pad.press('dot3', 'dot1', 'dot5');
     expect(editor.said.at(-1)).toBe('The whole drawing.');
   });
 
@@ -543,60 +558,6 @@ describe('while a display is connected', () => {
     expect(pad.sent).toEqual(['0 1 2 3 whole']);
     expect(editor.said).toEqual(['Pins redrawn.']);
   });
-
-  /** How long the pins stand still between two pictures of a pulse, in ms. */
-  const timeToFeel = async (editor, pad) => {
-    editor.come(1);
-    await run(20_000);
-    const [one, next] = pad.sent.slice(-2).map((sent) => parseInt(sent, 10));
-    pad.sent.length = 0;
-    return next - one - 1000;
-  };
-
-  it('Time to feel offers four paces, and begins with one second', async () => {
-    const editor = edit();
-    const pad = await editor.connect();
-    expect([...editor.feel.options].map(({ textContent }) => textContent)).toEqual([
-      '0.5 seconds',
-      '1 second',
-      '2 seconds',
-      '3 seconds',
-    ]);
-    expect(editor.feel.value).toBe('1000');
-    expect(await timeToFeel(editor, pad)).toBe(1000);
-  });
-
-  const choose = (editor, value) => {
-    editor.feel.value = value;
-    editor.feel.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-
-  it('Time to feel is what a person chose, now and in every editor after this one', async () => {
-    const editor = edit();
-    const pad = await editor.connect();
-    choose(editor, '3000');
-    expect(await timeToFeel(editor, pad)).toBe(3000);
-    expect(localStorage.getItem(FEEL_KEY)).toBe('3000');
-    await loadPage();
-    const later = edit();
-    expect(later.feel.value).toBe('3000');
-    expect(await timeToFeel(later, await later.connect())).toBe(3000);
-  });
-
-  it.each(['', '0', '2500', '-3000', 'NaN', '{"a":1}'])('Time to feel begins anew if "%s" was kept', async (value) => {
-    localStorage.setItem(FEEL_KEY, value);
-    const editor = edit();
-    expect(editor.feel.value).toBe('1000');
-    expect(await timeToFeel(editor, await editor.connect())).toBe(1000);
-  });
-
-  it('Time to feel follows the editor on top when the one below comes back', async () => {
-    const below = edit();
-    const above = edit();
-    choose(above, '2000');
-    above.panel.close();
-    expect(below.feel.value).toBe('2000');
-  });
 });
 
 describe('when a display goes', () => {
@@ -611,7 +572,7 @@ describe('when a display goes', () => {
     pad.isNear = true;
     await run(5000);
     expect(editor.said).toEqual(['The Dot Pad stopped answering. Trying again.', 'Dot Pad connected again.']);
-    expect(keyboard()).toBe('Hold still');
+    expect(keyboard()).toBe(ONLY);
   });
 
   it('says that it is gone for good, with the keyboard on the button that connects it', async () => {
@@ -667,7 +628,7 @@ describe('when a display goes', () => {
 });
 
 describe('the pins on screen', () => {
-  const STEER = ['Hold still', 'Move again', ...FIND, 'Time to feel'];
+  const STEER = [ONLY_HELP, ONLY, ...FIND];
 
   it('can be shown without a display, and steered, and taken away again', async () => {
     const editor = edit();
@@ -713,11 +674,11 @@ describe('the pins on screen', () => {
     editor.press(SHOW);
     const pad = await editor.connect();
     editor.press('Disconnect');
-    editor.button('Move again').focus();
+    editor.button('Go to the shape').focus();
     await run(5000);
     expect(pad.close).toHaveBeenCalled();
     expect(editor.onShow()).toEqual([INTRO, ...OFFERS, ...STEER, SHOW, CAPTION]);
-    expect(keyboard()).toBe('Move again');
+    expect(keyboard()).toBe('Go to the shape');
     expect(editor.copy().getAttribute('viewBox')).toBe('0 0 60 40');
   });
 
@@ -849,8 +810,8 @@ describe('the buttons that find a shape and a place', () => {
     for (const name of ['Go to the shape', 'Overview', 'Overview', 'Where am I']) editor.press(name);
     const beyond = 'More to the left, above and below.';
     expect(editor.said).toEqual([
-      'No shape yet. Choose one in Shapes first.',
-      'Moved to show Square 3.',
+      NO_SHAPE,
+      'Out of view, to the right and below. Go to the shape shows it.',
       `Moved to show Square 3. ${beyond}`,
       'Overview. The dashed box is where you were. Press any key, or Overview again, to go back.',
       'Back where you were.',
@@ -1007,10 +968,12 @@ describe('an editor that opens and closes', () => {
     const editor = edit();
     const pad = await editor.connect();
     editor.come(1);
+    editor.press(ONLY);
     await run(400);
     editor.panel.open();
     await run(4000);
-    expect(pad.sent).toEqual(['500 1 3', '2500 1 2 3']);
+    expect(pad.sent).toEqual(['0 2']);
+    expect(editor.isOnly()).toBe(true);
   });
 
   it('can close twice', async () => {
@@ -1022,8 +985,9 @@ describe('an editor that opens and closes', () => {
     await run(5000);
     expect(pad.sent).toEqual([]);
     other.come(1);
+    other.press(ONLY);
     await run(1000);
-    expect(pad.now()).toBe('1 3');
+    expect(pad.now()).toBe('2');
     // And the other one can still close.
     other.panel.close();
     await run(5000);
@@ -1075,9 +1039,8 @@ describe('an editor that opens and closes', () => {
   it('gives back what there is to say of a change, for the editor to say it', async () => {
     const editor = edit();
     await editor.connect();
-    editor.list.selected = [0, 1, 2];
-    expect(editor.panel.onPictureState('walk', [1])).toBe('Every raised shape is selected, so the pins hold still.');
-    editor.list.selected = [];
+    editor.list.view = { x: 0, y: 0, w: 8, h: 8 / 3 };
+    expect(editor.panel.onPictureState('walk', [2])).toBe('Out of view, to the right. Go to the shape shows it.');
     // The second square lies on the first.
     editor.list.rows[1].pathData = editor.list.rows[0].pathData;
     editor.list.rows[0].role = OFF;
@@ -1128,13 +1091,13 @@ describe('two editors on one page', () => {
     above.come(1);
     await run(5000);
     below.panel.close();
-    // The shape that was moving goes on.
     pad.sent.length = 0;
     await run(12_000);
-    expect(pad.sent.length).toBeGreaterThan(2);
+    expect(pad.sent).toEqual([]);
     above.come(2);
+    above.press(ONLY);
     await run(1000);
-    expect(pad.now()).toBe('2');
+    expect(pad.now()).toBe('3');
   });
 
   it('closing the one above gives the pins back to the one below', async () => {
@@ -1146,8 +1109,9 @@ describe('two editors on one page', () => {
     expect(pad.sent).toEqual(['100 1 2']);
     expect(below.said).toEqual([]);
     below.come(1);
+    below.press(ONLY);
     await run(1000);
-    expect(pad.now()).toBe('1');
+    expect(pad.now()).toBe('2');
   });
 
   it('only the one with the pins speaks of the display', async () => {

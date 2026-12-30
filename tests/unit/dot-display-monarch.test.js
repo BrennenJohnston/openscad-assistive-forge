@@ -222,7 +222,7 @@ describe('finding a Monarch', () => {
     createComputer();
     const driver = createMonarch();
     expect(driver.available()).toBe(true);
-    expect([driver.id, driver.name, driver.pulses]).toEqual(['monarch', 'Monarch', 3]);
+    expect([driver.id, driver.name]).toEqual(['monarch', 'Monarch']);
   });
 
   it('shows the braille displays in the browser\'s list at once, and says what the chosen one is', async () => {
@@ -235,7 +235,7 @@ describe('finding a Monarch', () => {
     const opened = follow(() => createMonarch().open());
     await run(100);
     expect(computer.lists).toEqual([{ offered: [byNumbers, otherMaker], at: 0 }]);
-    expect(opened.value).toEqual({ cols: 96, rows: 36, lineCells: 32, lineInPicture: true, minFeelMs: 0 });
+    expect(opened.value).toEqual({ cols: 96, rows: 36, lineCells: 32, lineInPicture: true });
     expect(byNumbers.opened).toBe(true);
   });
 

@@ -29,11 +29,11 @@ export const COMMANDS = [
   { id: 'higher', letter: 'u', dots: '136', monarch: 'panUp' },
   { id: 'lower', letter: 'd', dots: '145', monarch: 'panDown' },
   { id: 'toggle', dots: '456', pad: '1' },
-  { id: 'hold', letter: 'h', dots: '125' },
+  { id: 'only', pad: '4', monarch: 'space' },
   { id: 'redraw', letter: 'r', dots: '1235' },
   { id: 'fit', letter: 'f', dots: '124' },
   { id: 'goTo', letter: 'g', dots: '1245' },
-  { id: 'overview', letter: 'o', dots: '135', pad: '4' },
+  { id: 'overview', letter: 'o', dots: '135' },
   { id: 'where', letter: 'w', dots: '2456' },
   { id: 'undo', letter: 'z', dots: '1356' },
   { id: 'nextPart', letter: 't', dots: '2345' },
@@ -64,9 +64,9 @@ const BY_PAD_KEYS = new Map([
 
 /** What the front keys of a Dot Pad do, as {id, dots}: single keys, then two beside each other, then the rest. */
 export const keysOnPad = () => {
-  const rows = COMMANDS.filter(({ dots }) => dots);
+  const rows = COMMANDS.filter(({ dots, pad }) => pad ?? dots);
   const has = (...ids) => ids.map((id) => rows.find((row) => row.id === id));
-  const first = has('previous', 'next', 'out', 'in', 'toggle', 'overview');
+  const first = has('previous', 'next', 'out', 'in', 'toggle', 'only');
   return [...first, ...rows.filter((row) => !first.includes(row))].map(
     ({ id, dots, pad }) => ({ id, dots: pad ?? dots })
   );

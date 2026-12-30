@@ -216,10 +216,11 @@ function putMonarch() {
     },
   };
 
-  /** The keys for these dots are down now. Dot 1 is the lowest bit. */
-  kept.hold = (dots) => {
-    const bits = [...dots].reduce((all, dot) => all | (1 << (dot - 1)), 0);
-    device.oninputreport?.({ reportId: 0x20, data: new DataView(Uint8Array.of(bits, 0, 0).buffer), device });
+  /** The keys for these dots are down now, and the space bar for a space. Dot 1 is the lowest bit. */
+  kept.hold = (keys) => {
+    const bits = [...keys].reduce((all, key) => (key === ' ' ? all : all | (1 << (key - 1))), 0);
+    const second = keys.includes(' ') ? 1 : 0;
+    device.oninputreport?.({ reportId: 0x20, data: new DataView(Uint8Array.of(bits, second, 0).buffer), device });
   };
   /** A finger is on this pin now, [x, y], or on none. The display tells of its own braille cells too. */
   kept.touch = (pin) => {
@@ -265,13 +266,6 @@ const inPage = (page, name) => ({
     }, name),
   /** What the pins looked like after each message that changed them, {at, pins}, at in ms. */
   pictures: () => page.evaluate((key) => window[key].pictures, name),
-  /** The pictures that stood still for a second or more, which is what a hand can feel. */
-  felt: () =>
-    page.evaluate((key) => {
-      const { pictures } = window[key];
-      const stood = ({ at }, k) => (pictures[k + 1]?.at ?? performance.now()) - at >= 1000;
-      return pictures.filter(stood).map(({ pins }) => pins);
-    }, name),
   forget: () => page.evaluate((key) => void (window[key].pictures.length = 0), name),
   /** For how long no message has changed the pins, in ms. */
   quietFor: () => page.evaluate((key) => performance.now() - window[key].changedAt, name),

@@ -200,7 +200,6 @@ export function createMonarch() {
   return {
     id: 'monarch',
     name: 'Monarch',
-    pulses: 3,
 
     /** Whether this browser can reach it. */
     available: () => Boolean(navigator.hid),
@@ -222,7 +221,6 @@ export function createMonarch() {
         rows: PICTURE_ROWS,
         lineCells: LINE_CELLS,
         lineInPicture: true,
-        minFeelMs: 0,
       };
     },
 

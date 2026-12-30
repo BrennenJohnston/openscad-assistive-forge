@@ -1,7 +1,6 @@
 /**
  * Whole pictures on the pins of a braille dot display: one height is the area
- * the app prints from, the shape a person is on moves and nothing else does, and
- * its mark at rest can be found.
+ * the app prints from, and a shape by itself stands where it stands among all.
  *
  * @license GPL-3.0-or-later
  */
@@ -13,7 +12,6 @@ import { createPictures, withLine } from '../../src/js/dot-display/pictures.js';
 import {
   boxAround,
   cropped,
-  outlineOf,
   pinWindow,
   raisePins,
   spansOf,
@@ -88,7 +86,6 @@ const seen = (win, ...pictures) =>
 /** One shape by itself, from the functions that have tests of their own. */
 const raisedBy = (rings, win) => raisePins(spansOf(rings, win), win);
 const areaOf = ({ pathData }, win) => cropped(raisedBy(ringsFromPathData(pathData), win), win);
-const lineOf = ({ pathData }, win) => outlineOf(raisedBy(ringsFromPathData(pathData), win), win, false);
 
 const TRACED = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0
   H100 V100 H0 Z M10 10 H90 V90 H10 Z M40 40 H60 V60 H40 Z"/></svg>`;
@@ -318,8 +315,7 @@ describe('one height', () => {
       const state = stateOf([ON, rect(4, 3, 8, 5)], [role, 'M3 3']);
       expect(count(pictures.oneHeight(state, 1, WIN))).toBe(40);
       expect(count(pictures.allShapes(state, WIN))).toBe(22);
-      expect(count(pictures.pulsePair(state, 1, [1], WIN).own)).toBe(0);
-      expect(count(pictures.restMark(state, 1, [1], WIN, 'outline'))).toBe(40);
+      for (const show of ['all', 1]) expect(count(pictures.only(state, show, [1], WIN))).toBe(0);
     }
     const nothing = stateOf([ON, 'M3 3'], [CUT, rect(4, 3, 8, 5)]);
     expect(count(pictures.oneHeight(nothing, 1, WIN))).toBe(0);
@@ -356,320 +352,68 @@ describe('one height', () => {
   });
 });
 
-describe('the pair of pictures that moves a shape', () => {
-  it('is the picture with the shape and the one without it, the true one first', () => {
+describe('some shapes by themselves', () => {
+  it('are each where they are in the picture of all, whatever they are', () => {
     const pictures = createPictures();
     const wrong = [];
     for (const name of DRAWINGS) {
       const drawing = inThreeLayers(readDrawing(name));
-      const [win] = windowsOf(pictures.boxOf(drawing));
-      for (const { index } of someOf(drawing)) {
-        const [up, down] = [ON, OFF].map((role) => pictures.allShapes(withRole(drawing, index, role), win));
-        for (const [role, truth, moved] of [[ON, up, down], [CUT, up, down], [OFF, down, up]]) {
-          const { rest, other, own } = pictures.pulsePair(withRole(drawing, index, role), 'all', [index], win);
-          const isRight = [[rest, truth], [other, moved], [own, up.map((pin, at) => pin ^ down[at])]].every(
-            ([ours, theirs]) => !differing(ours, theirs).length
-          );
-          if (!isRight) wrong.push([name, index, role]);
-        }
-      }
-    }
-    expect(wrong).toEqual([]);
-  });
-
-  it('turns the whole area of a shape in a height, and never another pin', () => {
-    const pictures = createPictures();
-    const wrong = [];
-    for (const name of DRAWINGS) {
-      const state = inThreeLayers(readDrawing(name));
-      const [win] = windowsOf(pictures.boxOf(state));
-      for (const show of [1, 3]) {
-        const truth = pictures.oneHeight(state, show, win);
-        for (const shape of someOf(state)) {
-          const { rest, other, own } = pictures.pulsePair(state, show, [shape.index], win);
-          const changed = differing(rest, other);
-          const upAfter = count(own.map((pin, at) => pin & other[at]));
-          const isRight =
-            !differing(rest, truth).length &&
-            !differing(own, areaOf(shape, win)).length &&
-            changed.every((at) => own[at]) &&
-            changed.length >= count(own) / 2 &&
-            [0, count(own)].includes(upAfter);
-          if (!isRight) wrong.push([name, show, shape.index]);
-        }
-      }
-    }
-    expect(wrong).toEqual([]);
-  });
-
-  it('lowers the outline of a shape, except where another one shares a pin', () => {
-    const state = stateOf([ON, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)]);
-    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 'all', [0], WIN);
-    expect(seen(WIN, rest, other, own)).toEqual([
-      '................  ................  ................',
-      '.OOOOOOO........  ................  .OOOOOOO........',
-      '.O.....O........  ................  .O.....O........',
-      '.O.....O........  ................  .O.....O........',
-      '.O...OOOOOOOO...  .....OOOOOOOO...  .O..............',
-      '.O...O.O....O...  .....O......O...  .O.....O........',
-      '.OOOOOOO....O...  .....O......O...  .OOOO.OO........',
-      '.....O......O...  .....O......O...  ................',
-      '.....O......O...  .....O......O...  ................',
-      '.....OOOOOOOO...  .....OOOOOOOO...  ................',
-      '................  ................  ................',
-    ]);
-    expect(stillUp).toBe(1);
-  });
-
-  it('raises a shape that is Off, and says how much of it is up without it', () => {
-    const state = stateOf([OFF, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)], [OFF, rect(5, 4, 8, 6)]);
-    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 'all', [0], WIN);
-    expect(count(rest)).toBe(24);
-    expect(count(other)).toBe(24 + 20);
-    expect(count(own)).toBe(20);
-    expect(stillUp).toBeCloseTo(2 / 22);
-    // One that lies on another one's line all the way round stays up.
-    expect(createPictures().pulsePair(state, 'all', [2], WIN).stillUp).toBe(1);
-  });
-
-  it('counts every pin of a shape, also the last one of the display', () => {
-    const { own, stillUp } = createPictures().pulsePair(stateOf([ON, rect(15, 10, 1, 1)]), 'all', [0], WIN);
-    expect([count(own), own.at(-1), stillUp]).toEqual([1, 1, 1]);
-  });
-
-  it('moves the raised ones of several together, or all of them when all are Off', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 4, 4)], [ON, rect(6, 1, 4, 4)], [OFF, rect(11, 1, 4, 4)], [OFF, rect(1, 6, 4, 4)]);
-    const mixed = pictures.pulsePair(state, 'all', [0, 1, 2], WIN);
-    expect([count(mixed.rest), count(mixed.other), count(mixed.own)]).toEqual([24, 0, 24]);
-    const off = pictures.pulsePair(state, 'all', [2, 3], WIN);
-    expect([count(off.rest), count(off.other), count(off.own)]).toEqual([24, 48, 24]);
-  });
-
-  it('moves a shape in a height even where another one is solid round it', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 14, 9)], [ON, rect(4, 3, 7, 4)]);
-    for (const role of [ON, OFF]) {
-      const { rest, other, own, stillUp } = pictures.pulsePair(withRole(state, 1, role), 1, [1], WIN);
-      expect([count(rest), count(other), count(own), stillUp]).toEqual([126, 98, 28, 1]);
-    }
-  });
-
-  it('fills a Cut out shape in a height, and leaves it blank at rest', () => {
-    const state = stateOf([ON, rect(1, 1, 14, 9)], [CUT, rect(4, 3, 7, 4)]);
-    const { rest, other, own, stillUp } = createPictures().pulsePair(state, 1, [1], WIN);
-    expect([count(rest), count(other), count(own), stillUp]).toEqual([98, 126, 28, 0]);
-  });
-
-  it('treats a shape that is not at the height as one that is Off', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 6, 5), 2], [ON, rect(9, 1, 6, 5), 1]);
-    const alone = pictures.pulsePair(state, 2, [1], WIN);
-    expect([count(alone.rest), count(alone.other), alone.stillUp]).toEqual([30, 60, 0]);
-    const both = pictures.pulsePair(state, 2, [0, 1], WIN);
-    expect([count(both.rest), count(both.other), count(both.own)]).toEqual([30, 0, 30]);
-    const oneOff = pictures.pulsePair(withRole(state, 0, OFF), 1, [0, 1], WIN);
-    expect([count(oneOff.rest), count(oneOff.other), count(oneOff.own)]).toEqual([30, 0, 30]);
-  });
-
-  it('moves each of several in a height its own way, also one inside another', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 14, 9)], [CUT, rect(4, 3, 7, 5)], [ON, rect(20, 20, 1, 1)]);
-    for (const targets of [[0, 1], [1, 0]]) {
-      const { rest, other } = pictures.pulsePair(state, 1, targets, WIN);
-      expect([count(rest), count(other)]).toEqual([126 - 35, 35]);
-    }
-    const reversed = stateOf([CUT, rect(4, 3, 7, 5)], [ON, rect(1, 1, 14, 9)]);
-    const { other } = pictures.pulsePair(reversed, 1, [0, 1], WIN);
-    expect(count(other)).toBe(35);
-  });
-});
-
-describe('the mark on a display that rests', () => {
-  const BOX = [ON, rect(4, 3, 7, 5)];
-
-  it('can fill an outline, thicken it, or draw a ring round it', () => {
-    const pictures = createPictures();
-    const state = stateOf(BOX, [ON, rect(12, 0, 4, 11)]);
-    const marks = ['filled', 'thick', 'ringed'].map((kind) => pictures.restMark(state, 'all', [0], WIN, kind));
-    expect(seen(WIN, ...marks)).toEqual([
-      '............OOOO  ............OOOO  ............OOOO',
-      '............O..O  ............O..O  ..OOOOOOOOOOO..O',
-      '............O..O  ............O..O  ..O.........O..O',
-      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.OOOOOOO.O..O',
-      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.O.....O.O..O',
-      '....OOOOOOO.O..O  ....OO...OO.O..O  ..O.O.....O.O..O',
-      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.O.....O.O..O',
-      '....OOOOOOO.O..O  ....OOOOOOO.O..O  ..O.OOOOOOO.O..O',
-      '............O..O  ............O..O  ..O.........O..O',
-      '............O..O  ............O..O  ..OOOOOOOOOOO..O',
-      '............OOOO  ............OOOO  ............OOOO',
-    ]);
-  });
-
-  it('can hollow a solid and keeps the edge of a hole in it, or draw a ring round it', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(2, 2, 12, 7)], [CUT, rect(6, 4, 4, 3)]);
-    const marks = ['outline', 'ringed'].map((kind) => pictures.restMark(state, 1, [0], WIN, kind));
-    expect(seen(WIN, ...marks)).toEqual([
-      '................  OOOOOOOOOOOOOOOO',
-      '................  O..............O',
-      '..OOOOOOOOOOOO..  O.OOOOOOOOOOOO.O',
-      '..O...OOOO...O..  O.OOOOOOOOOOOO.O',
-      '..O..O....O..O..  O.OOOO....OOOO.O',
-      '..O..O....O..O..  O.OOOO....OOOO.O',
-      '..O..O....O..O..  O.OOOO....OOOO.O',
-      '..O...OOOO...O..  O.OOOOOOOOOOOO.O',
-      '..OOOOOOOOOOOO..  O.OOOOOOOOOOOO.O',
-      '................  O..............O',
-      '................  OOOOOOOOOOOOOOOO',
-    ]);
-  });
-
-  it('leaves a hole blank and draws the line round it, or inside when there is no room', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(0, 0, 16, 11)], [CUT, rect(5, 4, 5, 3)]);
-    const wide = stateOf([ON, rect(-9, -9, 40, 40)], [CUT, rect(0, 0, 16, 11)]);
-    const marks = [
-      pictures.restMark(state, 1, [1], WIN, 'outline'),
-      pictures.restMark(wide, 1, [1], WIN, 'outline'),
-    ];
-    expect(seen(WIN, ...marks)).toEqual([
-      'OOOOOOOOOOOOOOOO  ................',
-      'OOOOOOOOOOOOOOOO  .OOOOOOOOOOOOOO.',
-      'OOO.........OOOO  .O............O.',
-      'OOO.OOOOOOO.OOOO  .O............O.',
-      'OOO.O.....O.OOOO  .O............O.',
-      'OOO.O.....O.OOOO  .O............O.',
-      'OOO.O.....O.OOOO  .O............O.',
-      'OOO.OOOOOOO.OOOO  .O............O.',
-      'OOO.........OOOO  .O............O.',
-      'OOOOOOOOOOOOOOOO  .OOOOOOOOOOOOOO.',
-      'OOOOOOOOOOOOOOOO  ................',
-    ]);
-  });
-
-  it('draws the ring where the wanted mark would be slight: a small, thin or 4 by 4 shape', () => {
-    // The long bar is hollowed by enough pins, but it is filled among outlines.
-    const pictures = createPictures();
-    const ringed = (state, show) => pictures.restMark(state, show, [0], WIN, 'ringed');
-    for (const path of [rect(6, 4, 3, 5), rect(2, 4, 12, 3), rect(6, 4, 4, 4), 'M3 3 L12 8 L12 8.4 L3 3.4 Z']) {
-      const state = stateOf([ON, path]);
-      for (const [show, kind] of [['all', 'filled'], ['all', 'thick'], [1, 'outline']]) {
-        const mark = pictures.restMark(state, show, [0], WIN, kind);
-        expect(seen(WIN, mark), `${path} ${kind}`).toEqual(seen(WIN, ringed(state, show)));
-      }
-      expect(differing(ringed(state, 'all'), pictures.allShapes(state, WIN)).length).toBeGreaterThan(20);
-    }
-  });
-
-  it('thickens the outline when a fill would hide the lines of another shape', () => {
-    const pictures = createPictures();
-    const state = stateOf([CUT, rect(1, 1, 14, 9)], [ON, rect(5, 4, 5, 3)]);
-    const mark = pictures.restMark(state, 'all', [0], WIN, 'filled');
-    expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.restMark(state, 'all', [0], WIN, 'thick')));
-    // One that is Off has no lines to hide.
-    const alone = pictures.restMark(withRole(state, 1, OFF), 'all', [0], WIN, 'filled');
-    expect(count(alone)).toBe(126);
-  });
-
-  it('draws the line itself when the ring falls outside the display', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 14, 9)]);
-    for (const [show, kind] of [['all', 'thick'], [1, 'outline']]) {
-      const mark = pictures.restMark(state, show, [0], WIN, 'ringed');
-      expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.restMark(state, show, [0], WIN, kind)));
-    }
-  });
-
-  it('stays on its own side of the display, and has no line where the shape goes on', () => {
-    const pictures = createPictures();
-    const mark = (path, kind) => pictures.restMark(stateOf([ON, path]), 'all', [0], WIN, kind);
-    expect(
-      seen(
-        WIN,
-        mark(rect(0, 4, 5, 4), 'ringed'),
-        mark(rect(11, 4, 5, 4), 'ringed'),
-        mark(rect(-9, 2, 25, 7), 'thick'),
-        mark(rect(0, 2, 25, 7), 'thick')
-      )
-    ).toEqual([
-      '................  ................  ................  ................',
-      '................  ................  ................  ................',
-      'OOOOOOO.........  .........OOOOOOO  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
-      '......O.........  .........O......  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
-      'OOOOO.O.........  .........O.OOOOO  ..............OO  OO..............',
-      'O...O.O.........  .........O.O...O  ..............OO  OO..............',
-      'O...O.O.........  .........O.O...O  ..............OO  OO..............',
-      'OOOOO.O.........  .........O.OOOOO  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
-      '......O.........  .........O......  OOOOOOOOOOOOOOOO  OOOOOOOOOOOOOOOO',
-      'OOOOOOO.........  .........OOOOOOO  ................  ................',
-      '................  ................  ................  ................',
-    ]);
-  });
-
-  it('takes the plainest mark where every one is slight, as for a dot in a corner', () => {
-    const state = stateOf([ON, rect(0, 0, 1, 1)]);
-    const mark = createPictures().restMark(state, 'all', [0], WIN, 'filled');
-    expect(seen(WIN, mark).slice(0, 4)).toEqual([
-      'O.O.............',
-      '..O.............',
-      'OOO.............',
-      '................',
-    ]);
-  });
-
-  it('leaves the picture as it is when a shape fills the display', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(-9, -9, 40, 40)]);
-    for (const kind of ['outline', 'ringed']) {
-      expect(count(pictures.restMark(state, 1, [0], WIN, kind))).toBe(16 * 11);
-    }
-  });
-
-  it('marks nothing that is Off or not at the height', () => {
-    const pictures = createPictures();
-    const state = stateOf([ON, rect(1, 1, 6, 5), 1], [OFF, rect(9, 1, 6, 5), 1], [ON, rect(1, 7, 6, 4), 2]);
-    const off = pictures.restMark(state, 'all', [1], WIN, 'filled');
-    expect(seen(WIN, off)).toEqual(seen(WIN, pictures.allShapes(state, WIN)));
-    for (const [show, target] of [[1, 1], [2, 0]]) {
-      const mark = pictures.restMark(state, show, [target], WIN, 'ringed');
-      expect(seen(WIN, mark)).toEqual(seen(WIN, pictures.oneHeight(state, show, WIN)));
-    }
-  });
-
-  it('marks each of several, also one inside another', () => {
-    const pictures = createPictures();
-    const solid = [ON, rect(0, 0, 16, 11)];
-    const inner = [ON, rect(4, 3, 8, 5)];
-    for (const [rows, targets] of [[[solid, inner], [0, 1]], [[inner, solid], [0, 1]]]) {
-      const mark = pictures.restMark(stateOf(...rows), 1, targets, WIN, 'outline');
-      // Both outlines: 50 pins round the solid and 22 round the inner one.
-      expect(count(mark)).toBe(50 + 22);
-    }
-  });
-
-  it('can be found on every shape of the test drawings that has an edge in view', () => {
-    const pictures = createPictures();
-    const slight = [];
-    for (const name of DRAWINGS) {
-      const state = inThreeLayers(readDrawing(name));
-      for (const win of windowsOf(pictures.boxOf(state)).slice(1, 3)) {
-        const inView = someOf(state).filter((shape) => count(lineOf(shape, win)));
-        for (const [show, rest, kinds] of [
-          ['all', pictures.allShapes(state, win), ['filled', 'thick', 'ringed']],
-          [1, pictures.oneHeight(state, 1, win), ['outline', 'ringed']],
-        ]) {
-          for (const { index } of inView) {
-            for (const kind of kinds) {
-              const changed = differing(pictures.restMark(state, show, [index], win, kind), rest).length;
-              if (changed < 6) slight.push([name, index, show, kind, changed]);
-            }
+      // The whole drawing on both displays, and a close look.
+      for (const win of windowsOf(pictures.boxOf(drawing)).slice(0, 3)) {
+        for (const shape of someOf(drawing)) {
+          const { index } = shape;
+          const line = pictures.allShapes({ ...drawing, shapes: [{ ...shape, role: ON }] }, win);
+          for (const role of [ON, CUT, OFF]) {
+            const state = withRole(drawing, index, role);
+            const isRight =
+              !differing(pictures.only(state, 'all', [index], win), line).length &&
+              !differing(pictures.only(state, 3, [index], win), areaOf(shape, win)).length;
+            if (!isRight) wrong.push([name, index, role]);
           }
         }
       }
     }
-    expect(slight).toEqual([]);
+    expect(wrong).toEqual([]);
+  });
+
+  it('leave everything else down, also what lies over them or cuts into them', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)]);
+    expect(seen(WIN, pictures.only(state, 'all', [0], WIN), pictures.only(state, 1, [0], WIN), pictures.only(state, 1, [1], WIN))).toEqual([
+      '................  ................  ................',
+      '.OOOOOOO........  .OOOOOOO........  ................',
+      '.O.....O........  .OOOOOOO........  ................',
+      '.O.....O........  .OOOOOOO........  ................',
+      '.O.....O........  .OOOOOOO........  .....OOOOOOOO...',
+      '.O.....O........  .OOOOOOO........  .....OOOOOOOO...',
+      '.OOOOOOO........  .OOOOOOO........  .....OOOOOOOO...',
+      '................  ................  .....OOOOOOOO...',
+      '................  ................  .....OOOOOOOO...',
+      '................  ................  .....OOOOOOOO...',
+      '................  ................  ................',
+    ]);
+  });
+
+  it('are up together when there are several, and nothing is when there are none or none in view', () => {
+    const pictures = createPictures();
+    const state = stateOf([ON, rect(1, 1, 4, 4)], [OFF, rect(6, 1, 4, 4)], [ON, rect(40, 40, 4, 4)]);
+    expect([[0, 1], [1], [2], []].map((rows) => count(pictures.only(state, 'all', rows, WIN)))).toEqual([24, 12, 0, 0]);
+    expect([[0, 1], [1], [2], []].map((rows) => count(pictures.only(state, 1, rows, WIN)))).toEqual([32, 16, 0, 0]);
+  });
+
+  it('can be up in the picture of all without being in it, and it tells how much of them is', () => {
+    const pictures = createPictures();
+    const state = stateOf([OFF, rect(1, 1, 7, 6)], [CUT, rect(5, 4, 8, 6)], [OFF, rect(5, 4, 8, 6)]);
+    expect(pictures.shareLeft(state, 'all', [0], WIN)).toBeCloseTo(2 / 22);
+    // One that lies on another one's line all the way round stays up.
+    expect(pictures.shareLeft(state, 'all', [2], WIN)).toBe(1);
+    // At a height it is the area that counts.
+    const solid = stateOf([ON, rect(1, 1, 14, 9)], [OFF, rect(4, 3, 7, 4)]);
+    expect(pictures.shareLeft(solid, 1, [1], WIN)).toBe(1);
+    expect(pictures.shareLeft(withRole(solid, 1, CUT), 1, [1], WIN)).toBe(0);
+    // Every pin counts, also the last one of the display. None is no share of anything.
+    const corner = stateOf([ON, rect(15, 10, 1, 1)]);
+    expect([[0], []].map((rows) => pictures.shareLeft(corner, 'all', rows, WIN))).toEqual([1, 0]);
   });
 });
 
@@ -684,7 +428,7 @@ describe('what the pictures keep and tell', () => {
       pictures.allShapes(state, WIN);
       pictures.oneHeight(state, 1, WIN);
       pictures.oneHeight(withRole(state, 1, OFF), 2, WIN);
-      pictures.restMark(state, 1, [0], WIN, 'ringed');
+      pictures.only(state, 1, [0], WIN);
     };
     expect(callsOf('buildNestingTree', drawAll)).toBe(1);
     expect(callsOf('ringsFromPathData', drawAll)).toBe(0);
@@ -749,11 +493,11 @@ describe('what the pictures keep and tell', () => {
   });
 
   it('have nothing at any height when every row of a traced drawing was removed', () => {
-    const { rowsAt, oneHeight, pulsePair } = createPictures();
+    const { rowsAt, oneHeight, shareLeft } = createPictures();
     const state = { shapes: [], traced: true };
     for (const show of ['all', 1, 3]) expect(rowsAt(state, show)).toEqual({ here: [], raised: [] });
     expect(count(oneHeight(state, 1, WIN))).toBe(0);
-    expect(pulsePair(state, 1, [], WIN).stillUp).toBe(0);
+    expect(shareLeft(state, 1, [], WIN)).toBe(0);
   });
 
   it('tell where a shape is closest to the middle of the display', () => {
@@ -847,12 +591,11 @@ describe('what the pictures keep and tell', () => {
 });
 
 describe('the shape under a finger', () => {
-  const NOBODY = { targets: [] };
-  const under = (state, show, x, y, win = WIN, own = NOBODY) => createPictures().rowUnder(state, show, { x, y }, win, own);
+  const under = (state, show, x, y, win = WIN, rows) => createPictures().rowUnder(state, show, { x, y }, win, rows);
   /** The shape under each pin of a small display, by its row, and "." where there is none. */
-  const map = (state, show, win = WIN, own = NOBODY) =>
+  const map = (state, show, win = WIN, rows) =>
     Array.from({ length: win.rows }, (_, y) =>
-      Array.from({ length: win.cols }, (_, x) => under(state, show, x, y, win, own) ?? '.').join('')
+      Array.from({ length: win.cols }, (_, x) => under(state, show, x, y, win, rows) ?? '.').join('')
     );
 
   it('is the one that has the pin inside it or beside it, and the inner one of two', () => {
@@ -911,72 +654,14 @@ describe('the shape under a finger', () => {
     ]);
   });
 
-  it('is the person\'s own one as far as the ring round it, but not beside another outline', () => {
-    const state = stateOf([ON, rect(0, 0, 16, 11)], [ON, rect(6, 4, 3, 3)]);
-    const pictures = createPictures();
-    const own = {
-      targets: [1],
-      rest: pictures.allShapes(state, WIN),
-      mark: pictures.restMark(state, 'all', [1], WIN, 'filled'),
-    };
-    expect(seen(WIN, own.mark).slice(1, 7)).toEqual([
-      'O..............O',
-      'O...OOOOOOO....O',
-      'O...O.....O....O',
-      'O...O.OOO.O....O',
-      'O...O.OOO.O....O',
-      'O...O.OOO.O....O',
-    ]);
-    // On the ring and right beside it, on both sides.
-    const [other, both] = ['0'.repeat(16), '0001111111110000'];
-    expect(map(state, 'all', WIN, own)).toEqual([other, other, ...Array(7).fill(both), other, other]);
-    // Without the ring only the shape itself and the pins beside it are left.
-    for (const mark of [null, own.rest]) expect(map(state, 'all', WIN, { ...own, mark }).slice(2, 4)).toEqual([other, '0000011111000000']);
-  });
-
-  it('is the person\'s own one by its ring, also beside a wall so thin that no other shape is found there', () => {
-    const [frame, hole, own] = [rect(3.86, 1.28, 2.62, 2.62), rect(4.65, 2.06, 1.05, 1.05), rect(3.86, 4.42, 2.62, 2.62)];
-    const state = stateOf([ON, frame], [CUT, hole], [ON, own]);
-    const pictures = createPictures();
-    const [rest, mark] = [pictures.oneHeight(state, 1, WIN), pictures.restMark(state, 1, [2], WIN, 'outline')];
-    // The wall has a pin that the whole frame would not raise.
-    expect(seen(WIN, rest).slice(1, 4)).toEqual(['....OO..........', '....O.O.........', '....OO..........']);
-    expect(seen(WIN, mark)[2]).toBe('..OOOOOO........');
-    expect(under(state, 1, 7, 2)).toBeNull();
-    expect(under(state, 1, 7, 2, WIN, { targets: [2], rest, mark })).toBe(2);
-    // A large one has no ring, and it is not under a finger that far away from it.
-    const large = stateOf([ON, frame], [CUT, hole], [ON, rect(10, 0, 6, 6)]);
-    const pointedOut = { targets: [2], rest: pictures.oneHeight(large, 1, WIN), mark: pictures.restMark(large, 1, [2], WIN, 'outline') };
-    expect(under(large, 1, 7, 2, WIN, pointedOut)).toBeNull();
-  });
-
-  it('is the one of the person\'s own shapes whose ring it is, and not a smaller one or one that is Off', () => {
-    const state = stateOf([ON, rect(3, 4, 3, 3)], [ON, rect(11, 4, 2, 2)], [OFF, rect(7, 5, 1, 1)]);
-    const pictures = createPictures();
-    const targets = [0, 1, 2];
-    const own = { targets, rest: pictures.allShapes(state, WIN), mark: pictures.restMark(state, 'all', targets, WIN, 'filled') };
-    // The rings are 1 to 7 across and 2 to 8 down, and 9 to 14 across and 2 to 7 down.
-    const none = '.'.repeat(16);
-    expect(map(state, 'all', WIN, own)).toEqual([none, ...Array(8).fill('0000000011111111'), '000000000.......', none]);
-  });
-
-  it('is the person\'s own one that is Off, or on another layer, while the pins raise it', () => {
+  it('is one of those that stand there by themselves, whatever they are, and no other', () => {
     const state = stateOf([ON, rect(1, 1, 12, 9), 1], [OFF, rect(4, 3, 4, 4), 1], [ON, rect(14, 4, 2, 2), 1]);
-    const own = { targets: [1], isRaised: true };
-    expect(map(state, 'all', WIN, own).slice(1, 9)).toEqual([
-      '00000000000000..',
-      '00011111100000..',
-      '0001111110000222',
-      '0001111110000222',
-      '0001111110000222',
-      '0001111110000222',
-      '00011111100000..',
-      '00000000000000..',
-    ]);
-    expect(under(state, 'all', 5, 4, WIN, { ...own, isRaised: false })).toBe(0);
-    // Nothing of the drawing is on the second layer, and there the last one is raised.
-    const last = { targets: [2], isRaised: true };
-    expect([under(state, 2, 14, 4, WIN, last), under(state, 2, 5, 4, WIN, last), under(state, 2, 14, 4)]).toEqual([2, null, null]);
+    const box = ['...111111.......', '...111111....222', '...111111....222', '...111111....222', '...111111....222', '...111111.......'];
+    const none = '.'.repeat(16);
+    // The second layer has nothing of this drawing, and they stand there all the same.
+    for (const show of ['all', 2]) expect(map(state, show, WIN, [1, 2])).toEqual([none, none, ...box, none, none, none]);
+    expect([under(state, 'all', 5, 4), under(state, 2, 5, 4)]).toEqual([0, null]);
+    expect(under(state, 'all', 5, 4, WIN, [])).toBeNull();
   });
 
   it('goes by the part of the drawing that shows', () => {

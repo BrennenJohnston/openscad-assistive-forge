@@ -40,11 +40,9 @@ export const DOT_STRINGS = {
   cannotConnect:
     'This browser cannot connect to a braille dot display. Chrome or Edge on a computer can.',
 
-  hold: 'Hold still',
-  again: 'Move again',
+  only: 'Only this shape',
+  onlyHelp: 'Or press the space bar on a Monarch, or F3 on a Dot Pad.',
   redraw: 'Redraw the pins',
-  feel: 'Time to feel',
-  seconds: (number) => (number === 1 ? '1 second' : `${number} seconds`),
   goToShape: 'Go to the shape',
   showOverview: 'Overview',
   whereAmI: 'Where am I',
@@ -70,6 +68,7 @@ export const DOT_STRINGS = {
     out: 'zoom out',
     in: 'zoom in',
     toggle: 'turn the shape Off, or back',
+    only: 'only this shape, or all shapes',
     overview: 'overview',
     left: 'move left',
     right: 'move right',
@@ -77,7 +76,6 @@ export const DOT_STRINGS = {
     down: 'move down',
     higher: 'go up a height',
     lower: 'go down a height',
-    hold: 'hold still, or move again',
     redraw: 'redraw the pins',
     fit: 'fit the whole drawing',
     goTo: 'go to the shape',
@@ -118,12 +116,30 @@ export const DOT_STRINGS = {
   disconnected: (display) => `${display} disconnected. All pins are down.`,
 
   redrawn: 'Pins redrawn.',
-  allSelected: 'Every raised shape is selected, so the pins hold still.',
   stillRaised: 'Another shape is still raised here.',
 
   movedTo: (name) => `Moved to show ${name}.`,
-  /** The same where the shape has just been named. */
-  movedToIt: 'Moved to show it.',
+  /** Where a shape is that has just been named. The pins stay where they are. */
+  outOfView: (sides) =>
+    `Out of view${sides.length ? `, ${sides.map((side) => SIDES[side]).join(' and ')}` : ''}. Go to the shape shows it.`,
+  /** After the key that shows one shape by itself. A shape that is On needs no word. */
+  onlyUp(shapes) {
+    const [{ name, word, isOff }, ...others] = shapes;
+    if (others.length) return `Only the ${shapes.length} selected shapes.`;
+    return `Only ${name}${isOff ? `, ${word}` : ''}.`;
+  },
+  /** And after the same key once more. */
+  allUp(shapes) {
+    if (!shapes) return 'No shape is On, so every pin is down.';
+    return shapes === 1
+      ? 'All shapes. 1 shape is up.'
+      : `All ${shapes} shapes.`;
+  },
+  /** For Where am I. */
+  aloneNow: (shapes) =>
+    shapes === 1
+      ? 'Only this shape is up.'
+      : 'Only the selected shapes are up.',
   /** After a move. `sides` are names of SIDES, one or more. */
   more(sides) {
     const others = sides.map((side) => SIDES[side]);
@@ -174,10 +190,6 @@ export const DOT_STRINGS = {
   noShapeThere: 'No shape that way.',
   /** And a finger that presses the pins where nothing is. */
   nothingThere: 'No shape there.',
-  holding: 'Holding still.',
-  moving: 'Moving again.',
-  /** The person's shape is out of view, or has no pin of its own. */
-  cannotMove: 'Nothing to move here.',
   /** Several that a key turned Off, when it turns them back into both. */
   asBefore: (shapes) => `${shapes} shapes set to On or Cut out, as before.`,
 };
