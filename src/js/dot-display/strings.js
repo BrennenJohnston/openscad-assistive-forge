@@ -41,7 +41,8 @@ export const DOT_STRINGS = {
     'This browser cannot connect to a braille dot display. Chrome or Edge on a computer can.',
 
   only: 'Only this shape',
-  onlyHelp: 'Or press the space bar on a Monarch, or F3 on a Dot Pad.',
+  onlyHelp:
+    'Shows the selected shape by itself. Space bar on a Monarch, F3 on a Dot Pad.',
   redraw: 'Redraw the pins',
   goToShape: 'Go to the shape',
   showOverview: 'Overview',

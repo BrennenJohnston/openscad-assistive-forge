@@ -41,7 +41,7 @@ const [PAD, PAD_USB, MONARCH] = ['Connect a Dot Pad', 'Connect a Dot Pad by USB'
 const OFFERS = [LIST, PAD, USB_HELP, PAD_USB, MONARCH_HELP, MONARCH];
 const SHOW = 'Show the pins on screen';
 const ONLY = 'Only this shape';
-const ONLY_HELP = 'Or press the space bar on a Monarch, or F3 on a Dot Pad.';
+const ONLY_HELP = 'Shows the selected shape by itself. Space bar on a Monarch, F3 on a Dot Pad.';
 /** What finds a shape, a place and a height, with a display or with the copy alone. */
 const FIND = ['Go to the shape', 'Overview', 'Where am I', HEIGHT_HELP, 'Height'];
 const NO_SHAPE = 'No shape yet. Choose one in Shapes first.';
