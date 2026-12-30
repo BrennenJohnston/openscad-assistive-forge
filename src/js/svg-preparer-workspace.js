@@ -46,6 +46,8 @@ import {
 } from './svg-preparer.js';
 import {
   buildNestingTree,
+  polygonFromPathData,
+  boundsOf,
   LAYER_CAP,
   estimateRingPoints,
 } from './svg-nesting.js';
@@ -1403,6 +1405,8 @@ export function createSvgPrepWorkspace(containerEl) {
   // non-layered editor carries none of it.
   let layersEnabled = false;
   let nestingTree = null;
+  // The box of each shape's outline, measured when it is first asked for.
+  const boxes = new WeakMap();
   let layerCount = 0;
   let layers = [];
   // A stack exists only once a person has built one: a Layer select changed
@@ -1784,7 +1788,9 @@ export function createSvgPrepWorkspace(containerEl) {
    * Every Off shape but the wall of a Colors drawing, which is the whole
    * canvas and would flood the picture; its row still turns it on. The paint
    * is the layer's color muted under a hatch, so the shape is plainly there
-   * and plainly off.
+   * and plainly off. The hatch stops where a smaller shape that is On or Cut
+   * out lies over it: the page behind a drawing must not make the whole
+   * drawing look off.
    */
   function buildLeftOutLayer(prefix = hatchPrefix) {
     const layer = document.createElementNS(SVG_NS, 'g');
@@ -1804,9 +1810,71 @@ export function createSvgPrepWorkspace(containerEl) {
       const band = paintsByLayer() ? layers[i] || 1 : 0;
       p.setAttribute('fill', `url(#${prefix}-${band})`);
       p.dataset.index = String(i);
+      const over = shapesOver(i);
+      if (over.length > 0) {
+        const mask = buildHatchMask(`${prefix}-over-${i}`, i, over);
+        p.setAttribute('mask', `url(#${mask.id})`);
+        layer.appendChild(mask);
+      }
       layer.appendChild(p);
     });
     return layer;
+  }
+
+  /**
+   * The shapes that are On or Cut out, no larger than a shape and at least partly
+   * where it is.
+   */
+  function shapesOver(i) {
+    const box = boxOf(liveElements[i]);
+    if (!box) return [];
+    const size = (b) => (b.maxX - b.minX) * (b.maxY - b.minY);
+    return liveElements.flatMap((el, j) => {
+      if (!STANDIN_CLASS[roles[j]] || !el.pathData) return [];
+      const other = boxOf(el);
+      const isOver =
+        other &&
+        size(other) <= size(box) &&
+        other.minX < box.maxX &&
+        other.maxX > box.minX &&
+        other.minY < box.maxY &&
+        other.maxY > box.minY;
+      return isOver ? [j] : [];
+    });
+  }
+
+  /** Lets an Off shape's hatch show everywhere but on the shapes over it. */
+  function buildHatchMask(id, i, over) {
+    const { minX, minY, maxX, maxY } = boxOf(liveElements[i]);
+    const mask = document.createElementNS(SVG_NS, 'mask');
+    mask.setAttribute('id', id);
+    mask.setAttribute('maskUnits', 'userSpaceOnUse');
+    const ground = document.createElementNS(SVG_NS, 'rect');
+    ground.setAttribute('fill', '#fff');
+    // Room for the dashed edge, half of which lies outside the shape.
+    const room = Math.max(maxX - minX, maxY - minY) / 10;
+    for (const area of [mask, ground]) {
+      area.setAttribute('x', String(minX - room));
+      area.setAttribute('y', String(minY - room));
+      area.setAttribute('width', String(maxX - minX + 2 * room));
+      area.setAttribute('height', String(maxY - minY + 2 * room));
+    }
+    mask.appendChild(ground);
+    for (const j of over) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', liveElements[j].pathData);
+      p.setAttribute('fill-rule', 'evenodd');
+      p.setAttribute('fill', '#000');
+      mask.appendChild(p);
+    }
+    return mask;
+  }
+
+  /** The box a shape fills, or null when its path cannot be read. */
+  function boxOf(el) {
+    if (!boxes.has(el))
+      boxes.set(el, boundsOf(polygonFromPathData(el.pathData).points));
+    return boxes.get(el);
   }
 
   /**
