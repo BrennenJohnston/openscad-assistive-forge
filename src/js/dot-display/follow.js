@@ -40,7 +40,7 @@ import {
   zoomedView,
 } from '../drawing-editor/navigation.js';
 import { createChords } from './commands.js';
-import { pinWindow, viewOfWindow } from './pins.js';
+import { pinWindow, viewOfWindow, withoutGround } from './pins.js';
 
 /** A picture is worked out when nothing new has come for this long, in ms. */
 const GATHER = 100;
@@ -328,11 +328,11 @@ export function createFollower({
   const wholeView = ({ state, box }) =>
     state.natural ? grownToHold(state.natural, box) : box;
 
-  /** The view itself, or the whole drawing when the pins would show all of it. */
+  /** The view for the screen, or the whole drawing when the pins would show all of it. */
   const orWhole = (view, scene) =>
     isSameWindow(pinWindow(view, facts, scene.box), scene.whole)
       ? wholeView(scene)
-      : view;
+      : withoutGround(view, wholeView(scene));
 
   /** The part of the person's shape that is closest to the middle of a view. */
   const partIn = (view, { state, shape }) =>

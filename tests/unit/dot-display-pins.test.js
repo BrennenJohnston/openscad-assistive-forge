@@ -20,6 +20,7 @@ import {
   raisePins,
   spansOf,
   viewOfWindow,
+  withoutGround,
 } from '../../src/js/dot-display/pins.js';
 import { classifyElements, parseSvgElements } from '../../src/js/svg-preparer.js';
 import { ringsFromPathData } from '../../src/js/ring-geometry.js';
@@ -336,6 +337,33 @@ describe('the part of the drawing the pins show', () => {
       // The bird stands in a page, and the page fills the height of both displays.
       expect(rowOf(together, 1, win)).toContain('O');
       expect(rowOf(together, win.rows - 2, win)).toContain('O');
+    }
+  });
+});
+
+describe('a view without the empty ground beside the page', () => {
+  const page = { x: 10, y: 20, w: 80, h: 40 };
+
+  it('is no larger than the page and lies on it, and the pins show the same for it', () => {
+    for (const [view, seen] of [
+      [{ x: -20, y: 30, w: 120, h: 20 }, { x: 10, y: 30, w: 80, h: 20 }],
+      [{ x: 60, y: 10, w: 60, h: 20 }, { x: 30, y: 20, w: 60, h: 20 }],
+      [{ x: 30, y: 30, w: 20, h: 10 }, { x: 30, y: 30, w: 20, h: 10 }],
+    ]) {
+      const own = withoutGround(view, page);
+      expect(own).toEqual(seen);
+      for (const grid of [DOT_PAD, MONARCH]) {
+        expect(pinWindow(own, grid, page)).toEqual(pinWindow(view, grid, page));
+      }
+    }
+  });
+
+  it('is not mixed up with a view of the same place that a mouse has made', () => {
+    const view = { x: 60, y: 10, w: 60, h: 20 };
+    const own = withoutGround(view, page);
+    for (const grid of [DOT_PAD, MONARCH]) {
+      expect(pinWindow({ ...own }, grid, page)).toEqual(pinWindow({ x: 30, y: 20, w: 60, h: 20 }, grid, page));
+      expect(pinWindow(own, grid, page)).not.toEqual(pinWindow({ ...own }, grid, page));
     }
   });
 });

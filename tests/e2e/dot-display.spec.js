@@ -605,6 +605,29 @@ for (const kind of [DOT_PAD, MONARCH]) {
   });
 }
 
+test('looking closer makes a square drawing larger on the pins, and never smaller on the screen', async ({ page }) => {
+  const display = await pretendMonarch(page);
+  await openApp(page, FLAG);
+  await page.locator('#accessibilitySpotlights > summary').click();
+  await page.locator('#svgEditFileInput').setInputFiles('tests/fixtures/svg-edit/nested-squares.svg');
+  await said(page, '#srAnnouncer', 'nested-squares.svg opened for editing, 3 shapes.');
+  await connect(page, 'Monarch');
+  await expect.poll(async () => upCount(await display.pins()), { timeout: 15000 }).toBeGreaterThan(0);
+  const drawing = page.locator('.svg-prep-result-pane:visible .svg-prep-hit-path[data-index="0"]');
+  const width = async () => (await drawing.boundingBox()).width;
+  const widths = [await width()];
+  let pins = await display.pins();
+  for (let step = 0; step < 4; step++) {
+    await page.locator('.drawing-editor-zoom:visible').getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect.poll(display.pins, { timeout: 15000 }).not.toEqual(pins);
+    pins = await display.pins();
+    widths.push(await width());
+  }
+  // Half a pixel for how a browser rounds.
+  widths.slice(1).forEach((now, i) => expect(now, `${widths}`).toBeGreaterThan(widths[i] - 0.5));
+  expect(widths.at(-1)).toBeGreaterThan(2 * widths[0]);
+});
+
 test('the pins stay where a person has zoomed and moved to, whichever shapes show', async ({ page }) => {
   const display = await pretendDotPad(page);
   await openDoor(page);

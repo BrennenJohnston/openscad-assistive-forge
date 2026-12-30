@@ -89,6 +89,30 @@ function windowOn(area, { cols, rows }, blank) {
   };
 }
 
+/** The views that the pins go by, by those that withoutGround() made of them. */
+const wholeViews = new WeakMap();
+
+/**
+ * A view for the screen, without the empty ground beside the page: no larger than the
+ * page, and moved onto it. A wide, low display shows a lot of that ground, and with it
+ * the picture on the screen could become smaller when a person looks closer. How large
+ * the picture is depends only on the zoom, so moving it does not change that. For
+ * pinWindow() this view stands for the one that it was made of.
+ *
+ * @param {{x: number, y: number, w: number, h: number}} view
+ * @param {{x: number, y: number, w: number, h: number}} page
+ * @returns {{x: number, y: number, w: number, h: number}}
+ */
+export function withoutGround(view, page) {
+  const w = Math.min(view.w, page.w);
+  const h = Math.min(view.h, page.h);
+  const x = Math.min(Math.max(view.x, page.x), page.x + page.w - w);
+  const y = Math.min(Math.max(view.y, page.y), page.y + page.h - h);
+  const seen = { x, y, w, h };
+  wholeViews.set(seen, view);
+  return seen;
+}
+
 /**
  * The part of the drawing the pins show for a view.
  *
@@ -105,7 +129,7 @@ function windowOn(area, { cols, rows }, blank) {
  * @returns {{x: number, y: number, pinsPerUnit: number, cols: number, rows: number}}
  */
 export function pinWindow(view, grid, box) {
-  const close = windowOn(view, grid, 0);
+  const close = windowOn(wholeViews.get(view) ?? view, grid, 0);
   if (!box) return close;
   const shown = viewOfWindow(close);
   const slackX = shown.w * SLACK;

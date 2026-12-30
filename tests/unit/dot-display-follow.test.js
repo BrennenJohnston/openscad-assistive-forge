@@ -1276,6 +1276,69 @@ describe('where the picture can go', () => {
   });
 });
 
+describe.each(DISPLAYS)('the picture on the screen beside %s', (_, facts) => {
+  // As the editor has them on a desktop, on a phone upright and on one held sideways.
+  const PANES = [[808, 559], [396, 171], [400, 250], [400, 400]];
+  // Tall, square, and wider step by step, up to wider than either display.
+  const PAGES = [[300, 600], [400, 400], [560, 400], [600, 450], [640, 400], [1200, 400]];
+  // In the middle, and at the edges, where the pins show the most empty ground.
+  const PLACES = [[0.45, 0.45], [0, 0], [0.9, 0.45], [0.9, 0.9]];
+
+  it.each(PAGES)('is never smaller when a person looks closer, on a page of %i by %i', async (w, h) => {
+    const page = { x: 0, y: 0, w, h };
+    for (const [across, down] of PLACES) {
+      const rows = [shapeAt(0, 0, w, h), shapeAt(across * w, down * h, w / 10, h / 10)];
+      const at = await onPage({ rows, facts, page });
+      at.come(1);
+      let before = page;
+      for (let step = 1; step <= 6; step++) {
+        const { view } = at.move('in') && at.list;
+        for (const [width, height] of PANES) {
+          const sizeIn = (of) => Math.min(width / of.w, height / of.h);
+          expect(sizeIn(view), `step ${step}, ${across} ${down}`).toBeGreaterThan(sizeIn(before) * (1 - 1e-6));
+        }
+        // It still has all of the page that is on the pins.
+        const [pins, seen] = [at.place(), at.list.view];
+        const right = Math.min(pins.x + pins.w, w);
+        const bottom = Math.min(pins.y + pins.h, h);
+        const [left, top] = [Math.max(pins.x, 0), Math.max(pins.y, 0)];
+        expect(isIn({ x: left, y: top, w: right - left, h: bottom - top }, seen)).toBe(true);
+        before = view;
+      }
+    }
+  });
+
+  it('stays as large as it is when a person moves it, also past the edge of the page', async () => {
+    const at = await onPage({ facts });
+    at.come(null);
+    for (let i = 0; i < 3; i++) at.move('in');
+    const { w, h } = at.list.view;
+    let pastEdge = 0;
+    for (const kind of [...Array(12).fill('right'), ...Array(12).fill('down'), 'left', 'up']) {
+      const { view } = at.move(kind) && at.list;
+      expect([view.w, view.h], kind).toEqual([expect.closeTo(w, 6), expect.closeTo(h, 6)]);
+      expect(isIn(view, PAGE)).toBe(true);
+      if (!isIn(at.place(), PAGE)) pastEdge += 1;
+    }
+    expect(pastEdge).toBeGreaterThan(2);
+  });
+
+  it('leaves the pins where a key has taken them, and what is said of them', async () => {
+    const at = await onPage({ facts });
+    at.come(3);
+    for (let i = 0; i < 3; i++) at.move('in');
+    at.follower.goToShape();
+    const place = at.place();
+    expect(isIn(place, PAGE), 'there is empty ground on the right').toBe(false);
+    expect(isIn(at.list.view, PAGE)).toBe(true);
+    expect(place.x + place.w / 2).toBeCloseTo(55, 6);
+    await run(5000);
+    at.move('right');
+    expect(at.place()).toEqual(place);
+    expect(await at.heard()).toEqual(['Nothing more to the right. More to the left and above.']);
+  });
+});
+
 describe('what is said of a move', () => {
   it('is how close the pins are after a zoom, and past which edges there is more', async () => {
     const at = await onPage();
@@ -1342,7 +1405,7 @@ describe('what is said of a move', () => {
   it('keeps the middle of the pins on the drawing, also when all of it is Off', async () => {
     const at = await onPage({ rows: cornered(OFF) });
     ['in', 'in', ...Array(20).fill('right'), ...Array(20).fill('down')].forEach(at.move);
-    const { x, y, w, h } = at.list.view;
+    const { x, y, w, h } = at.place();
     const box = at.pictures.boxOf(at.list.pictureState());
     expect(x + w / 2).toBeCloseTo(box.x + box.w, 6);
     expect(y + h / 2).toBeCloseTo(box.y + box.h, 6);
