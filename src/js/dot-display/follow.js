@@ -166,6 +166,9 @@ export function createFollower({
   // nothing.
   let moved = null;
   let timer = null;
+  // The key of a shape that the editor left Off and that the person has gone to all the
+  // same, so that there is room for it until they fit the drawing again.
+  let visited = null;
   // What each shape was last, other than Off, by the shape's key.
   const lastRoles = new WeakMap();
   // The line of braille: the promise of its parts, which of them shows, and what the
@@ -215,6 +218,20 @@ export function createFollower({
   }
 
   /**
+   * The box round the drawing. The page behind it, and whatever else the editor itself
+   * left Off, takes room only while it is up or after the person has gone to it. A shape
+   * that the person turned Off keeps its room, so that no other one moves.
+   */
+  function boxOfDrawing(state) {
+    const counted = state.shapes.filter(
+      ({ key, role, startsOff }) =>
+        !startsOff || role !== OFF || key === visited
+    );
+    const rows = counted.map(({ index }) => index);
+    return pictures.boxOf(state, rows) ?? pictures.boxOf(state);
+  }
+
+  /**
    * The shapes as they are, with the numbers of those that have pins at this height, of
    * those that stand up there and of those that the next change would reach, and the part
    * of the drawing that shows. `isAlone` says that only these are on the pins, and
@@ -229,7 +246,7 @@ export function createFollower({
     // An overview ends with its drawing.
     if (kept && !isSamePage(state.natural, kept.natural)) kept = null;
     readHeights(state);
-    const box = pictures.boxOf(state);
+    const box = boxOfDrawing(state);
     const win = pinWindow(state.view ?? box ?? NOWHERE, facts, box);
     const whole = box ? pinWindow(box, facts, box) : win;
     const isWhole = isSameWindow(win, whole);
@@ -445,9 +462,14 @@ export function createFollower({
     return null;
   }
 
-  /** Where the person's shape is when not one pin of some rows shows, or else null. */
-  function outOfView({ state, win, shape, shapeBox }, rows) {
+  /**
+   * Where the person's shape is when not one pin of some rows shows, or else null. Among
+   * the others, a shape that is Off or not at this height has no pins wherever it is, so
+   * its place is no news.
+   */
+  function outOfView({ state, win, shape, shapeBox, here, isAlone }, rows) {
     if (!hasDisplay() || !shapeBox) return null;
+    if (!isAlone && !rows.some((row) => here.includes(row))) return null;
     const own = pictures.only(state, show, rows, win);
     if (own.some((pin) => pin)) return null;
     const { x, y, w, h } = viewOfWindow(win);
@@ -906,6 +928,7 @@ export function createFollower({
      */
     onPictureMove(kind) {
       if (endOverview()) return workspace.pictureState().view;
+      if (kind === 'fit') visited = null;
       const scene = hasDisplay() && look();
       if (!scene) return null;
       if (HEIGHT_STEPS[kind]) {
@@ -929,6 +952,7 @@ export function createFollower({
     /** Brings the person's shape to the middle. */
     goToShape() {
       if (goBack()) soon();
+      visited = followed(workspace.pictureState().shapes).shape?.key ?? visited;
       const scene = look();
       if (!scene) return;
       const { shape, shapeBox, win, whole } = scene;

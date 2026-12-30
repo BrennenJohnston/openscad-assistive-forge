@@ -167,15 +167,16 @@ async function expectHeard(page, act, sentences) {
 
 /**
  * The pins that each shape's outline runs over, by its row, while the whole drawing
- * shows: as large as it can be, with one blank pin all round. With `isFilled`, the pins
- * whose middle lies in the shape.
+ * shows: as large as it can be, with one blank pin all round. The page behind the bird
+ * takes no room there, unless it is `withPage`. With `isFilled`, the pins whose middle
+ * lies in the shape.
  */
-function outlines(page, { cols, rows }, isFilled = false) {
+function outlines(page, { cols, rows }, { isFilled = false, withPage = false } = {}) {
   return page.evaluate(
-    ([cols, rows, isFilled]) => {
+    ([cols, rows, isFilled, isCounted]) => {
       const svg = [...document.querySelectorAll('.svg-prep-result-pane svg')].find((one) => one.checkVisibility());
       const shapes = [...svg.querySelectorAll('.svg-prep-hit-path')];
-      const boxes = shapes.map((shape) => shape.getBBox());
+      const boxes = shapes.filter(({ dataset }) => isCounted || dataset.index !== '0').map((shape) => shape.getBBox());
       const left = Math.min(...boxes.map(({ x }) => x));
       const top = Math.min(...boxes.map(({ y }) => y));
       const right = Math.max(...boxes.map(({ x, width }) => x + width));
@@ -199,7 +200,7 @@ function outlines(page, { cols, rows }, isFilled = false) {
       }
       return found;
     },
-    [cols, rows, isFilled]
+    [cols, rows, isFilled, withPage]
   );
 }
 
@@ -274,7 +275,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
 
     await test.step('connecting puts every outline that is On or Cut out on the pins', async () => {
       await openDoor(page);
-      shapes = await outlines(page, kind);
+      shapes = await outlines(page, kind, { withPage: true });
       await row(page, PAGE).getByRole('radio', { name: 'Cut out' }).check();
       await said(page, 'div.sr-only', 'Preview updated: 6 on, 1 cut out.');
       expect(asked, 'the code of the display waits until its section opens').toEqual([]);
@@ -419,7 +420,7 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
     await page.setInputFiles('#param-design_file', TWO_PAPERS);
     await said(page, 'div.sr-only', 'Preview updated: 2 on, 2 cut out.');
     await expect(section(page)).toHaveAttribute('open', '');
-    const next = await outlines(page, MONARCH);
+    const next = await outlines(page, MONARCH, { withPage: true });
     await expect
       .poll(async () => against(await display.pins(), next, [0, 1, 2, 3]), { timeout: 15000 })
       .toEqual(JUST_THESE);
@@ -435,7 +436,7 @@ test('a charm is felt one height at a time, from the menu and from the picture',
   await quiet(page);
   await connect(page, DOT_PAD.name);
   const shapes = await outlines(page, DOT_PAD);
-  const areas = await outlines(page, DOT_PAD, true);
+  const areas = await outlines(page, DOT_PAD, { isFilled: true });
   const height = section(page).getByRole('combobox', { name: 'Height' });
   const picture = page.locator('.svg-prep-result-pane:visible');
   /** That these shapes are up, filled, and no other. */
@@ -496,7 +497,7 @@ for (const [where, open] of [
     await connect(page, DOT_PAD.name);
     const svg = page.locator('.svg-prep-result-pane:visible svg').first();
     const zoomIn = page.locator('.drawing-editor-zoom:visible').getByRole('button', { name: 'Zoom in' });
-    await expectHeard(page, () => zoomIn.click(), ['Zoomed to 1.5 times. More to the left.']);
+    await expectHeard(page, () => zoomIn.click(), ['Zoomed to 1.5 times. More to the left, to the right, above and below.']);
     await zoomIn.click();
     await said(
       page,
@@ -684,7 +685,7 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   await openDoor(page);
   await connect(page, 'Monarch');
   const EYE = 2;
-  const shapes = await outlines(page, MONARCH, true);
+  const shapes = await outlines(page, MONARCH, { isFilled: true });
   const [eye] = shapes[EYE];
   // Inside the bird's body, which is only a line, there is empty ground below the eye.
   const ground = [eye[0], eye[1] + 6];
@@ -719,19 +720,28 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   await expectHeard(page, () => display.finger(across, 400), []);
   await expectHeard(page, tap(ground), ['No shape there.']);
 
-  // The page behind the bird is Off, and by itself it can be felt and found all the same.
+  // The page behind the bird is Off and takes no room. A person who goes to it can feel
+  // all of it by itself, and find it with a finger.
   await row(page, PAGE).focus();
   await expectHeard(page, () => control(page, ONLY).click(), ['Only Rectangle 1 (600×450), Off.']);
-  await expectAlone(PAGE);
-  await expectHeard(page, tap(lines[PAGE][0]), ['Rectangle 1 (600×450), Off.']);
+  await control(page, 'Go to the shape').click();
+  await said(page, 'p.drawing-editor-status', 'Moved to show Rectangle 1 (600×450). The whole drawing.');
+  const far = await outlines(page, MONARCH, { withPage: true });
+  await expect
+    .poll(async () => against(await display.pins(), far, [PAGE]), { timeout: 20000 })
+    .toEqual(JUST_THESE);
+  await quiet(page);
+  await expectHeard(page, tap(far[PAGE][0]), ['Rectangle 1 (600×450), Off.']);
   await expectHeard(page, () => control(page, ONLY).click(), ['All 6 shapes.']);
 
   // With the page behind the bird there is a shape round the eye, and the inner one is meant.
   await row(page, PAGE).getByRole('radio', { name: 'On', exact: true }).check();
   await quiet(page);
-  await expectHeard(page, tap(ground), ['Rectangle 1 (600×450), On.']);
+  await atRest(display, MONARCH);
+  const [farEye] = (await outlines(page, MONARCH, { isFilled: true, withPage: true }))[EYE];
+  await expectHeard(page, tap([farEye[0], farEye[1] + 6]), ['Rectangle 1 (600×450), On.']);
   // The keyboard comes along from the row of the page, and says the name by that.
-  await expectHeard(page, tap(eye), []);
+  await expectHeard(page, tap(farEye), []);
   await expect(row(page, EYE).getByRole('radio', { name: 'On', exact: true })).toBeFocused();
   expect(await display.state()).toMatchObject({ isOpen: true, bad: 0 });
 });

@@ -99,8 +99,9 @@ function windowOn(area, { cols, rows }, blank) {
  *
  * @param {{x: number, y: number, w: number, h: number}} view
  * @param {{cols: number, rows: number}} grid
- * @param {{x: number, y: number, w: number, h: number}|null} box - Round every
- *   shape, the ones that are Off too, so that turning one Off moves no other
+ * @param {{x: number, y: number, w: number, h: number}|null} box - Round the
+ *   whole drawing. It stays the same when a person turns a shape Off, so that no
+ *   other one moves
  * @returns {{x: number, y: number, pinsPerUnit: number, cols: number, rows: number}}
  */
 export function pinWindow(view, grid, box) {

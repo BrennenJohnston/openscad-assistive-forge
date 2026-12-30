@@ -4007,10 +4007,12 @@ export function createSvgPrepWorkspace(containerEl) {
    *
    * A shape's `index` is the number of its row, which changes when a row above
    * it is removed. Its `key` stands for the shape itself: it is the same for as
-   * long as the drawing is open, and a new trace brings new ones.
+   * long as the drawing is open, and a new trace brings new ones. `startsOff` says
+   * that the editor itself left it Off, as it does with the page behind a drawing.
    *
    * @returns {{shapes: Array<{index: number, key: object, name: string,
-   *   word: string, role: string, layer: number, pathData: string}>,
+   *   word: string, role: string, startsOff: boolean, layer: number,
+   *   pathData: string}>,
    *   traced: boolean, layerWords: string[], natural: object|null,
    *   view: object|null}} The views are null for a drawing without a view box
    */
@@ -4034,6 +4036,7 @@ export function createSvgPrepWorkspace(containerEl) {
         name: rowName(index, item),
         word: rowWord(index, item),
         role: roles[index],
+        startsOff: (liveElements[index].autoRole || 'ignore') === 'ignore',
         layer: layers[index] || 1,
         pathData: resultPath(index),
       });

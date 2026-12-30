@@ -6115,6 +6115,27 @@ describe('a host that follows the shapes', () => {
       ws.destroy();
     });
 
+    it('and says which of them the editor itself left Off, whatever a person did since', () => {
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450"><rect width="600" height="450" fill="#efe9dc"/><circle cx="250" cy="190" r="16" fill="#1a1a1a"/></svg>';
+      const { ws } = hostOf({}, { svg, analysis: analyzeSvg(svg) });
+      const left = () =>
+        ws
+          .pictureState()
+          .shapes.map(({ role, startsOff }) => [role, startsOff]);
+      expect(left()).toEqual([
+        ['ignore', true],
+        ['foreground', false],
+      ]);
+      setRole(ws, 0, 'foreground');
+      setRole(ws, 1, 'ignore');
+      expect(left()).toEqual([
+        ['foreground', true],
+        ['ignore', false],
+      ]);
+      ws.destroy();
+    });
+
     it('with their layers, in the words of the menus', () => {
       const { svgString: svg, analysis } = makeNestedAnalysis(3);
       const { ws } = hostOf(

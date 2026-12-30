@@ -911,6 +911,101 @@ describe.each(DISPLAYS)('one shape by itself on %s', (_, facts) => {
   );
 });
 
+describe.each(DISPLAYS)('the page behind a drawing, which the editor left Off, on %s', (_, facts) => {
+  const { allShapes, only } = createPictures();
+  const PAGE = { x: 0, y: 0, w: 600, h: 450 };
+  const [BEHIND, BODY, EYE, , , , BEAK] = [0, 1, 2, 3, 4, 5, 6];
+
+  /** The bird, with its page as the editor leaves it, and what the pins have to show. */
+  const bird = async ({ areOff = false, ...parts } = {}) => {
+    const svg = readFileSync(resolve('tests/fixtures/svg-edit/bird-drawing.svg'), 'utf8');
+    const read = analyzeSvg(svg).elements.map(({ autoRole: role, pathData }) => ({ role, pathData, layer: 1 }));
+    expect(read.map(({ role }) => role)).toEqual([OFF, ...Array(6).fill(ON)]);
+    const rows = read.map(({ role, ...row }) => {
+      const startsOff = areOff || role === OFF;
+      return { key: {}, ...row, startsOff, role: startsOff ? OFF : role };
+    });
+    const at = await lookAt('bird-drawing.svg', facts, { rows, ...parts });
+    const on = (some) => pinWindow(PAGE, facts, boxAround(some.map(({ pathData }) => ringsFromPathData(pathData))));
+    return {
+      ...at,
+      last: () => at.display.pictures.at(-1),
+      state: () => at.list.pictureState(),
+      close: on(rows.slice(1)),
+      far: on(rows),
+    };
+  };
+
+  it('takes no room, so the drawing is as large as it can be', async () => {
+    const at = await bird();
+    expect(at.close.pinsPerUnit / at.far.pinsPerUnit).toBeGreaterThan(1.35);
+    expect(at.last()).toEqual(allShapes(at.state(), at.close));
+  });
+
+  it('comes in when a person turns it On, and leaves again when it is Off', async () => {
+    const at = await bird();
+    at.set([BEHIND], ON);
+    await run(5000);
+    expect(at.last()).toEqual(allShapes(at.state(), at.far));
+    at.putBack(BEHIND, OFF);
+    await run(5000);
+    expect(at.last()).toEqual(allShapes(at.state(), at.close));
+  });
+
+  it('is not like a shape that a person turns Off, which keeps its room, so that no other one moves', async () => {
+    const at = await bird();
+    at.set([BODY, BEAK], OFF);
+    await run(5000);
+    expect(at.last()).toEqual(allShapes(at.state(), at.close));
+    expect(at.last()).not.toEqual(at.display.pictures[0]);
+  });
+
+  it('moves nothing when a person comes to it, and Go to the shape makes room for it until they fit the drawing', async () => {
+    const at = await bird();
+    at.come(BEHIND);
+    at.follower.switchShapes();
+    await run(5000);
+    expect(at.last()).toEqual(only(at.state(), 'all', [BEHIND], at.close));
+    at.follower.goToShape();
+    await run(5000);
+    expect(at.last()).toEqual(only(at.state(), 'all', [BEHIND], at.far));
+    // The place stays for the next shape, too.
+    at.come(EYE);
+    await run(5000);
+    expect(at.last()).toEqual(only(at.state(), 'all', [EYE], at.far));
+    at.follower.switchShapes();
+    at.move('fit');
+    await run(5000);
+    expect(at.last()).toEqual(allShapes(at.state(), at.close));
+  });
+
+  it('has its room when there is nothing else in the drawing', async () => {
+    const at = await bird({ areOff: true });
+    at.come(EYE);
+    at.follower.switchShapes();
+    await run(5000);
+    expect(at.last()).toEqual(only(at.state(), 'all', [EYE], at.far));
+  });
+
+  it('is told when all of it is out of view, and then Go to the shape shows it', async () => {
+    const paths = ['M0 0 h100 v100 h-100 Z', 'M45 45 h10 v10 h-10 Z'];
+    const rows = paths.map((pathData, i) => ({ key: {}, pathData, layer: 1, role: i ? ON : OFF, startsOff: !i }));
+    const page = { x: 0, y: 0, w: 100, h: 100 };
+    const at = await lookAt(null, facts, { rows, page });
+    at.follower.switchShapes();
+    at.come(BEHIND);
+    at.follower.switchShapes();
+    await run(5000);
+    expect(at.said.at(-1)).toBe(`Only Square 1, ${OFF}. ${WORDS.outOfView(['left'])}`);
+    expect(at.display.pictures.at(-1).some((pin) => pin)).toBe(false);
+    at.follower.goToShape();
+    await run(5000);
+    const all = pinWindow(page, facts, page);
+    expect(at.display.pictures.at(-1)).toEqual(only(at.list.pictureState(), 'all', [BEHIND], all));
+    expect(at.list.view).toEqual(page);
+  });
+});
+
 describe.each(DISPLAYS)('zooming and panning on %s', (_, facts) => {
   it.each(['bird-drawing.svg', 'nested-squares.svg', 'two-papers.svg', 'create-logo-colors-trace.svg'])(
     'never loses the shape a person is on, ten times in and ten times out: %s',
@@ -1635,7 +1730,8 @@ describe('coming to a shape that is out of view', () => {
     const at = await closeUp({ rows: [...cornered(), shapeAt(51, 31)] });
     const views = at.views();
     for (const [row, role, reason, extra] of [
-      [3, OFF, 'role', `Out of view, to the right and below. ${goTo}`],
+      // Off, it has no pins to go to.
+      [3, OFF, 'role', null],
       [0, CUT, 'role', null],
       [2, ON, 'layer', `Out of view, below. ${goTo}`],
       [2, CUT, 'role', `Out of view, below. ${goTo}`],
@@ -1647,6 +1743,15 @@ describe('coming to a shape that is out of view', () => {
     // Later it is a change like every other.
     expect(at.set([2], ON)).toBeNull();
     expect(at.views()).toBe(views);
+  });
+
+  it('says nothing of one that is Off, which has no pins among the others, but says it when it shows by itself', async () => {
+    const at = await closeUp({ rows: [...cornered().slice(0, 3), shapeAt(51, 31, 8, 8, OFF)] });
+    at.come(3);
+    expect(await at.heard()).toEqual([]);
+    expect(at.tell('walk', [3])).toBeNull();
+    at.follower.switchShapes();
+    expect(at.said).toEqual([`Only Square 4, ${OFF}. Out of view, to the right and below. ${goTo}`]);
   });
 
   it('is told once for a key held down in the list, of the last shape', async () => {
