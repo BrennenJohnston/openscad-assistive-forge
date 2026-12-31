@@ -976,6 +976,20 @@ describe('how large a shape is, and where', () => {
     ]);
   });
 
+  it('gives each letter of a word its place, though each is as tall as the word', () => {
+    const word = { minX: 0, minY: 0, maxX: 500, maxY: 80 };
+    const letters = [0, 110, 220, 330, 440].map((x) =>
+      sizeAndPlace({ minX: x, minY: 0, maxX: x + 60, maxY: 80 }, word)
+    );
+    expect(letters).toEqual([
+      'Small, left',
+      'Small, left',
+      'Small, middle',
+      'Small, right',
+      'Small, right',
+    ]);
+  });
+
   it('is the nearest place for a shape beside the drawing, and none without a box', () => {
     expect(sizeAndPlace(at(-90, 400, 20), DRAWING)).toBe('Small, bottom left');
     expect(sizeAndPlace(null, DRAWING)).toBe('');
@@ -1056,7 +1070,7 @@ describe('what a row says of its shape', () => {
       'Shape 3, On. Small, right',
       'Shape 4, On. Small, bottom right',
       'Shape 5, On. Small, bottom right',
-      'Shape 6, On. Medium, top left',
+      'Shape 6, On. Small, top left',
     ]);
     ws.destroy();
   });

@@ -245,7 +245,8 @@ const SMALL_UNDER = 25;
 /**
  * How large a shape is beside the whole drawing, and in which ninth of it its
  * middle lies: "Small, top left". A large one is nearly everywhere, so it has
- * no place.
+ * no place. The longest sides are compared, because every letter of a word is
+ * as tall as the drawing, and none of them is large.
  *
  * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} box
  * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} drawing
@@ -256,10 +257,9 @@ export function sizeAndPlace(box, drawing) {
   // A drawing that is one straight line has no width, or no height.
   const w = drawing.maxX - drawing.minX || 1;
   const h = drawing.maxY - drawing.minY || 1;
+  const longest = Math.max(box.maxX - box.minX, box.maxY - box.minY);
   // Whole percents, so that a half stays a half whatever the outline's rounding.
-  const percent = Math.round(
-    100 * Math.max((box.maxX - box.minX) / w, (box.maxY - box.minY) / h)
-  );
+  const percent = Math.round((100 * longest) / Math.max(w, h));
   if (percent > LARGE_OVER) return 'Large';
   const third = (at) => Math.min(Math.max(Math.floor(at * 3), 0), 2);
   const down = third(((box.minY + box.maxY) / 2 - drawing.minY) / h);
