@@ -18719,6 +18719,13 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
   min-width: 5ch;
 }
 
+/* A name the editor made is short, and the number at its end is all that
+   tells "Shape 4" from "Shape 5", so its basis is the whole of it: the
+   switches go to the second line before the number is cut. */
+.drawing-editor-panel .svg-prep-object-name--made {
+  flex-basis: auto;
+}
+
 /* On a second line the switches and More keep the row's trailing edge. */
 .drawing-editor-panel .svg-prep-role-group,
 .drawing-editor-panel .drawing-editor-class-select {

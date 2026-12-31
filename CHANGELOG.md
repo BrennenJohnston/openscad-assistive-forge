@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- In the drawing editor each shape says how large it is and where, as "Shape 6,
+  On. Small, bottom", in place of the numbers of its file.
+
 ## [5.14.0] - 2026-12-24
 
 ### Added

@@ -263,7 +263,7 @@ test.describe('The drawing editor door', () => {
     await expect(rows.first()).toHaveAttribute(
       'aria-label',
       // The name reads the word a sighted person reads, here On.
-      /Shape 1, On/
+      /^Shape 1, On\. (Large|(Medium|Small), [a-z ]+)$/
     )
 
     // With no model behind the editor, Apply and Keep original would have
@@ -287,7 +287,7 @@ test.describe('The drawing editor door', () => {
       await page.keyboard.press('ArrowRight')
       await expect(
         page.locator(`.svg-prep-object[data-index="${i}"]`)
-      ).toHaveAttribute('aria-label', /Off$/)
+      ).toHaveAttribute('aria-label', /, Off\. /)
     }
 
     // The combine follows the last change once it settles, and Save
@@ -358,7 +358,7 @@ test.describe('The drawing editor door', () => {
     // Element mode names a row for what the element IS, not by position.
     expect(firstLabel).not.toMatch(/^Shape \d/)
     // The word, not the value: the accessible name says the visible word.
-    expect(firstLabel).toMatch(/(On|Cut out|Off)$/)
+    expect(firstLabel).toMatch(/, (On|Cut out|Off)\. /)
 
     // And it offers the full role choice, which compound mode cannot. Read off
     // the radios themselves: a fallback here would be a test that cannot fail.
@@ -1802,7 +1802,7 @@ test.describe('the shapes row', () => {
   // The row is a color tag, a name, a role control with the words on it,
   // and one More menu holding offset, Layer and Delete. That buys the name
   // its room: at 1280 the name has 210 px, which is the whole of "Rectangle
-  // 1 (600x450)" rather than six characters of it.
+  // 1" rather than six characters of it.
 
   async function openRows(page, width) {
     await page.setViewportSize({ width, height: 900 })
@@ -1845,7 +1845,7 @@ test.describe('the shapes row', () => {
   test('at 1280 the whole row is one line', async ({ page }) => {
     // This is the width the name gain is FOR: the role control went from
     // 199 px to 138 and the offset box and Delete left the line, so
-    // "Rectangle 1 (600x450)" reads as itself rather than as six characters
+    // "Rectangle 1" reads as itself rather than as six characters
     // and an ellipsis.
     test.setTimeout(180000)
     await openRows(page, 1280)
@@ -1878,9 +1878,36 @@ test.describe('the shapes row', () => {
     test.setTimeout(180000)
     await openRows(page, 1280)
     const name = page.locator('.svg-prep-object-name').first()
-    await expect(name).toHaveText('Rectangle 1 (600×450)')
+    await expect(name).toHaveText('Rectangle 1')
     const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
     expect(cut, 'the name is still being cut off').toBe(false)
+  })
+
+  test('on the smallest phone, sideways, no name loses its number', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await openRows(page, 1280)
+    await page.setViewportSize({ width: 667, height: 375 })
+    const names = page.locator('.svg-prep-object-name')
+    await expect(names).toHaveText([
+      'Rectangle 1',
+      'Shape 2',
+      'Circle 3',
+      'Shape 4',
+      'Shape 5',
+      'Shape 6',
+      'Shape 7',
+    ])
+    await expect
+      .poll(() =>
+        names.evaluateAll((all) =>
+          all
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.textContent)
+        )
+      )
+      .toEqual([])
   })
 
   test('the role control says the same three words to everybody', async ({
@@ -1900,9 +1927,12 @@ test.describe('the shapes row', () => {
     // And the row's own accessible name reads the word on screen, so a
     // screen reader and an eye get the same answer to "what is this shape".
     // The rectangle is the bird's paper, and it starts Off.
-    await expect(row).toHaveAttribute('aria-label', /Rectangle 1.*Off/)
+    await expect(row).toHaveAttribute('aria-label', 'Rectangle 1, Off. Large')
     await row.getByRole('radio', { name: 'Cut out' }).check()
-    await expect(row).toHaveAttribute('aria-label', /Rectangle 1.*Cut out/)
+    await expect(row).toHaveAttribute(
+      'aria-label',
+      'Rectangle 1, Cut out. Large'
+    )
   })
 
   test('More holds what left the line, and gives the row back', async ({

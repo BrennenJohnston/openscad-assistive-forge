@@ -180,7 +180,7 @@ knowing it is real is worth more than the whole rest of the section.**
 
 | What should happen | Heard it? | What NVDA actually said |
 |---|---|---|
-| A row reads as its name, then its role, then a group of three radio buttons named On, Cut out and Off | ☐ | |
+| A row reads as its name, its role, how large it is and where, then a group of three radio buttons named On, Cut out and Off | ☐ | |
 | Arrow keys inside the role group move between the three and say which is chosen, without leaving the row | ☐ | |
 | "More" reads with the row it belongs to ("More for Shape 3"), says collapsed or expanded, and opening it puts the offset box, Layer and Delete in reach | ☐ | |
 | Escape shuts an open More menu and leaves the editor open | ☐ | |

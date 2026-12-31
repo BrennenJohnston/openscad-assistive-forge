@@ -29,7 +29,7 @@
  *    - Title "Prepare SVG for OpenSCAD"
  *    - SVG preview pane with the smiley image
  *    - 4 elements listed: Circle 1 (foreground), Circle 2 (hole),
- *      Circle 3 (hole), Path 4 (ignore)
+ *      Circle 3 (hole), Shape 4 (ignore)
  *    - Each element has radio buttons for foreground/hole/ignore
  * 7. Tab through all controls — focus should cycle within the dialog
  * 8. Hover over a list item — the corresponding SVG shape should highlight

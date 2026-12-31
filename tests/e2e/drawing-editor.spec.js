@@ -1425,12 +1425,16 @@ test.describe('the shapes you left out, and a view you can steer', () => {
       }
       return seen.size;
     };
+    // No colors at all in the moment when a new picture takes the place of
+    // the old one.
     const inEye = async () => {
       const box = await shape(eye).boundingBox();
+      if (!box) return 0;
       return colorsAt(box.x + box.width / 2, box.y + box.height / 2);
     };
     const onPaper = async () => {
       const box = await shape(paper).boundingBox();
+      if (!box) return 0;
       return colorsAt(box.x + box.width / 2, box.y + box.height / 8);
     };
     const row = (index) =>
@@ -1439,7 +1443,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     await expect(row(paper).locator('input[value="ignore"]')).toBeChecked();
     await expect(row(eye).locator('input[value="foreground"]')).toBeChecked();
     await expect.poll(inEye, { timeout: 30000 }).toBe(1);
-    expect(await onPaper()).toBeGreaterThan(1);
+    await expect.poll(onPaper, { timeout: 30000 }).toBeGreaterThan(1);
 
     await setRole(row(eye), 'ignore');
     await expect.poll(inEye, { timeout: 30000 }).toBeGreaterThan(1);

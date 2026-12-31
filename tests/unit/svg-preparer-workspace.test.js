@@ -52,6 +52,7 @@ import {
   COMBINE_SETTLE_MS,
   createSvgPrepWorkspace,
   describeElement,
+  sizeAndPlace,
   thinLineSentence,
   THIN_LINE_MM,
 } from '../../src/js/svg-preparer-workspace.js';
@@ -916,34 +917,160 @@ describe('describeElement', () => {
     return el;
   }
 
-  it('describes a circle with radius', () => {
-    expect(describeElement(makeEl('circle', { r: '20' }), 0)).toBe(
-      'Circle 1 (r=20)'
-    );
+  it('describes a circle, without the numbers of its file', () => {
+    expect(describeElement(makeEl('circle', { r: '20' }), 0)).toBe('Circle 1');
   });
 
-  it('describes an ellipse with dimensions', () => {
+  it('describes an ellipse', () => {
     expect(describeElement(makeEl('ellipse', { rx: '10', ry: '5' }), 1)).toBe(
-      'Ellipse 2 (10\u00D75)'
+      'Ellipse 2'
     );
   });
 
-  it('describes a rectangle with dimensions', () => {
+  it('describes a rectangle', () => {
     expect(
       describeElement(makeEl('rect', { width: '30', height: '40' }), 2)
-    ).toBe('Rectangle 3 (30\u00D740)');
+    ).toBe('Rectangle 3');
   });
 
   it('describes a polygon', () => {
     expect(describeElement(makeEl('polygon'), 0)).toBe('Polygon 1');
   });
 
-  it('describes a path', () => {
-    expect(describeElement(makeEl('path'), 4)).toBe('Path 5');
+  it('describes a path as a shape, a word that says something to everybody', () => {
+    expect(describeElement(makeEl('path'), 4)).toBe('Shape 5');
   });
 
   it('describes unknown tags as Shape', () => {
     expect(describeElement(makeEl('g'), 0)).toBe('Shape 1');
+  });
+});
+
+describe('how large a shape is, and where', () => {
+  const DRAWING = { minX: 100, minY: 50, maxX: 400, maxY: 350 };
+  const at = (x, y, w, h = w) => ({ minX: 100 + x, minY: 50 + y, maxX: 100 + x + w, maxY: 50 + y + h });
+
+  it('is one of nine places, by the middle of the shape', () => {
+    const places = [0, 135, 270].map((y) => [0, 135, 270].map((x) => sizeAndPlace(at(x, y, 30), DRAWING)));
+    expect(places).toEqual([
+      ['Small, top left', 'Small, top', 'Small, top right'],
+      ['Small, left', 'Small, middle', 'Small, right'],
+      ['Small, bottom left', 'Small, bottom', 'Small, bottom right'],
+    ]);
+  });
+
+  it('is large over a half and small under a quarter, by the longer side', () => {
+    expect(sizeAndPlace(at(0, 0, 72), DRAWING)).toBe('Small, top left');
+    expect(sizeAndPlace(at(0, 0, 75), DRAWING)).toBe('Medium, top left');
+    expect(sizeAndPlace(at(0, 0, 153), DRAWING)).toBe('Large');
+    expect(sizeAndPlace(at(140, 0, 2, 200), DRAWING)).toBe('Large');
+  });
+
+  it('gives each quarter of a drawing its corner, with a rounding in its outline too', () => {
+    const quarters = [0, 150].flatMap((y) => [0, 150].map((x) => sizeAndPlace(at(x, y, 150.0001), DRAWING)));
+    expect(quarters).toEqual([
+      'Medium, top left',
+      'Medium, top right',
+      'Medium, bottom left',
+      'Medium, bottom right',
+    ]);
+  });
+
+  it('is the nearest place for a shape beside the drawing, and none without a box', () => {
+    expect(sizeAndPlace(at(-90, 400, 20), DRAWING)).toBe('Small, bottom left');
+    expect(sizeAndPlace(null, DRAWING)).toBe('');
+    expect(sizeAndPlace(at(0, 0, 10), null)).toBe('');
+  });
+
+  it('holds in a drawing that is one straight line', () => {
+    const line = { minX: 0, minY: 5, maxX: 90, maxY: 5 };
+    expect(sizeAndPlace(line, line)).toBe('Large');
+    expect(sizeAndPlace({ ...line, maxX: 10 }, line)).toBe('Small, top left');
+    const upright = { minX: 5, minY: 0, maxX: 5, maxY: 90 };
+    expect(sizeAndPlace(upright, upright)).toBe('Large');
+    expect(sizeAndPlace({ ...upright, minY: 80 }, upright)).toBe('Small, bottom left');
+  });
+});
+
+describe('what a row says of its shape', () => {
+  let container;
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+  afterEach(() => container.remove());
+
+  const said = (ws) =>
+    [...ws._root.querySelectorAll('.svg-prep-object')].map((row) => row.getAttribute('aria-label'));
+  const open = (svg, callbacks) => {
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(svg, analyzeSvg(svg), callbacks);
+    return ws;
+  };
+  const BIRD = readFileSync(resolve('tests/fixtures/svg-edit/bird-drawing.svg'), 'utf8');
+  const WORDS = [
+    'Rectangle 1, Off. Large',
+    'Shape 2, On. Large',
+    'Circle 3, On. Small, top',
+    'Shape 4, On. Small, middle',
+    'Shape 5, On. Small, middle',
+    'Shape 6, On. Small, bottom',
+    'Shape 7, On. Small, left',
+  ];
+
+  it('is its name, what it is, how large it is and where', () => {
+    const ws = open(BIRD);
+    expect(said(ws)).toEqual(WORDS);
+    ws.destroy();
+  });
+
+  it('keeps the size and the place when shapes are turned Off, the largest too', () => {
+    const ws = open(BIRD);
+    for (const i of [1, 6]) {
+      const off = ws._root.querySelector(`[name="svg-prep-role-${i}"][value="ignore"]`);
+      off.checked = true;
+      off.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const isOff = (words) => /^Shape [27],/.test(words);
+    expect(said(ws)).toEqual(WORDS.map((words) => (isOff(words) ? words.replace(', On', ', Off') : words)));
+    ws.destroy();
+  });
+
+  it('still counts a shape that a person turned Off once another one is removed', () => {
+    const ws = open(BIRD);
+    const off = ws._root.querySelector('[name="svg-prep-role-1"][value="ignore"]');
+    off.checked = true;
+    off.dispatchEvent(new Event('change', { bubbles: true }));
+    ws._root.querySelector('[data-delete-index="3"]').click();
+    // The numbers close up after a removal, and the words after the name stay.
+    const words = (all) => all.map((one) => one.replace(/^[^,]+, (On|Off)\. /, ''));
+    expect(words(said(ws))).toEqual(words(WORDS.filter((_, i) => i !== 3)));
+    ws.destroy();
+  });
+
+  it('is by the shapes that are left once one is removed from the list', () => {
+    const ws = open(BIRD);
+    ws._root.querySelector('[data-delete-index="1"]').click();
+    expect(said(ws).slice(1)).toEqual([
+      'Circle 2, On. Small, top',
+      'Shape 3, On. Small, right',
+      'Shape 4, On. Small, bottom right',
+      'Shape 5, On. Small, bottom right',
+      'Shape 6, On. Medium, top left',
+    ]);
+    ws.destroy();
+  });
+
+  it('is the name alone for a shape that the drawing names itself', () => {
+    const ws = open(BIRD.replace('<circle ', '<circle data-name="Eye" '));
+    expect(said(ws)[2]).toBe('Eye, On');
+    expect(said(ws)[3]).toBe(WORDS[3]);
+    // Only a name with its number at the end takes the room of the switches.
+    const made = [...ws._root.querySelectorAll('.svg-prep-object-name')].map((name) =>
+      name.classList.contains('svg-prep-object-name--made')
+    );
+    expect(made).toEqual([true, true, false, true, true, true, true]);
+    ws.destroy();
   });
 });
 
@@ -1854,7 +1981,7 @@ describe('compound-path mode (Include/Exclude)', () => {
     // Compound mode has its own two words: a subpath is included or excluded,
     // and "Hole" would be a lie because subpaths are concatenated, not
     // subtracted. The name reads whichever table is in force.
-    expect(labels[0]).toBe('Shape 1, On');
+    expect(labels[0]).toBe('Shape 1, On. Medium, top left');
 
     ws.destroy();
   });
@@ -3279,7 +3406,7 @@ describe('the Layer column', () => {
       const row = ws._refs.objects.querySelector(
         '.svg-prep-object[data-index="0"]'
       );
-      expect(row.getAttribute('aria-label')).toMatch(/, Layer 1, 0\.8 mm up$/);
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 1, 0\.8 mm up\. Large$/);
 
       // A model that does not say its heights: the layer stands alone.
       const plain = createSvgPrepWorkspace(container);
@@ -3448,7 +3575,7 @@ describe('the Layer column', () => {
       const row = ws._refs.objects.querySelector(
         '.svg-prep-object[data-index="1"]'
       );
-      expect(row.getAttribute('aria-label')).toMatch(/, Layer 2$/);
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 2\. Large$/);
       // The row keeps no On / Cut out / Off buttons beside its menu.
       expect(
         ws._refs.objects.querySelectorAll('input[type="radio"]')
@@ -5057,13 +5184,13 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
       ws._refs.objects
         .querySelector('.svg-prep-object[data-index="0"]')
         .getAttribute('aria-label')
-    ).toMatch(/, On$/);
+    ).toMatch(/, On\. Large$/);
     setRole(ws, 0, 'ignore');
     expect(
       ws._refs.objects
         .querySelector('.svg-prep-object[data-index="0"]')
         .getAttribute('aria-label')
-    ).toMatch(/, Off$/);
+    ).toMatch(/, Off\. Large$/);
     ws.destroy();
   });
 
