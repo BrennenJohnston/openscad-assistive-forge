@@ -83,7 +83,7 @@ Design menu) it is the whole screen.
 | `Ctrl+A` (`Cmd+A`) | Choose every shape, with the list focused |
 | `Delete` / `Backspace` | Turn the chosen shapes off |
 | `Ctrl`-click / `Cmd`-click, `Shift`-click | Add a row or a shape to the choice, or take a range |
-| `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes set to Off.") |
+| `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes, Off. 4 shapes are On.") |
 | `+` / `-` | Zoom the picture in and out; **Fit**, **+** and **-** under the picture do the same |
 | `Escape` | Shut the innermost thing that is open: a row's **More** menu, then the crop view, then the editor |
 
@@ -100,13 +100,19 @@ when the view opens and returns to **Crop** when it closes.
   that the drawing itself names keeps that name, without size and place
 - A row's **More** button says which row it belongs to, and Escape shuts the
   menu without leaving the editor
-- Choosing rows is said as a sentence, once per change ("3 of 7 shapes
-  selected.", "All 7 shapes selected.", "Nothing selected."), and **Remove
-  from list** carries the count in its own name
+- Choosing rows is said as a sentence, once per change ("Shape 4 selected.",
+  "3 of 7 shapes selected.", "All 7 shapes selected.", "Nothing selected."),
+  and **Remove from list** carries the count in its own name
+- A change says once how things are after it: `Delete` says "Shape 4, Off. 5
+  shapes are On.", and Undo says "Undone. Shape 4, On. 6 shapes are On." A
+  role button says itself, and "5 shapes are On." follows it
+- An arrow key on the picture says the shape it comes to, or "No shape that
+  way."
 - The result combines by itself after a change; the sentence under the
   picture says how many shapes and about how long ("Combining 146 shapes,
-  about 2 seconds. Apply is ready when they are combined."), and "Preview
-  ready." follows once
+  about 2 seconds. Apply is ready when they are combined."). "Preview
+  updated." follows when the wait was longer than 2 seconds, or when the
+  change left the count of shapes as it was
 - Shapes too thin to print are counted in a status region above the list
   ("33 shapes are thinner than 0.5 mm at 12 mm wide and may not print."), and
   each such row is described as "too thin to print" or "too small to trace

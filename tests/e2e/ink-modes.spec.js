@@ -883,7 +883,7 @@ test.describe("a charm's thin lines", () => {
     // The editor speaks its first preview once it is drawn; a press before
     // that would have its sentence spoken over.
     const said = surface.locator('.sr-only[aria-live="polite"]').first();
-    await expect(said).toContainText('Preview updated', { timeout: 60000 });
+    await expect(said).toContainText(/shapes? (is|are) On\./, { timeout: 60000 });
     const thicken = surface.getByRole('button', { name: 'Thicken lines' });
     await thicken.click();
     // An 8 px line of a 1000 px picture is under 0.1 mm at this charm's

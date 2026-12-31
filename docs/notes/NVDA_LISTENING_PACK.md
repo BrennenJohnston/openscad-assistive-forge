@@ -129,7 +129,7 @@ ask for it.
 | When a credit line came off, that is said once with the count, and "Undo" is the next control after the sentence | ☐ | |
 | The thin-line advisory reads as a sentence with a real millimeter number in it, not as a warning symbol alone | ☐ | |
 | On a charm, **Thicken lines** says "Offset set to" a number, what grows and shrinks, that Undo thicken puts it back, and any count of shapes still thin, as one sentence said once (the count is not said again on its own); focus is then on **Undo thicken** | ☐ | |
-| Choose a shape (Space) in the first seconds after the editor opens: "1 of N shapes selected." is heard whole and is not followed by "Preview updated"; a role change alone is still followed by "Preview updated" | ☐ | |
+| Choose a shape (Space) in the first seconds after the editor opens: "Shape 1 selected." is heard whole and is not followed by a count; a role button alone is followed by "5 shapes are On." | ☐ | |
 | On a map from a drawing, a Walkway row's **More** then **New class** reads "New class for" the row's name, "button, collapsed"; Enter lands on "Name, edit" with "The key prints this name. Up to 40 characters." and the group "New class from Walkway" | ☐ | |
 | Make class with no name: "Type a name for the class." once, the field read as invalid; typing a name and Enter says "Main path made: Walkway on the symbol level." and the row's set sentence as one message, with focus on the row's Class menu reading "Main path, symbol level" | ☐ | |
 | Escape in the New class form closes it and lands back on **New class** ("collapsed"); the editor stays open | ☐ | |
@@ -184,7 +184,9 @@ knowing it is real is worth more than the whole rest of the section.**
 | Arrow keys inside the role group move between the three and say which is chosen, without leaving the row | ☐ | |
 | "More" reads with the row it belongs to ("More for Shape 3"), says collapsed or expanded, and opening it puts the offset box, Layer and Delete in reach | ☐ | |
 | Escape shuts an open More menu and leaves the editor open | ☐ | |
-| Choosing rows says how many of how many ("3 of 7 shapes selected."), once per change | ☐ | |
+| Choosing one row says its name ("Shape 4 selected."), and choosing several says how many of how many ("3 of 7 shapes selected."), once per change | ☐ | |
+| Delete on a row says "Shape 4, Off. 5 shapes are On.", and Ctrl+Z then says "Undone. Shape 4, On. 6 shapes are On."; after each, NVDA reads the row's new name once, because the row has the focus, and nothing more | ☐ | |
+| An arrow key on the picture with no shape on that side says "No shape that way." | ☐ | |
 | Ctrl and Shift on the rows sound like the count they produce, and clearing says "Nothing selected." | ☐ | |
 | "Delete selected" carries the count in its own name once rows are chosen | ☐ | |
 | A shape carrying a warning reads the warning beside its name, not after the More button | ☐ | |

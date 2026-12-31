@@ -610,7 +610,7 @@ test.describe('the toolbar on the charm host', () => {
     await expect.poll(() => roleOf(0)).toBe('ignore');
     await expect.poll(() => roleOf(1)).toBe('ignore');
     // Each press says what it did once.
-    let said = await writesOf(page, mark, /^2 shapes set to /);
+    let said = await writesOf(page, mark, /^2 shapes, Off\. \S+ shapes? (is|are) On\.$/);
     expect(said, JSON.stringify(said)).toHaveLength(1);
 
     // Ctrl+A selects every row, and not the page's text.
@@ -1373,7 +1373,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     await hit.dispatchEvent('click');
     await expect(
       editor.locator('.svg-prep-live, [aria-live="polite"].sr-only').first()
-    ).toContainText(/1 of \d+ shapes selected\./, { timeout: 10000 });
+    ).toContainText(/^\S.* \d+ selected\.$/, { timeout: 10000 });
     // Back to Raised from its row: it is ink again.
     await centre();
     await setRole(row, 'foreground');
@@ -1579,7 +1579,7 @@ test.describe('the dot inside the figure', () => {
       .dispatchEvent('click');
     await expect(
       editor.locator('.svg-prep-live, [aria-live="polite"].sr-only').first()
-    ).toContainText(/1 of 111 shapes selected\./, { timeout: 10000 });
+    ).toContainText(/^\S.* \d+ selected\.$/, { timeout: 10000 });
 
     await setRole(row, 'ignore');
     // The combined result arrives after the settle: the dot is solid ink.
@@ -2135,7 +2135,7 @@ test.describe('the editor reopens where it was left', () => {
     await page.keyboard.press('Control+z');
     await expect(menu).toHaveValue('layer-2');
     await expect(editor.locator('.drawing-editor-status')).toHaveText(
-      /^Undone: .+ set to Off\.$/
+      /^Undone\. .+, Layer 2(, .+)?\. \d+ shapes are On\.$/
     );
     await page.keyboard.press('Control+z');
     await expect(menu).toHaveValue(opened);

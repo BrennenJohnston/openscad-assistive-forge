@@ -29,6 +29,7 @@ vi.mock('../../src/js/feature-flags.js', () => ({
 import { createDrawingEditor } from '../../src/js/drawing-editor/surface.js'
 import { EDITOR_STRINGS as S } from '../../src/js/drawing-editor/strings.js'
 import { analyzeSvg } from '../../src/js/svg-preparer.js'
+import { COMBINE_SETTLE_MS } from '../../src/js/svg-preparer-workspace.js'
 
 const THREE =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">' +
@@ -96,12 +97,12 @@ describe('Undo and Redo on an ordinary drawing', () => {
     expect(button(S.redo).disabled).toBe(false)
   })
 
-  it('Ctrl+Z takes the last choice back, says which, and never reaches the app', () => {
+  it('Ctrl+Z takes the last choice back, says how things are now, and never reaches the app', () => {
     const before = chosen()
     choose(1, 'ignore')
     const event = press(rows()[1], 'z')
     expect(chosen()).toEqual(before)
-    expect(status()).toMatch(/^Undone: .+ set to Off\.$/)
+    expect(status()).toBe('Undone. Circle 2, On. 3 shapes are On.')
     expect(event.defaultPrevented).toBe(true)
     expect(heardByTheApp).not.toHaveBeenCalled()
   })
@@ -116,8 +117,55 @@ describe('Undo and Redo on an ordinary drawing', () => {
     press(rows()[1], 'z')
     press(rows()[1], key, extra)
     expect(chosen()).toEqual(after)
-    expect(status()).toMatch(/^Redone: .+ set to Off\.$/)
+    expect(status()).toBe('Redone. Circle 2, Off. 2 shapes are On.')
     expect(heardByTheApp).not.toHaveBeenCalled()
+  })
+
+  it('says how things are now for every kind of change, and the preview adds nothing', async () => {
+    const region = surface.querySelector('.svg-prep-workspace .sr-only[aria-live]')
+    const landed = () => new Promise((done) => setTimeout(done, COMBINE_SETTLE_MS + 60))
+    await landed()
+    const undoAfter = async (change) => {
+      change()
+      await landed()
+      const added = []
+      const watch = new MutationObserver(() => added.push(region.textContent))
+      watch.observe(region, { childList: true })
+      press(rows()[1], 'z')
+      await landed()
+      watch.disconnect()
+      expect(added).toEqual([])
+      return status()
+    }
+    const row = (i) => rows()[i]
+    const select = (i) => row(i).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+    expect(
+      await undoAfter(() => row(1).querySelector('[data-delete-index]').click())
+    ).toBe('Undone. 3 shapes in the list. 3 shapes are On.')
+    choose(0, 'hole')
+    expect(
+      await undoAfter(() => {
+        select(0)
+        select(1)
+        press(row(1), 'Delete', { ctrlKey: false })
+      })
+    ).toBe('Undone. 2 shapes changed. 2 shapes are On.')
+    expect(
+      await undoAfter(() => press(row(1), 'Delete', { ctrlKey: false }))
+    ).toBe('Undone. 2 shapes changed. 2 shapes are On.')
+  })
+
+  it('an arrow key says the shape it comes to, and that there is none on that side', () => {
+    const pane = surface.querySelector('.svg-prep-result-pane')
+    const arrow = (key) => press(pane, key, { ctrlKey: false })
+    arrow('ArrowRight')
+    expect(status()).toBe('Circle 1, On. Small, left.')
+    arrow('ArrowRight')
+    expect(status()).toBe('Circle 2, On. Small, middle.')
+    arrow('ArrowUp')
+    expect(status()).toBe('No shape that way.')
+    arrow('ArrowRight')
+    expect(status()).toBe('Circle 3, On. Small, right.')
   })
 
   it('with nothing to take back it says so and still never reaches the app', () => {

@@ -1615,7 +1615,9 @@ export function createDrawingEditor({
         // The arrow keys' walk says where it is, as the canvas's does. The
         // status line only: a polite region reads its own changes.
         onPictureWalk: (row) => {
-          status.textContent = `${row?.getAttribute('aria-label') || ''}.`;
+          status.textContent = row
+            ? `${row.getAttribute('aria-label')}.`
+            : S.noShapeThatWay;
         },
         onApply: (...args) => finish('onApply', ...args),
         onKeepOriginal: (...args) => finish('onKeepOriginal', ...args),
@@ -2456,12 +2458,14 @@ export function createDrawingEditor({
 
   function undo() {
     const cmd = steps().undo();
-    say(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
+    if (cmd?.now) say(S.undoneNow(cmd.now));
+    else say(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
   }
 
   function redo() {
     const cmd = steps().redo();
-    say(cmd ? S.redone(cmd.label) : S.nothingToRedo);
+    if (cmd?.now) say(S.redoneNow(cmd.now));
+    else say(cmd ? S.redone(cmd.label) : S.nothingToRedo);
   }
 
   /**

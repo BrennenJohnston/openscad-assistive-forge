@@ -1793,7 +1793,7 @@ describe('choose several', () => {
         [...surface.querySelectorAll('.sr-only[aria-live]')].map(
           (region) => region.textContent
         )
-      ).toContain('1 of 3 shapes selected.');
+      ).toContain('Circle 2 selected.');
       rowClick(0);
       rowClick(2, { shiftKey: true });
       expect(ticked()).toEqual([true, true, true]);
