@@ -220,7 +220,7 @@ describe('feature names', () => {
     );
     const [named, plain] = doc.querySelectorAll('path');
     expect(describeElement(named, 0)).toBe('Husky Union Building');
-    expect(describeElement(plain, 1)).toBe('Path 2');
+    expect(describeElement(plain, 1)).toBe('Shape 2');
   });
 
   it('names features in the warnings the same way, never by an OpenStreetMap code', () => {

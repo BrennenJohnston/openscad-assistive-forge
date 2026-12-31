@@ -94,8 +94,10 @@ when the view opens and returns to **Crop** when it closes.
 #### Screen Reader Behavior
 
 - The editor is a labeled `region` landmark named "Drawing editor"; the
-  shapes panel's list is named "Shapes" and each row is named by its shape
-  and its role in the word the control uses (for example "Shape 3, On")
+  shapes panel's list is named "Shapes" and each row is named by its shape,
+  its role in the word the control uses, how large it is beside the whole
+  drawing and where (for example "Shape 3, On. Small, top left"). A shape
+  that the drawing itself names keeps that name, without size and place
 - A row's **More** button says which row it belongs to, and Escape shuts the
   menu without leaving the editor
 - Choosing rows is said as a sentence, once per change ("3 of 7 shapes

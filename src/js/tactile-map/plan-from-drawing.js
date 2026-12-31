@@ -883,7 +883,10 @@ export function regionsAsDrawn(elements) {
 // The plan
 // ---------------------------------------------------------------------------
 
-/** The names describeElement and the editor make for an unnamed shape. */
+/**
+ * The names describeElement and the editor make for an unnamed shape, and
+ * those they made before: a saved map may still say "Path 2" or "Circle 1 (r=10)".
+ */
 const MADE_NAME =
   /^(Circle|Ellipse|Rectangle|Polygon|Polyline|Line|Path|Shape) \d+( \(.*\))?$/;
 

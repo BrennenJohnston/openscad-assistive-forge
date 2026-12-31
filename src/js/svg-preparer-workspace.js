@@ -213,27 +213,62 @@ export function describeElement(element, index) {
   const named = element.getAttribute && element.getAttribute('data-name');
   if (named) return named;
   const tag = element.tagName.toLowerCase();
-  const attr = (name) => element.getAttribute(name);
   const n = index + 1;
 
   switch (tag) {
     case 'circle':
-      return `Circle ${n} (r=${attr('r')})`;
+      return `Circle ${n}`;
     case 'ellipse':
-      return `Ellipse ${n} (${attr('rx')}\u00D7${attr('ry')})`;
+      return `Ellipse ${n}`;
     case 'rect':
-      return `Rectangle ${n} (${attr('width')}\u00D7${attr('height')})`;
+      return `Rectangle ${n}`;
     case 'polygon':
       return `Polygon ${n}`;
     case 'polyline':
       return `Polyline ${n}`;
     case 'line':
       return `Line ${n}`;
-    case 'path':
-      return `Path ${n}`;
     default:
       return `Shape ${n}`;
   }
+}
+
+/** The name a drawing gives a shape itself, as a street on a map has. */
+function ownName(el) {
+  return el.element?.getAttribute?.('data-name') || '';
+}
+
+/** In percent of the drawing: more is large, less is small. */
+const LARGE_OVER = 50;
+const SMALL_UNDER = 25;
+
+/**
+ * How large a shape is beside the whole drawing, and in which ninth of it its
+ * middle lies: "Small, top left". A large one is nearly everywhere, so it has
+ * no place. The longest sides are compared, because every letter of a word is
+ * as tall as the drawing, and none of them is large.
+ *
+ * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} box
+ * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} drawing
+ * @returns {string} '' when either has no box
+ */
+export function sizeAndPlace(box, drawing) {
+  if (!box || !drawing) return '';
+  // A drawing that is one straight line has no width, or no height.
+  const w = drawing.maxX - drawing.minX || 1;
+  const h = drawing.maxY - drawing.minY || 1;
+  const longest = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+  // Whole percents, so that a half stays a half whatever the outline's rounding.
+  const percent = Math.round((100 * longest) / Math.max(w, h));
+  if (percent > LARGE_OVER) return 'Large';
+  const third = (at) => Math.min(Math.max(Math.floor(at * 3), 0), 2);
+  const down = third(((box.minY + box.maxY) / 2 - drawing.minY) / h);
+  const across = third(((box.minX + box.maxX) / 2 - drawing.minX) / w);
+  const place =
+    [['top', '', 'bottom'][down], ['left', '', 'right'][across]]
+      .filter(Boolean)
+      .join(' ') || 'middle';
+  return `${percent < SMALL_UNDER ? 'Small' : 'Medium'}, ${place}`;
 }
 
 /**
@@ -904,7 +939,7 @@ function populateObjectList(
     // drawing. Potrace, the default tracer, returns one compound path, so this
     // branch is the usual one and the word is what a screen reader says about
     // every traced picture. Element mode keeps describeElement's richer names,
-    // which say something true about the shape ("Circle 3 (r=12)").
+    // which say something true about the shape ("Circle 3").
     const name = isCompound ? `Shape ${i + 1}` : describeElement(el.element, i);
     const color = swatchColor(el);
     let role = el.autoRole || 'ignore';
@@ -918,7 +953,6 @@ function populateObjectList(
     item.setAttribute('role', 'listitem');
     item.tabIndex = 0;
     item.dataset.index = String(i);
-    item.setAttribute('aria-label', `${name}, ${roleWord(role, roleOptions)}`);
 
     // Color swatch
     const swatch = document.createElement('span');
@@ -929,6 +963,7 @@ function populateObjectList(
     // Element name
     const nameSpan = document.createElement('span');
     nameSpan.className = 'svg-prep-object-name';
+    nameSpan.classList.toggle('svg-prep-object-name--made', !ownName(el));
     nameSpan.textContent = name;
 
     // Every shape starts on layer 1. Pre-selecting each shape's nesting
@@ -952,10 +987,6 @@ function populateObjectList(
         control.add(new Option(label, value));
       }
       control.value = choiceValue(role, 1);
-      item.setAttribute(
-        'aria-label',
-        `${name}, ${control.selectedOptions[0]?.textContent || roleWord(role, roleOptions)}`
-      );
     } else {
       control = document.createElement('fieldset');
       control.className = 'svg-prep-role-group';
@@ -1407,6 +1438,8 @@ export function createSvgPrepWorkspace(containerEl) {
   let nestingTree = null;
   // The box of each shape's outline, measured when it is first asked for.
   const boxes = new WeakMap();
+  // The box round the drawing, for the shapes in the list now.
+  let drawingBox = { elements: null, box: null };
   let layerCount = 0;
   let layers = [];
   // A stack exists only once a person has built one: a Layer select changed
@@ -3507,15 +3540,43 @@ export function createSvgPrepWorkspace(containerEl) {
     }
   }
 
+  /** A row of the list, by its number. */
+  function rowAt(idx) {
+    return refs.objects.querySelector(`.svg-prep-object[data-index="${idx}"]`);
+  }
+
   /** What a row's control says it is: its menu's words, or its role's. */
-  function rowWord(idx) {
-    const item = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${idx}"]`
-    );
+  function rowWord(idx, item = rowAt(idx)) {
     const choice = item?.querySelector('.svg-prep-choice-select');
     return choice
       ? choice.selectedOptions[0]?.textContent || ''
       : roleWord(roles[idx], currentRoleOptions());
+  }
+
+  /**
+   * How large a shape is and where, for one without a name of its own: "Shape
+   * 4" and "Shape 5" alone do not say which part of the drawing is which. What
+   * the editor itself left Off, as the page behind a drawing, does not count
+   * for the size of the drawing. What a person turns Off does, so that no other
+   * shape changes its words.
+   */
+  function rowPlace(idx) {
+    const el = liveElements[idx];
+    if (ownName(el)) return '';
+    if (drawingBox.elements !== liveElements) {
+      const kept = liveElements.filter((one) => one.autoRole !== 'ignore');
+      const all = (kept.length ? kept : liveElements).map(boxOf);
+      const corners = all.flatMap((box) =>
+        box
+          ? [
+              { x: box.minX, y: box.minY },
+              { x: box.maxX, y: box.maxY },
+            ]
+          : []
+      );
+      drawingBox = { elements: liveElements, box: boundsOf(corners) };
+    }
+    return sizeAndPlace(boxOf(el), drawingBox.box);
   }
 
   /**
@@ -3530,7 +3591,11 @@ export function createSvgPrepWorkspace(containerEl) {
     item.querySelectorAll('input[type="radio"]').forEach((r) => {
       r.checked = r.value === role;
     });
-    item.setAttribute('aria-label', `${rowName(idx)}, ${rowWord(idx)}`);
+    const what = `${rowName(idx, item)}, ${rowWord(idx, item)}`;
+    item.setAttribute(
+      'aria-label',
+      [what, rowPlace(idx)].filter(Boolean).join('. ')
+    );
   }
 
   /** The layers and where each one's surface stands, as the host says. */
@@ -3849,7 +3914,7 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     applyInitialOverrides(roles);
     applyInitialOffsets(offsets);
-    applyLayerSelections();
+    syncRowControls();
     renderRoleLayer();
     // The band is a property of what is left to combine, so it is re-read
     // after every delete and undo.
@@ -3866,12 +3931,8 @@ export function createSvgPrepWorkspace(containerEl) {
     measureThickness();
   }
 
-  /** Push the layer array back into the menus, then refresh the summary. */
-  function applyLayerSelections() {
-    if (!layersEnabled || layerCount === 0) {
-      updateLayerSummary();
-      return;
-    }
+  /** Put every row in step with its role and layer, then refresh the summary. */
+  function syncRowControls() {
     const items = refs.objects.querySelectorAll('.svg-prep-object');
     for (const item of items) syncRow(item, parseInt(item.dataset.index, 10));
     updateLayerSummary();
@@ -3880,11 +3941,9 @@ export function createSvgPrepWorkspace(containerEl) {
   /**
    * The name a row shows, for announcements.
    * @param {number} i - Position in the CURRENT list
+   * @param {HTMLElement} [item] - The row, if it is already at hand
    */
-  function rowName(i) {
-    const item = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${i}"]`
-    );
+  function rowName(i, item = rowAt(i)) {
     const span = item?.querySelector('.svg-prep-object-name');
     return span ? span.textContent : `Element ${i + 1}`;
   }
@@ -4707,7 +4766,7 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     // The layers go into the selects and the summary is said once on open,
     // rather than waiting for the person to touch a control first.
-    applyLayerSelections();
+    syncRowControls();
     updateDeleteUi();
 
     renderWarnings(refs.warnings, analysis.warnings || []);

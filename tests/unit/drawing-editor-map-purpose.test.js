@@ -289,7 +289,7 @@ describe('the map purpose', () => {
       expect(select.value).toBe('ignore');
     }
     expect(selectOf(0).getAttribute('aria-label')).toBe(
-      S.classFor('Circle 1 (r=10)')
+      S.classFor('Circle 1')
     );
     // The stencil's furniture stays away, and the workspace's Apply (the
     // flatten) gives way to the map's own.
@@ -350,11 +350,11 @@ describe('the map purpose', () => {
     svg.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Home', bubbles: true })
     );
-    expect(status()).toBe(S.mapHighlighting('Circle 1 (r=10)', 'Wall'));
+    expect(status()).toBe(S.mapHighlighting('Circle 1', 'Wall'));
     svg.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
     );
-    expect(status()).toBe(S.mapHighlightingUnclassed('Circle 2 (r=10)'));
+    expect(status()).toBe(S.mapHighlightingUnclassed('Circle 2'));
     svg.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
     );
@@ -573,7 +573,7 @@ describe('the map purpose', () => {
       ['shape-1', 'ignore'],
       ['shape-2', 'ignore'],
     ]);
-    expect(plan.regions[0].name).toBe('Circle 1 (r=10)');
+    expect(plan.regions[0].name).toBe('Circle 1');
     expect(plan.regions[0].rings.length).toBeGreaterThanOrEqual(1);
     expect(plan.regions[0].rings[0].length).toBeGreaterThan(8);
     expect(plan.regions[0].rings[0][0]).toEqual(
@@ -602,16 +602,16 @@ describe('the map purpose', () => {
     undo.click();
     expect(selectOf(1).value).toBe('ignore');
     expect(editor.getMapClasses()).toEqual({});
-    expect(status()).toBe(S.classReverted('Circle 2 (r=10)', 'Ignore'));
-    expect(S.classReverted('Circle 2 (r=10)', 'Ignore')).toBe(
-      'Class of Circle 2 (r=10) back to Ignore.'
+    expect(status()).toBe(S.classReverted('Circle 2', 'Ignore'));
+    expect(S.classReverted('Circle 2', 'Ignore')).toBe(
+      'Class of Circle 2 back to Ignore.'
     );
     surface
       .querySelector('.drawing-editor-history [data-action="redo"]')
       .click();
     expect(selectOf(1).value).toBe('route');
     expect(status()).toBe(
-      S.redone(S.labelSetClass('Circle 2 (r=10)', 'Route'))
+      S.redone(S.labelSetClass('Circle 2', 'Route'))
     );
   });
 
@@ -1142,7 +1142,7 @@ describe('the marks: the destination and You are here', () => {
       })
     );
   const round1 = (v) => Math.round(v * 10) / 10;
-  // The rows are named by the analyzer here ("Circle 2 (r=10)"); the app's
+  // The rows are named by the analyzer here ("Circle 2"); the app's
   // draft names each path itself. The sentences take the row's name.
   const nameOf = (i) =>
     rows()[i].querySelector('.svg-prep-object-name').textContent;
@@ -1345,7 +1345,7 @@ describe('choose several', () => {
     right: 400,
     bottom: 200,
   };
-  const NAMES = ['Circle 1 (r=10)', 'Circle 2 (r=10)', 'Circle 3 (r=10)'];
+  const NAMES = ['Circle 1', 'Circle 2', 'Circle 3'];
   const find = (selector) => surface.querySelector(selector);
   const action = (name) => find(`[data-action="${name}"]`);
   const several = () => action('choose-several');
@@ -1910,7 +1910,7 @@ describe('a class made on the map', () => {
       [...panel.querySelectorAll('button')].map((b) => b.textContent)
     ).toEqual(['New class', 'Remove from list']);
     expect(rowNew(0).getAttribute('aria-label')).toBe(
-      'New class for Circle 1 (r=10)'
+      'New class for Circle 1'
     );
     expect(rowNew(0).getAttribute('aria-expanded')).toBe('false');
     expect(rowNew(0).getAttribute('aria-controls')).toBe(form().id);
@@ -1955,7 +1955,7 @@ describe('a class made on the map', () => {
     expect(selectOf(0).value).toBe('own-1');
     expect(selectOf(1).value).toBe('walkway');
     expect(status()).toBe(
-      'Main path made: Walkway on the symbol level. Circle 1 (r=10) set to Main path.'
+      'Main path made: Walkway on the symbol level. Circle 1 set to Main path.'
     );
     expect(document.activeElement).toBe(selectOf(0));
     // Every menu has it, under the symbol level, A to Z there.
@@ -2063,8 +2063,8 @@ describe('a class made on the map', () => {
       'own-1'
     );
     expect(status()).toBe(
-      'Raised wire made: Shape as drawn on the symbol level. Circle 1 (r=10) set to Raised wire.'.replace(
-        'Circle 1 (r=10)',
+      'Raised wire made: Shape as drawn on the symbol level. Circle 1 set to Raised wire.'.replace(
+        'Circle 1',
         rows()[1].querySelector('.svg-prep-object-name').textContent
       )
     );
