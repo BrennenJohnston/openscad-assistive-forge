@@ -277,10 +277,13 @@ test.describe('The drawing editor door', () => {
       label: 'the first shape',
     })
     for (let i = 1; i < rowCount; i++) {
+      // Back to the row, down to the next one, and on to its radio group.
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('ArrowDown')
       await tabUntil(
         page,
         (s) => s?.type === 'radio' && s?.row === String(i),
-        { max: 6, label: `shape ${i + 1}` }
+        { max: 1, label: `shape ${i + 1}` }
       )
       // A radio group moves AND selects on arrow. Compound mode offers two:
       // Include -> Exclude, so one press is the whole distance.
@@ -719,6 +722,45 @@ test.describe('The drawing editor door', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('.svg-prep-object')).toHaveCount(300)
     await expect(undo).toBeDisabled()
+  })
+
+  test('Tab enters the shapes list once, at a shape that is On, and goes past it in three presses', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await openApp(page)
+    await openEditorByKeyboard(page, BIRD_SVG)
+    const here = () =>
+      page.evaluate(() => {
+        const el = document.activeElement
+        const row = el.closest('.svg-prep-object')
+        return {
+          row: row ? Number(row.dataset.index) : null,
+          isRow: el === row,
+          ring: el === row ? getComputedStyle(el).outlineStyle : null,
+        }
+      })
+    let state = await here()
+    for (let i = 0; i < 40 && state.row === null; i++) {
+      await page.keyboard.press('Tab')
+      state = await here()
+    }
+    // The first row is the page behind the bird, which is Off.
+    expect(state).toEqual({ row: 1, isRow: true, ring: 'solid' })
+
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    expect(await here()).toEqual({ row: 3, isRow: true, ring: 'solid' })
+    for (const press of [1, 2, 3]) {
+      await page.keyboard.press('Tab')
+      expect((await here()).row, `press ${press}`).toBe(press < 3 ? 3 : null)
+    }
+    // Back again: to the same shape, not to the top of the list.
+    for (const press of [1, 2, 3]) {
+      await page.keyboard.press('Shift+Tab')
+      expect((await here()).row, `back ${press}`).toBe(3)
+    }
+    expect((await here()).isRow).toBe(true)
   })
 
   test('a single row delete is reachable and reversible by keyboard', async ({
@@ -1770,11 +1812,13 @@ test.describe('the list can point at the picture', () => {
   })
 
   test('a keyboard gets the same pointing as a mouse', async ({ page }) => {
-    // The list is walked by Tab in this editor, and somebody who never touches
-    // a mouse needs the drawing to answer the same way.
+    // The list is walked by the arrow keys in this editor, and somebody who
+    // never touches a mouse needs the drawing to answer the same way.
     test.setTimeout(180000)
     await openBird(page)
-    await page.locator('.svg-prep-object').nth(2).focus()
+    await page.locator('.svg-prep-object').nth(1).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('.svg-prep-object').nth(2)).toBeFocused()
     const drawn = await marks(page)
     expect(
       drawn.some((area) => area > 0),

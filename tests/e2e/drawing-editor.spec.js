@@ -2827,9 +2827,11 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       // Up the list from its last row, what has the focus is in sight, not
       // under the bar. A row can be taller than the phone's whole list, so
       // any part of it will do.
-      await checks.nth(SHAPES - 1).focus();
-      for (let i = 0; i < 3 * (SHAPES - 1); i += 1) {
-        await page.keyboard.press('Shift+Tab');
+      const listed = editor.locator('.svg-prep-object');
+      await listed.nth(SHAPES - 1).focus();
+      for (let i = SHAPES - 2; i >= 0; i -= 1) {
+        await page.keyboard.press('ArrowUp');
+        await expect(listed.nth(i)).toBeFocused();
         await expect
           .poll(
             () =>

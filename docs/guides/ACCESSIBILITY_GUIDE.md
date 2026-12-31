@@ -78,7 +78,8 @@ Design menu) it is the whole screen.
 
 | Key | Action |
 |-----|--------|
-| `Tab` / `Shift+Tab` | Move between the toolbar, the picture's controls, the rows and their buttons |
+| `Tab` / `Shift+Tab` | Move between the toolbar, the picture's controls and the shapes list. The list is entered once: at a row, then that row's buttons, then out |
+| `Up` / `Down`, `Home` / `End` | On a row of the shapes list, go to the row before or after it, or to the first or last |
 | `Arrow keys` | Switch between On / Cut out / Off within a row's role group (On / Off where the drawing is one compound path) |
 | `Ctrl+A` (`Cmd+A`) | Choose every shape, with the list focused |
 | `Delete` / `Backspace` | Turn the chosen shapes off |
@@ -100,6 +101,8 @@ when the view opens and returns to **Crop** when it closes.
   that the drawing itself names keeps that name, without size and place
 - A row's **More** button says which row it belongs to, and Escape shuts the
   menu without leaving the editor
+- `Tab` enters the shapes list at the row you were on last, or the shape you
+  chose or came to on the picture. Before that it is the first shape that is On
 - Choosing rows is said as a sentence, once per change ("Shape 4 selected.",
   "3 of 7 shapes selected.", "All 7 shapes selected.", "Nothing selected."),
   and **Remove from list** carries the count in its own name
@@ -379,8 +382,8 @@ status bar. When a part is open, a jump lands on its first control after its
 own open and close button, so the Customizer starts at its first action.
 
 The D-pad sends the arrow keys to a control that uses them: a slider, a
-list, radio buttons, a menu, tabs, a text field, the code editor or the 3D
-view. On a control that does nothing with arrow keys (a button, a group
+list, a row of the shapes list, radio buttons, a menu, tabs, a text field, the
+code editor or the 3D view. On a control that does nothing with arrow keys (a button, a group
 header, a link or a checkbox), Up and Down step to the previous or next
 control in the same part instead. A control the controller moves to is
 scrolled into view, clear of the Customizer's title.

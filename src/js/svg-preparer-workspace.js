@@ -59,6 +59,7 @@ import { isEnabled } from './feature-flags.js';
 import { flattenWithRings, flattenCompoundRings } from './flatten-rings.js';
 import { createFlattenRunner, FlattenCancelled } from './flatten-runner.js';
 import { choicesKeyOf } from './reopen-key.js';
+import { createOneStopList } from './one-stop-list.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-limits.js';
 
 export { flattenWithRings };
@@ -686,10 +687,17 @@ function buildWorkspaceDom() {
   const objectsHelp = document.createElement('p');
   objectsHelp.className = 'sr-only';
   objectsHelp.id = `svg-prep-objects-help-${Math.random().toString(36).slice(2, 8)}`;
-  objectsHelp.textContent =
-    'Click a shape to choose it. Ctrl or Cmd adds one, Shift takes a range, ' +
-    'Ctrl+A takes all. Delete turns the chosen shapes off.';
-  objects.setAttribute('aria-describedby', objectsHelp.id);
+  // The list is described by the first two sentences only: a description is
+  // read whole every time, and the rest is there to be read once.
+  const objectsHelpFirst = document.createElement('span');
+  objectsHelpFirst.id = `${objectsHelp.id}-first`;
+  objectsHelpFirst.textContent =
+    'Up and Down go from shape to shape. Space or a click chooses one, and Delete turns it off.';
+  objectsHelp.append(
+    objectsHelpFirst,
+    ' Ctrl or Cmd adds one, Shift takes a range, and Ctrl+A takes all. Tab goes on to the buttons of the shape.'
+  );
+  objects.setAttribute('aria-describedby', objectsHelpFirst.id);
 
   // Warning summary
   const warnings = document.createElement('div');
@@ -951,7 +959,6 @@ function populateObjectList(
     const item = document.createElement('div');
     item.className = 'svg-prep-object';
     item.setAttribute('role', 'listitem');
-    item.tabIndex = 0;
     item.dataset.index = String(i);
 
     // Color swatch
@@ -2964,9 +2971,9 @@ export function createSvgPrepWorkspace(containerEl) {
     if (!liveElements[index]) return;
     walkIndex = index;
     paintPointed(index);
-    const row = refs.objects.querySelector(
-      `.svg-prep-object[data-index="${index}"]`
-    );
+    const row = rowAt(index);
+    // Tab goes on from the picture to this shape's row.
+    rowStops.goTo(row);
     hostHooks.onPictureWalk?.(row);
   }
 
@@ -3340,6 +3347,7 @@ export function createSvgPrepWorkspace(containerEl) {
       next.add(index);
       selectionAnchor = index;
     }
+    rowStops.goTo(rowAt(index));
     setSelection(next, {
       announce: say,
       row: toggle && !ranged ? index : null,
@@ -3574,6 +3582,13 @@ export function createSvgPrepWorkspace(containerEl) {
   function rowAt(idx) {
     return refs.objects.querySelector(`.svg-prep-object[data-index="${idx}"]`);
   }
+
+  // The way in is a shape that is On: the first row of a drawing is often the
+  // page behind it, which is Off.
+  const rowStops = createOneStopList(refs.objects, {
+    rowSelector: '.svg-prep-object',
+    firstRow: () => rowAt(roles.indexOf('foreground')),
+  });
 
   /** What a row's control says it is: its menu's words, or its role's. */
   function rowWord(idx, item = rowAt(idx)) {
@@ -3977,6 +3992,7 @@ export function createSvgPrepWorkspace(containerEl) {
     applyInitialOverrides(roles);
     applyInitialOffsets(offsets);
     syncRowControls();
+    rowStops.refresh();
     renderRoleLayer();
     // The band is a property of what is left to combine, so it is re-read
     // after every delete and undo.
@@ -4829,6 +4845,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // The layers go into the selects and the summary is said once on open,
     // rather than waiting for the person to touch a control first.
     syncRowControls();
+    rowStops.restart();
     updateDeleteUi();
 
     renderWarnings(refs.warnings, analysis.warnings || []);
