@@ -1711,7 +1711,9 @@ export function createDrawingEditor({
         // status line only: a polite region reads its own changes. A finger
         // on a braille dot display can press the same shape again.
         onPictureWalk: (row, extra) => {
-          const name = `${row?.getAttribute('aria-label') || ''}.`;
+          const name = row
+            ? `${row.getAttribute('aria-label')}.`
+            : S.noShapeThatWay;
           const words = extra ? `${name} ${extra}` : name;
           if (!dotDisplay?.isConnected()) status.textContent = words;
           else if (!bringKeyboard(row)) sayAnew(words);
@@ -2567,12 +2569,15 @@ export function createDrawingEditor({
 
   function undo() {
     const cmd = steps().undo();
-    answer(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
+    if (cmd?.now) answer(S.undoneNow(cmd.now));
+    else
+      answer(cmd ? cmd.undoSentence || S.undone(cmd.label) : S.nothingToUndo);
   }
 
   function redo() {
     const cmd = steps().redo();
-    answer(cmd ? S.redone(cmd.label) : S.nothingToRedo);
+    if (cmd?.now) answer(S.redoneNow(cmd.now));
+    else answer(cmd ? S.redone(cmd.label) : S.nothingToRedo);
   }
 
   /** Says what Undo or Redo did. A braille dot display has it on its line, too. */

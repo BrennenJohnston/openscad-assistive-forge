@@ -616,7 +616,7 @@ In a very low or very small window (under 300 px of height and 768 px of width, 
 ### Keyboard Navigation
 
 **Required:**
-- All interactive elements reachable by Tab key
+- All interactive elements reachable by Tab key, or by the arrow keys inside a control that is one Tab stop, such as a tab list or the shapes list
 - Logical tab order (left-to-right, top-to-bottom)
 - Enter/Space keys activate buttons
 - Escape key closes modals and drawers

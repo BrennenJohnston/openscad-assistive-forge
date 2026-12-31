@@ -860,12 +860,12 @@ describe('the line of braille on a display', () => {
     await run(5000);
     expect(display.line()).toBe(`Square 1, ${ON}.`);
     list.rows[0].role = OFF;
-    panel.onPictureState('role', [0], 'Square 1 set to Off.');
+    panel.onPictureState('role', [0], 'Square 1, Off. 2 shapes are On.');
     await run(5000);
-    expect(display.line()).toBe('Square 1 set to Off.');
-    panel.onSaid('Undone: Square 1 set to Off.');
+    expect(display.line()).toBe('Square 1, Off. 2 shapes are On.');
+    panel.onSaid('Undone. Square 1, On. 3 shapes are On.');
     await run(5000);
-    expect(display.line()).toBe('Undone: Square 1 set to Off.');
+    expect(display.line()).toBe('Undone. Square 1, On. 3 shapes are On.');
     expect(said).toEqual(['Connecting to the Dot Pad.', CONNECTED]);
     // With the editor closed there is nobody to tell.
     panel.close();

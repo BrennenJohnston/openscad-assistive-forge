@@ -60,6 +60,7 @@ import { isEnabled } from './feature-flags.js';
 import { flattenWithRings, flattenCompoundRings } from './flatten-rings.js';
 import { createFlattenRunner, FlattenCancelled } from './flatten-runner.js';
 import { choicesKeyOf } from './reopen-key.js';
+import { createOneStopList } from './one-stop-list.js';
 import { DEFAULT_DESIGN_WIDTH_MM } from './svg-limits.js';
 
 export { flattenWithRings };
@@ -221,27 +222,62 @@ export function describeElement(element, index) {
   const named = element.getAttribute && element.getAttribute('data-name');
   if (named) return named;
   const tag = element.tagName.toLowerCase();
-  const attr = (name) => element.getAttribute(name);
   const n = index + 1;
 
   switch (tag) {
     case 'circle':
-      return `Circle ${n} (r=${attr('r')})`;
+      return `Circle ${n}`;
     case 'ellipse':
-      return `Ellipse ${n} (${attr('rx')}\u00D7${attr('ry')})`;
+      return `Ellipse ${n}`;
     case 'rect':
-      return `Rectangle ${n} (${attr('width')}\u00D7${attr('height')})`;
+      return `Rectangle ${n}`;
     case 'polygon':
       return `Polygon ${n}`;
     case 'polyline':
       return `Polyline ${n}`;
     case 'line':
       return `Line ${n}`;
-    case 'path':
-      return `Path ${n}`;
     default:
       return `Shape ${n}`;
   }
+}
+
+/** The name a drawing gives a shape itself, as a street on a map has. */
+function ownName(el) {
+  return el.element?.getAttribute?.('data-name') || '';
+}
+
+/** In percent of the drawing: more is large, less is small. */
+const LARGE_OVER = 50;
+const SMALL_UNDER = 25;
+
+/**
+ * How large a shape is beside the whole drawing, and in which ninth of it its
+ * middle lies: "Small, top left". A large one is nearly everywhere, so it has
+ * no place. The longest sides are compared, because every letter of a word is
+ * as tall as the drawing, and none of them is large.
+ *
+ * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} box
+ * @param {{minX: number, minY: number, maxX: number, maxY: number}|null} drawing
+ * @returns {string} '' when either has no box
+ */
+export function sizeAndPlace(box, drawing) {
+  if (!box || !drawing) return '';
+  // A drawing that is one straight line has no width, or no height.
+  const w = drawing.maxX - drawing.minX || 1;
+  const h = drawing.maxY - drawing.minY || 1;
+  const longest = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+  // Whole percents, so that a half stays a half whatever the outline's rounding.
+  const percent = Math.round((100 * longest) / Math.max(w, h));
+  if (percent > LARGE_OVER) return 'Large';
+  const third = (at) => Math.min(Math.max(Math.floor(at * 3), 0), 2);
+  const down = third(((box.minY + box.maxY) / 2 - drawing.minY) / h);
+  const across = third(((box.minX + box.maxX) / 2 - drawing.minX) / w);
+  const place =
+    [['top', '', 'bottom'][down], ['left', '', 'right'][across]]
+      .filter(Boolean)
+      .join(' ') || 'middle';
+  return `${percent < SMALL_UNDER ? 'Small' : 'Medium'}, ${place}`;
 }
 
 /**
@@ -659,10 +695,17 @@ function buildWorkspaceDom() {
   const objectsHelp = document.createElement('p');
   objectsHelp.className = 'sr-only';
   objectsHelp.id = `svg-prep-objects-help-${Math.random().toString(36).slice(2, 8)}`;
-  objectsHelp.textContent =
-    'Click a shape to choose it. Ctrl or Cmd adds one, Shift takes a range, ' +
-    'Ctrl+A takes all. Delete turns the chosen shapes off.';
-  objects.setAttribute('aria-describedby', objectsHelp.id);
+  // The list is described by the first two sentences only: a description is
+  // read whole every time, and the rest is there to be read once.
+  const objectsHelpFirst = document.createElement('span');
+  objectsHelpFirst.id = `${objectsHelp.id}-first`;
+  objectsHelpFirst.textContent =
+    'Up and Down go from shape to shape. Space or a click chooses one, and Delete turns it off.';
+  objectsHelp.append(
+    objectsHelpFirst,
+    ' Ctrl or Cmd adds one, Shift takes a range, and Ctrl+A takes all. Tab goes on to the buttons of the shape.'
+  );
+  objects.setAttribute('aria-describedby', objectsHelpFirst.id);
 
   // Warning summary
   const warnings = document.createElement('div');
@@ -912,7 +955,7 @@ function populateObjectList(
     // drawing. Potrace, the default tracer, returns one compound path, so this
     // branch is the usual one and the word is what a screen reader says about
     // every traced picture. Element mode keeps describeElement's richer names,
-    // which say something true about the shape ("Circle 3 (r=12)").
+    // which say something true about the shape ("Circle 3").
     const name = isCompound ? `Shape ${i + 1}` : describeElement(el.element, i);
     const color = swatchColor(el);
     let role = el.autoRole || 'ignore';
@@ -924,9 +967,7 @@ function populateObjectList(
     const item = document.createElement('div');
     item.className = 'svg-prep-object';
     item.setAttribute('role', 'listitem');
-    item.tabIndex = 0;
     item.dataset.index = String(i);
-    item.setAttribute('aria-label', `${name}, ${roleWord(role, roleOptions)}`);
 
     // Color swatch
     const swatch = document.createElement('span');
@@ -937,6 +978,7 @@ function populateObjectList(
     // Element name
     const nameSpan = document.createElement('span');
     nameSpan.className = 'svg-prep-object-name';
+    nameSpan.classList.toggle('svg-prep-object-name--made', !ownName(el));
     nameSpan.textContent = name;
 
     // Every shape starts on layer 1. Pre-selecting each shape's nesting
@@ -960,10 +1002,6 @@ function populateObjectList(
         control.add(new Option(label, value));
       }
       control.value = choiceValue(role, 1);
-      item.setAttribute(
-        'aria-label',
-        `${name}, ${control.selectedOptions[0]?.textContent || roleWord(role, roleOptions)}`
-      );
     } else {
       control = document.createElement('fieldset');
       control.className = 'svg-prep-role-group';
@@ -1245,6 +1283,9 @@ function markAsPicture(svgEl, label) {
  */
 export const COMBINE_SETTLE_MS = 350;
 
+/** A preview that took longer than this says that it is there. */
+const LONG_WAIT_MS = 2000;
+
 export function createSvgPrepWorkspace(containerEl) {
   const { root, refs } = buildWorkspaceDom();
   containerEl.appendChild(refs.backdrop);
@@ -1260,6 +1301,12 @@ export function createSvgPrepWorkspace(containerEl) {
   let openedAsLeft = null;
   /** The region's write count when the preview now on its way was asked for. */
   let previewAskedAt = 0;
+  // What the finished preview still has to say: nothing when the change that
+  // asked for it said how things are, unless the wait was long.
+  let previewTold = false;
+  let previewAskedTime = 0;
+  // The count of shapes that are On, as it was last said.
+  let saidOnCount = null;
   let roles = [];
   let offsets = [];
   let currentSvgString = null;
@@ -1415,6 +1462,10 @@ export function createSvgPrepWorkspace(containerEl) {
   // non-layered editor carries none of it.
   let layersEnabled = false;
   let nestingTree = null;
+  // The box of each shape's outline, measured when it is first asked for.
+  const boxes = new WeakMap();
+  // The box round the drawing, for the shapes in the list now.
+  let drawingBox = { elements: null, box: null };
   let layerCount = 0;
   let layers = [];
   // A stack exists only once a person has built one: a Layer select changed
@@ -1821,7 +1872,9 @@ export function createSvgPrepWorkspace(containerEl) {
    * Every Off shape but the wall of a Colors drawing, which is the whole
    * canvas and would flood the picture; its row still turns it on. The paint
    * is the layer's color muted under a hatch, so the shape is plainly there
-   * and plainly off.
+   * and plainly off. The hatch stops where a smaller shape that is On or Cut
+   * out lies over it: the page behind a drawing must not make the whole
+   * drawing look off.
    */
   function buildLeftOutLayer(prefix = hatchPrefix) {
     const layer = document.createElementNS(SVG_NS, 'g');
@@ -1841,9 +1894,71 @@ export function createSvgPrepWorkspace(containerEl) {
       const band = paintsByLayer() ? layers[i] || 1 : 0;
       p.setAttribute('fill', `url(#${prefix}-${band})`);
       p.dataset.index = String(i);
+      const over = shapesOver(i);
+      if (over.length > 0) {
+        const mask = buildHatchMask(`${prefix}-over-${i}`, i, over);
+        p.setAttribute('mask', `url(#${mask.id})`);
+        layer.appendChild(mask);
+      }
       layer.appendChild(p);
     });
     return layer;
+  }
+
+  /**
+   * The shapes that are On or Cut out, no larger than a shape and at least partly
+   * where it is.
+   */
+  function shapesOver(i) {
+    const box = boxOf(liveElements[i]);
+    if (!box) return [];
+    const size = (b) => (b.maxX - b.minX) * (b.maxY - b.minY);
+    return liveElements.flatMap((el, j) => {
+      if (!STANDIN_CLASS[roles[j]] || !el.pathData) return [];
+      const other = boxOf(el);
+      const isOver =
+        other &&
+        size(other) <= size(box) &&
+        other.minX < box.maxX &&
+        other.maxX > box.minX &&
+        other.minY < box.maxY &&
+        other.maxY > box.minY;
+      return isOver ? [j] : [];
+    });
+  }
+
+  /** Lets an Off shape's hatch show everywhere but on the shapes over it. */
+  function buildHatchMask(id, i, over) {
+    const { minX, minY, maxX, maxY } = boxOf(liveElements[i]);
+    const mask = document.createElementNS(SVG_NS, 'mask');
+    mask.setAttribute('id', id);
+    mask.setAttribute('maskUnits', 'userSpaceOnUse');
+    const ground = document.createElementNS(SVG_NS, 'rect');
+    ground.setAttribute('fill', '#fff');
+    // Room for the dashed edge, half of which lies outside the shape.
+    const room = Math.max(maxX - minX, maxY - minY) / 10;
+    for (const area of [mask, ground]) {
+      area.setAttribute('x', String(minX - room));
+      area.setAttribute('y', String(minY - room));
+      area.setAttribute('width', String(maxX - minX + 2 * room));
+      area.setAttribute('height', String(maxY - minY + 2 * room));
+    }
+    mask.appendChild(ground);
+    for (const j of over) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', liveElements[j].pathData);
+      p.setAttribute('fill-rule', 'evenodd');
+      p.setAttribute('fill', '#000');
+      mask.appendChild(p);
+    }
+    return mask;
+  }
+
+  /** The box a shape fills, or null when its path cannot be read. */
+  function boxOf(el) {
+    if (!boxes.has(el))
+      boxes.set(el, boundsOf(polygonFromPathData(el.pathData).points));
+    return boxes.get(el);
   }
 
   /**
@@ -2059,10 +2174,38 @@ export function createSvgPrepWorkspace(containerEl) {
    * that sentence belongs to the ask, and only a later one is newer.
    */
   function notePreviewAsked() {
-    previewAskedAt = liveWritesNow();
+    const asked = liveWritesNow();
+    previewAskedAt = asked;
+    previewAskedTime = performance.now();
+    previewTold = false;
     queueMicrotask(() => {
       previewAskedAt = liveWritesNow();
+      if (previewAskedAt !== asked) previewTold = true;
     });
+  }
+
+  /** How many shapes are On, in the words every change says it in. */
+  function onCountSentence() {
+    const n = roles.filter(
+      (role, i) => role === 'foreground' && liveElements[i].pathData
+    ).length;
+    saidOnCount = n === 1 ? '1 shape is On.' : `${n || 'No'} shapes are On.`;
+    return saidOnCount;
+  }
+
+  /**
+   * What the finished preview says. A change that said how things are has
+   * told it all, and a second message would talk over the reading of the
+   * first; a radio or a menu says only itself, so the count follows here. A
+   * change that leaves the count as it was, and one with a long wait, say
+   * that the preview is there.
+   */
+  function previewLandedSentence() {
+    const before = saidOnCount;
+    const long = performance.now() - previewAskedTime > LONG_WAIT_MS;
+    if (previewTold) return long ? 'Preview updated.' : '';
+    const count = onCountSentence();
+    return count === before ? 'Preview updated.' : count;
   }
 
   /**
@@ -2186,21 +2329,13 @@ export function createSvgPrepWorkspace(containerEl) {
    * @param {object} [options]
    * @param {string|null} [options.previousViewBox] - The zoom to keep when
    *   no picture stands in the pane
-   * @param {Array} [options.elements] - The classified elements the result
-   *   was made from, for the counts said
-   * @param {boolean} [options.isCompound]
-   * @param {boolean} [options.announce] - Say "Preview updated" in the
-   *   workspace's own live region (a reopen says its own sentence instead)
+   * @param {boolean} [options.announce] - Say it in the workspace's own live
+   *   region (a reopen says its own sentence instead)
    * @returns {boolean} Whether a drawing was painted
    */
   function paintCombinedResult(
     resultSvgString,
-    {
-      previousViewBox = null,
-      elements = [],
-      isCompound = false,
-      announce: sayUpdated = false,
-    } = {}
+    { previousViewBox = null, announce: sayUpdated = false } = {}
   ) {
     currentResult = resultSvgString;
     setApplyEnabled(true);
@@ -2251,13 +2386,8 @@ export function createSvgPrepWorkspace(containerEl) {
     // On a map the classes decide what prints, and the map's own sentences
     // give those counts; this picture stands behind its canvas.
     if (sayUpdated && currentCallbacks.purpose !== 'map') {
-      const fgCount = elements.filter(
-        (el) => el.role === 'foreground' && el.pathData
-      ).length;
-      const ignoredCount = elements.filter((el) => el.role === 'ignore').length;
-      liveRegion.textContent = isCompound
-        ? `Preview updated: ${fgCount} ${fgCount === 1 ? 'shape' : 'shapes'} on, ${ignoredCount} off.`
-        : `Preview updated: ${fgCount} on, ${elements.filter((el) => el.role === 'hole' && el.pathData).length} cut out.`;
+      const sentence = previewLandedSentence();
+      if (sentence) liveRegion.textContent = sentence;
     }
     return true;
   }
@@ -2413,7 +2543,9 @@ export function createSvgPrepWorkspace(containerEl) {
         // The pane keeps the drawing rather than emptying: there is no result
         // to show, and showing nothing at all is worse.
         renderStandInResult();
-        liveRegion.textContent = 'No shapes included. The preview is empty.';
+        if (!previewTold) {
+          liveRegion.textContent = 'No shapes included. The preview is empty.';
+        }
         return;
       }
 
@@ -2422,8 +2554,6 @@ export function createSvgPrepWorkspace(containerEl) {
       // picture still changes.
       paintCombinedResult(resultSvgString, {
         previousViewBox,
-        elements: withOffsets,
-        isCompound,
         announce: liveWritesNow() === previewAskedAt,
       });
     } catch (err) {
@@ -2894,8 +3024,11 @@ export function createSvgPrepWorkspace(containerEl) {
     if (!liveElements[index]) return false;
     walkIndex = index;
     paintPointed(index);
+    const row = rowAt(index);
+    // Tab goes on from the picture to this shape's row.
+    rowStops.goTo(row);
     const more = tellHost('walk', [index]);
-    hostHooks.onPictureWalk?.(rowAt(index), more);
+    hostHooks.onPictureWalk?.(row, more);
     return true;
   }
 
@@ -2921,7 +3054,8 @@ export function createSvgPrepWorkspace(containerEl) {
       .map((el, i) => ({ key: i, interior: interiorOf(el) }))
       .filter((r) => r.interior);
     const next = nearestInDirection(regions, walkIndex, direction);
-    if (next !== null) walkTo(next);
+    if (next === null) hostHooks.onPictureWalk?.(null);
+    else walkTo(next);
   }
 
   /**
@@ -3208,6 +3342,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
   function selectionSentence() {
     if (selected.size === 0) return 'Nothing selected.';
+    if (selected.size === 1) return `${rowName([...selected][0])} selected.`;
     return `${selected.size} of ${liveElements.length} shapes selected.`;
   }
 
@@ -3269,10 +3404,7 @@ export function createSvgPrepWorkspace(containerEl) {
     );
     selectionAnchor = all.size > 0 ? Math.min(...all) : null;
     setSelection(all, {
-      sentence:
-        all.size === 1
-          ? 'All 1 shape selected.'
-          : `All ${all.size} shapes selected.`,
+      sentence: all.size > 1 ? `All ${all.size} shapes selected.` : null,
     });
   }
 
@@ -3332,6 +3464,7 @@ export function createSvgPrepWorkspace(containerEl) {
       next.add(index);
       selectionAnchor = index;
     }
+    rowStops.goTo(rowAt(index));
     setSelection(next, {
       announce: say,
       row: toggle && !ranged ? index : null,
@@ -3465,19 +3598,20 @@ export function createSvgPrepWorkspace(containerEl) {
 
     let sentence = '';
     if (say) {
-      const word = rowWord(rows[0]);
-      sentence =
-        rows.length === 1
-          ? `${rowName(rows[0])} set to ${word}.`
-          : `${rows.length} shapes set to ${word}.`;
+      sentence = rowsNow(rows);
     }
     sayChange(sentence, tell && tellHost('role', rows, sentence));
     return rows.length;
   }
 
-  /** What a change says, with what the host adds: one text, written once. */
-  function sayChange(sentence, more) {
-    const words = [sentence, more].filter(Boolean).join(' ');
+  /**
+   * What a change says, with what the host adds: one text, written once. The
+   * preview then has nothing to add, so after a new role the count is in it,
+   * also when a radio or a menu has said the role itself.
+   */
+  function sayChange(sentence, more, { isRole = true } = {}) {
+    const count = more && !sentence && isRole && onCountSentence();
+    const words = [sentence, more, count].filter(Boolean).join(' ');
     if (words) liveRegion.textContent = words;
   }
 
@@ -3550,6 +3684,9 @@ export function createSvgPrepWorkspace(containerEl) {
     const rows = selected.size > 1 && selected.has(idx) ? [...selected] : [idx];
     const layer = target.value.match(/^layer-(\d+)$/);
     const role = layer ? 'foreground' : target.value;
+    // A new layer on a shape already on is paint only; the combine runs
+    // for the rows whose role changed.
+    const changing = rows.filter((i) => roles[i] !== role);
     step(rowsNamed(rows, `set to ${rowWord(idx)}`), () => {
       if (layer) {
         const n = parseInt(layer[1], 10);
@@ -3558,9 +3695,6 @@ export function createSvgPrepWorkspace(containerEl) {
         updateLayerSummary();
         refreshLayerPaint();
       }
-      // A new layer on a shape already on is paint only; the combine runs
-      // for the rows whose role changed.
-      const changing = rows.filter((i) => roles[i] !== role);
       if (changing.length) applyRole(changing, role, { tell: false });
       for (const i of rows) {
         const item = refs.objects.querySelector(
@@ -3569,9 +3703,22 @@ export function createSvgPrepWorkspace(containerEl) {
         if (item) syncRow(item, i);
       }
     });
-    const sentence =
-      rows.length > 1 ? `${rows.length} shapes set to ${rowWord(idx)}.` : '';
-    sayChange(sentence, tellHost('layer', rows, sentence));
+    const sentence = rows.length > 1 ? rowsNow(rows) : '';
+    sayChange(sentence, tellHost('layer', rows, sentence), {
+      isRole: changing.length > 0,
+    });
+  }
+
+  /** How things are now: "Shape 4, Off. 5 shapes are On." */
+  function rowsNow(rows) {
+    const count = onCountSentence();
+    const n = rows.length;
+    if (n === 1) return `${rowName(rows[0])}, ${rowWord(rows[0])}. ${count}`;
+    const words = [...new Set(rows.map((i) => rowWord(i)))];
+    if (words.length > 1) return `${n} shapes changed. ${count}`;
+    // Every shape that is On was in the change: the count alone says it.
+    const all = `${n} shapes are ${words[0]}.`;
+    return all === count ? count : `${n} shapes, ${words[0]}. ${count}`;
   }
 
   /** A row of the list, by its number. */
@@ -3579,12 +3726,45 @@ export function createSvgPrepWorkspace(containerEl) {
     return refs.objects.querySelector(`.svg-prep-object[data-index="${idx}"]`);
   }
 
+  // The way in is a shape that is On: the first row of a drawing is often the
+  // page behind it, which is Off.
+  const rowStops = createOneStopList(refs.objects, {
+    rowSelector: '.svg-prep-object',
+    firstRow: () => rowAt(roles.indexOf('foreground')),
+  });
+
   /** What a row's control says it is: its menu's words, or its role's. */
   function rowWord(idx, item = rowAt(idx)) {
     const choice = item?.querySelector('.svg-prep-choice-select');
     return choice
       ? choice.selectedOptions[0]?.textContent || ''
       : roleWord(roles[idx], currentRoleOptions());
+  }
+
+  /**
+   * How large a shape is and where, for one without a name of its own: "Shape
+   * 4" and "Shape 5" alone do not say which part of the drawing is which. What
+   * the editor itself left Off, as the page behind a drawing, does not count
+   * for the size of the drawing. What a person turns Off does, so that no other
+   * shape changes its words.
+   */
+  function rowPlace(idx) {
+    const el = liveElements[idx];
+    if (ownName(el)) return '';
+    if (drawingBox.elements !== liveElements) {
+      const kept = liveElements.filter((one) => one.autoRole !== 'ignore');
+      const all = (kept.length ? kept : liveElements).map(boxOf);
+      const corners = all.flatMap((box) =>
+        box
+          ? [
+              { x: box.minX, y: box.minY },
+              { x: box.maxX, y: box.maxY },
+            ]
+          : []
+      );
+      drawingBox = { elements: liveElements, box: boundsOf(corners) };
+    }
+    return sizeAndPlace(boxOf(el), drawingBox.box);
   }
 
   /**
@@ -3599,7 +3779,11 @@ export function createSvgPrepWorkspace(containerEl) {
     item.querySelectorAll('input[type="radio"]').forEach((r) => {
       r.checked = r.value === role;
     });
-    item.setAttribute('aria-label', `${rowName(idx)}, ${rowWord(idx)}`);
+    const what = `${rowName(idx, item)}, ${rowWord(idx, item)}`;
+    item.setAttribute(
+      'aria-label',
+      [what, rowPlace(idx)].filter(Boolean).join('. ')
+    );
   }
 
   /** The layers and where each one's surface stands, as the host says. */
@@ -3860,12 +4044,44 @@ export function createSvgPrepWorkspace(containerEl) {
     requestResultPreview();
   }
 
-  /** One step back or forward, past any that ended where it began. */
+  /**
+   * One step back or forward, past any that ended where it began.
+   * @returns {{label: string, now: string}|null} What the step was called,
+   *   and how things are after it
+   */
   function moveInHistory(direction) {
     offsetStep = null;
+    const before = choicesNow();
     let cmd = history[direction]();
     while (cmd?.isNothing()) cmd = history[direction]();
-    return cmd;
+    if (!cmd) return cmd;
+    // The host says this sentence, and it says the count.
+    previewTold = true;
+    return { label: cmd.label, now: changedSince(before) };
+  }
+
+  /**
+   * How things are where they differ from these choices. Undo says this and
+   * not the name of the change: "Undone: Shape 4 set to Off" is heard as
+   * Off, when the shape is On again.
+   */
+  function changedSince(before) {
+    if (before.originalIndex !== originalIndex) {
+      const n = liveElements.length;
+      return `${n} ${n === 1 ? 'shape' : 'shapes'} in the list. ${onCountSentence()}`;
+    }
+    const rowsWhere = (differs) => roles.map((_, i) => i).filter(differs);
+    const set = rowsWhere(
+      (i) => roles[i] !== before.roles[i] || layers[i] !== before.layers[i]
+    );
+    if (set.length > 0) return rowsNow(set);
+    const moved = rowsWhere((i) => offsets[i] !== before.offsets[i]);
+    if (moved.length === 1) {
+      return `${rowName(moved[0])}, offset ${offsetWords(offsets[moved[0]])}.`;
+    }
+    return moved.length > 1
+      ? `${moved.length} offsets changed.`
+      : `Offset is ${offsetWords(modelOffset()?.mm ?? 0)}.`;
   }
 
   /** What a change to these rows is called: the one by name, several by count. */
@@ -3918,7 +4134,8 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     applyInitialOverrides(roles);
     applyInitialOffsets(offsets);
-    applyLayerSelections();
+    syncRowControls();
+    rowStops.refresh();
     renderRoleLayer();
     // The band is a property of what is left to combine, so it is re-read
     // after every delete and undo.
@@ -3935,12 +4152,8 @@ export function createSvgPrepWorkspace(containerEl) {
     measureThickness();
   }
 
-  /** Push the layer array back into the menus, then refresh the summary. */
-  function applyLayerSelections() {
-    if (!layersEnabled || layerCount === 0) {
-      updateLayerSummary();
-      return;
-    }
+  /** Put every row in step with its role and layer, then refresh the summary. */
+  function syncRowControls() {
     const items = refs.objects.querySelectorAll('.svg-prep-object');
     for (const item of items) syncRow(item, parseInt(item.dataset.index, 10));
     updateLayerSummary();
@@ -4874,7 +5087,8 @@ export function createSvgPrepWorkspace(containerEl) {
     }
     // The layers go into the selects and the summary is said once on open,
     // rather than waiting for the person to touch a control first.
-    applyLayerSelections();
+    syncRowControls();
+    rowStops.restart();
     updateDeleteUi();
 
     renderWarnings(refs.warnings, analysis.warnings || []);
@@ -4894,6 +5108,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // reopen would cost 14.7 s at 200 shapes, with Apply waiting for all of
     // it.
     openedAsLeft = null;
+    saidOnCount = null;
     if (
       typeof callbacks.initialResult === 'string' &&
       callbacks.initialResult &&
@@ -4905,13 +5120,7 @@ export function createSvgPrepWorkspace(containerEl) {
         roleOverrides[i] = role;
       });
       const classified = classifyElements(liveElements, { roleOverrides });
-      if (
-        paintCombinedResult(callbacks.initialResult, {
-          elements: classified,
-          isCompound: Boolean(analysis.isCompoundPathOnly),
-          announce: false,
-        })
-      ) {
+      if (paintCombinedResult(callbacks.initialResult)) {
         openedAsLeft = {
           on: classified.filter((el) => el.role === 'foreground' && el.pathData)
             .length,
@@ -5194,7 +5403,8 @@ export function createSvgPrepWorkspace(containerEl) {
     getSelectedIndices: () => [...selected],
     /**
      * Take the last change to the shapes back, or bring it again.
-     * @returns {{label: string}|null} What it was; null when there is none
+     * @returns {{label: string, now: string}|null} What it was called and how
+     *   things are after it; null when there is none
      */
     undo: () => moveInHistory('undo'),
     redo: () => moveInHistory('redo'),

@@ -192,5 +192,5 @@ export const DOT_STRINGS = {
   /** And a finger that presses the pins where nothing is. */
   nothingThere: 'No shape there.',
   /** Several that a key turned Off, when it turns them back into both. */
-  asBefore: (shapes) => `${shapes} shapes set to On or Cut out, as before.`,
+  asBefore: (shapes) => `${shapes} shapes, On or Cut out, as before.`,
 };

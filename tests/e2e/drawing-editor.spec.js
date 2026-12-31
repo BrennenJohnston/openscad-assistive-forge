@@ -610,7 +610,7 @@ test.describe('the toolbar on the charm host', () => {
     await expect.poll(() => roleOf(0)).toBe('ignore');
     await expect.poll(() => roleOf(1)).toBe('ignore');
     // Each press says what it did once.
-    let said = await writesOf(page, mark, /^2 shapes set to /);
+    let said = await writesOf(page, mark, /^2 shapes, Off\. \S+ shapes? (is|are) On\.$/);
     expect(said, JSON.stringify(said)).toHaveLength(1);
 
     // Ctrl+A selects every row, and not the page's text.
@@ -1373,7 +1373,7 @@ test.describe('the shapes you left out, and a view you can steer', () => {
     await hit.dispatchEvent('click');
     await expect(
       editor.locator('.svg-prep-live, [aria-live="polite"].sr-only').first()
-    ).toContainText(/1 of \d+ shapes selected\./, { timeout: 10000 });
+    ).toContainText(/^\S.* \d+ selected\.$/, { timeout: 10000 });
     // Back to Raised from its row: it is ink again.
     await centre();
     await setRole(row, 'foreground');
@@ -1388,6 +1388,73 @@ test.describe('the shapes you left out, and a view you can steer', () => {
         }
       )
       .toBe(0);
+  });
+
+  // The bird lies on a page that is Off. The page's hatch once ran over the whole bird,
+  // so every shape looked Off, whatever its row said. Read from the pixels.
+  test('only a shape that is Off is hatched, not one that lies on it', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openscad-forge-first-visit-seen', 'true');
+      localStorage.setItem('openscad-forge-tour-nudge-suppressed', 'true');
+      localStorage.setItem('openscad-forge-theme', 'dark');
+    });
+    await page.goto('/');
+    await page.locator('#accessibilitySpotlights > summary').click();
+    await page
+      .locator('#svgEditFileInput')
+      .setInputFiles(
+        path.join(process.cwd(), 'tests/fixtures/svg-edit/bird-drawing.svg')
+      );
+    const pane = page.locator('.svg-prep-result-pane:visible');
+    await expect(pane).toBeVisible({ timeout: 60000 });
+    const [paper, eye] = [0, 2];
+    const shape = (index) =>
+      pane.locator(`.svg-prep-hit-path[data-index="${index}"]`);
+    // How many colors there are in a small square of the picture.
+    const colorsAt = async (x, y) => {
+      const clip = { x: Math.round(x) - 6, y: Math.round(y) - 6 };
+      const png = PNG.sync.read(
+        await page.screenshot({ clip: { ...clip, width: 12, height: 12 } })
+      );
+      const seen = new Set();
+      for (let i = 0; i < png.data.length; i += 4) {
+        seen.add(png.data.subarray(i, i + 3).join());
+      }
+      return seen.size;
+    };
+    // No colors at all in the moment when a new picture takes the place of
+    // the old one.
+    const inEye = async () => {
+      const box = await shape(eye).boundingBox();
+      if (!box) return 0;
+      return colorsAt(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const onPaper = async () => {
+      const box = await shape(paper).boundingBox();
+      if (!box) return 0;
+      return colorsAt(box.x + box.width / 2, box.y + box.height / 8);
+    };
+    const row = (index) =>
+      page.locator(`.svg-prep-object[data-index="${index}"]`);
+
+    await expect(row(paper).locator('input[value="ignore"]')).toBeChecked();
+    await expect(row(eye).locator('input[value="foreground"]')).toBeChecked();
+    await expect.poll(inEye, { timeout: 30000 }).toBe(1);
+    await expect.poll(onPaper, { timeout: 30000 }).toBeGreaterThan(1);
+
+    await setRole(row(eye), 'ignore');
+    await expect.poll(inEye, { timeout: 30000 }).toBeGreaterThan(1);
+    await setRole(row(eye), 'hole');
+    await expect.poll(inEye, { timeout: 30000 }).toBe(1);
+
+    // Off on top of a page that is On, it can still be seen.
+    await setRole(row(paper), 'foreground');
+    await setRole(row(eye), 'ignore');
+    await expect.poll(onPaper, { timeout: 30000 }).toBe(1);
+    await expect.poll(inEye, { timeout: 30000 }).toBeGreaterThan(1);
   });
 
   test('once zoomed, the buttons move the view', async ({ page }) => {
@@ -1512,7 +1579,7 @@ test.describe('the dot inside the figure', () => {
       .dispatchEvent('click');
     await expect(
       editor.locator('.svg-prep-live, [aria-live="polite"].sr-only').first()
-    ).toContainText(/1 of 111 shapes selected\./, { timeout: 10000 });
+    ).toContainText(/^\S.* \d+ selected\.$/, { timeout: 10000 });
 
     await setRole(row, 'ignore');
     // The combined result arrives after the settle: the dot is solid ink.
@@ -2068,7 +2135,7 @@ test.describe('the editor reopens where it was left', () => {
     await page.keyboard.press('Control+z');
     await expect(menu).toHaveValue('layer-2');
     await expect(editor.locator('.drawing-editor-status')).toHaveText(
-      /^Undone: .+ set to Off\.$/
+      /^Undone\. .+, Layer 2(, .+)?\. \d+ shapes are On\.$/
     );
     await page.keyboard.press('Control+z');
     await expect(menu).toHaveValue(opened);
@@ -2760,9 +2827,11 @@ test.describe('the map purpose on a drawing of twelve rooms', () => {
       // Up the list from its last row, what has the focus is in sight, not
       // under the bar. A row can be taller than the phone's whole list, so
       // any part of it will do.
-      await checks.nth(SHAPES - 1).focus();
-      for (let i = 0; i < 3 * (SHAPES - 1); i += 1) {
-        await page.keyboard.press('Shift+Tab');
+      const listed = editor.locator('.svg-prep-object');
+      await listed.nth(SHAPES - 1).focus();
+      for (let i = SHAPES - 2; i >= 0; i -= 1) {
+        await page.keyboard.press('ArrowUp');
+        await expect(listed.nth(i)).toBeFocused();
         await expect
           .poll(
             () =>

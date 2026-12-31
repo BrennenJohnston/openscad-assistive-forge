@@ -63,6 +63,7 @@ import {
   COMBINE_SETTLE_MS,
   createSvgPrepWorkspace,
   describeElement,
+  sizeAndPlace,
   thinLineSentence,
   THIN_LINE_MM,
 } from '../../src/js/svg-preparer-workspace.js';
@@ -374,16 +375,12 @@ describe('createSvgPrepWorkspace', () => {
       ws.destroy();
     });
 
-    it('each list item has listitem role and tabindex', () => {
+    it('each list item has the listitem role, and one of them is the way in', () => {
       const ws = createSvgPrepWorkspace(container);
-      ws.open(SIMPLE_SVG, makeAnalysis(2));
-
-      const items = ws._root.querySelectorAll('.svg-prep-object');
-      items.forEach((item) => {
-        expect(item.getAttribute('role')).toBe('listitem');
-        expect(item.tabIndex).toBe(0);
-      });
-
+      ws.open(SIMPLE_SVG, makeAnalysis(3));
+      const items = [...ws._root.querySelectorAll('.svg-prep-object')];
+      expect(items.map((item) => item.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem']);
+      expect(items.map((item) => item.tabIndex)).toEqual([0, -1, -1]);
       ws.destroy();
     });
 
@@ -535,7 +532,7 @@ describe('createSvgPrepWorkspace', () => {
       ws.destroy();
     });
 
-    it('updates the ARIA live region on role change with preview info', async () => {
+    it('says in the ARIA live region how many shapes are On after a role change', async () => {
       const ws = createSvgPrepWorkspace(container);
       ws.open(SIMPLE_SVG, makeAnalysis(1));
       await ws.whenReady();
@@ -545,11 +542,12 @@ describe('createSvgPrepWorkspace', () => {
       ignoreRadio.checked = true;
       ignoreRadio.dispatchEvent(new Event('change', { bubbles: true }));
 
+      await ws.whenCombined();
       const liveRegion = ws._root.querySelector(
         '[aria-live="polite"][aria-atomic="true"]'
       );
       expect(liveRegion).toBeTruthy();
-      expect(liveRegion.textContent).toMatch(/preview/i);
+      expect(liveRegion.textContent).toBe('No shapes included. The preview is empty.');
 
       ws.destroy();
     });
@@ -929,34 +927,174 @@ describe('describeElement', () => {
     return el;
   }
 
-  it('describes a circle with radius', () => {
-    expect(describeElement(makeEl('circle', { r: '20' }), 0)).toBe(
-      'Circle 1 (r=20)'
-    );
+  it('describes a circle, without the numbers of its file', () => {
+    expect(describeElement(makeEl('circle', { r: '20' }), 0)).toBe('Circle 1');
   });
 
-  it('describes an ellipse with dimensions', () => {
+  it('describes an ellipse', () => {
     expect(describeElement(makeEl('ellipse', { rx: '10', ry: '5' }), 1)).toBe(
-      'Ellipse 2 (10\u00D75)'
+      'Ellipse 2'
     );
   });
 
-  it('describes a rectangle with dimensions', () => {
+  it('describes a rectangle', () => {
     expect(
       describeElement(makeEl('rect', { width: '30', height: '40' }), 2)
-    ).toBe('Rectangle 3 (30\u00D740)');
+    ).toBe('Rectangle 3');
   });
 
   it('describes a polygon', () => {
     expect(describeElement(makeEl('polygon'), 0)).toBe('Polygon 1');
   });
 
-  it('describes a path', () => {
-    expect(describeElement(makeEl('path'), 4)).toBe('Path 5');
+  it('describes a path as a shape, a word that says something to everybody', () => {
+    expect(describeElement(makeEl('path'), 4)).toBe('Shape 5');
   });
 
   it('describes unknown tags as Shape', () => {
     expect(describeElement(makeEl('g'), 0)).toBe('Shape 1');
+  });
+});
+
+describe('how large a shape is, and where', () => {
+  const DRAWING = { minX: 100, minY: 50, maxX: 400, maxY: 350 };
+  const at = (x, y, w, h = w) => ({ minX: 100 + x, minY: 50 + y, maxX: 100 + x + w, maxY: 50 + y + h });
+
+  it('is one of nine places, by the middle of the shape', () => {
+    const places = [0, 135, 270].map((y) => [0, 135, 270].map((x) => sizeAndPlace(at(x, y, 30), DRAWING)));
+    expect(places).toEqual([
+      ['Small, top left', 'Small, top', 'Small, top right'],
+      ['Small, left', 'Small, middle', 'Small, right'],
+      ['Small, bottom left', 'Small, bottom', 'Small, bottom right'],
+    ]);
+  });
+
+  it('is large over a half and small under a quarter, by the longer side', () => {
+    expect(sizeAndPlace(at(0, 0, 72), DRAWING)).toBe('Small, top left');
+    expect(sizeAndPlace(at(0, 0, 75), DRAWING)).toBe('Medium, top left');
+    expect(sizeAndPlace(at(0, 0, 153), DRAWING)).toBe('Large');
+    expect(sizeAndPlace(at(140, 0, 2, 200), DRAWING)).toBe('Large');
+  });
+
+  it('gives each quarter of a drawing its corner, with a rounding in its outline too', () => {
+    const quarters = [0, 150].flatMap((y) => [0, 150].map((x) => sizeAndPlace(at(x, y, 150.0001), DRAWING)));
+    expect(quarters).toEqual([
+      'Medium, top left',
+      'Medium, top right',
+      'Medium, bottom left',
+      'Medium, bottom right',
+    ]);
+  });
+
+  it('gives each letter of a word its place, though each is as tall as the word', () => {
+    const word = { minX: 0, minY: 0, maxX: 500, maxY: 80 };
+    const letters = [0, 110, 220, 330, 440].map((x) =>
+      sizeAndPlace({ minX: x, minY: 0, maxX: x + 60, maxY: 80 }, word)
+    );
+    expect(letters).toEqual([
+      'Small, left',
+      'Small, left',
+      'Small, middle',
+      'Small, right',
+      'Small, right',
+    ]);
+  });
+
+  it('is the nearest place for a shape beside the drawing, and none without a box', () => {
+    expect(sizeAndPlace(at(-90, 400, 20), DRAWING)).toBe('Small, bottom left');
+    expect(sizeAndPlace(null, DRAWING)).toBe('');
+    expect(sizeAndPlace(at(0, 0, 10), null)).toBe('');
+  });
+
+  it('holds in a drawing that is one straight line', () => {
+    const line = { minX: 0, minY: 5, maxX: 90, maxY: 5 };
+    expect(sizeAndPlace(line, line)).toBe('Large');
+    expect(sizeAndPlace({ ...line, maxX: 10 }, line)).toBe('Small, top left');
+    const upright = { minX: 5, minY: 0, maxX: 5, maxY: 90 };
+    expect(sizeAndPlace(upright, upright)).toBe('Large');
+    expect(sizeAndPlace({ ...upright, minY: 80 }, upright)).toBe('Small, bottom left');
+  });
+});
+
+describe('what a row says of its shape', () => {
+  let container;
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+  afterEach(() => container.remove());
+
+  const said = (ws) =>
+    [...ws._root.querySelectorAll('.svg-prep-object')].map((row) => row.getAttribute('aria-label'));
+  const open = (svg, callbacks) => {
+    const ws = createSvgPrepWorkspace(container);
+    ws.open(svg, analyzeSvg(svg), callbacks);
+    return ws;
+  };
+  const BIRD = readFileSync(resolve('tests/fixtures/svg-edit/bird-drawing.svg'), 'utf8');
+  const WORDS = [
+    'Rectangle 1, Off. Large',
+    'Shape 2, On. Large',
+    'Circle 3, On. Small, top',
+    'Shape 4, On. Small, middle',
+    'Shape 5, On. Small, middle',
+    'Shape 6, On. Small, bottom',
+    'Shape 7, On. Small, left',
+  ];
+
+  it('is its name, what it is, how large it is and where', () => {
+    const ws = open(BIRD);
+    expect(said(ws)).toEqual(WORDS);
+    ws.destroy();
+  });
+
+  it('keeps the size and the place when shapes are turned Off, the largest too', () => {
+    const ws = open(BIRD);
+    for (const i of [1, 6]) {
+      const off = ws._root.querySelector(`[name="svg-prep-role-${i}"][value="ignore"]`);
+      off.checked = true;
+      off.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const isOff = (words) => /^Shape [27],/.test(words);
+    expect(said(ws)).toEqual(WORDS.map((words) => (isOff(words) ? words.replace(', On', ', Off') : words)));
+    ws.destroy();
+  });
+
+  it('still counts a shape that a person turned Off once another one is removed', () => {
+    const ws = open(BIRD);
+    const off = ws._root.querySelector('[name="svg-prep-role-1"][value="ignore"]');
+    off.checked = true;
+    off.dispatchEvent(new Event('change', { bubbles: true }));
+    ws._root.querySelector('[data-delete-index="3"]').click();
+    // The numbers close up after a removal, and the words after the name stay.
+    const words = (all) => all.map((one) => one.replace(/^[^,]+, (On|Off)\. /, ''));
+    expect(words(said(ws))).toEqual(words(WORDS.filter((_, i) => i !== 3)));
+    ws.destroy();
+  });
+
+  it('is by the shapes that are left once one is removed from the list', () => {
+    const ws = open(BIRD);
+    ws._root.querySelector('[data-delete-index="1"]').click();
+    expect(said(ws).slice(1)).toEqual([
+      'Circle 2, On. Small, top',
+      'Shape 3, On. Small, right',
+      'Shape 4, On. Small, bottom right',
+      'Shape 5, On. Small, bottom right',
+      'Shape 6, On. Small, top left',
+    ]);
+    ws.destroy();
+  });
+
+  it('is the name alone for a shape that the drawing names itself', () => {
+    const ws = open(BIRD.replace('<circle ', '<circle data-name="Eye" '));
+    expect(said(ws)[2]).toBe('Eye, On');
+    expect(said(ws)[3]).toBe(WORDS[3]);
+    // Only a name with its number at the end takes the room of the switches.
+    const made = [...ws._root.querySelectorAll('.svg-prep-object-name')].map((name) =>
+      name.classList.contains('svg-prep-object-name--made')
+    );
+    expect(made).toEqual([true, true, false, true, true, true, true]);
+    ws.destroy();
   });
 });
 
@@ -1120,7 +1258,7 @@ describe('role change updates result preview', () => {
     ws.destroy();
   });
 
-  it('announces preview state after role change', async () => {
+  it('says how many shapes are On after a role change', async () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SIMPLE_SVG, makeAnalysis(2));
     await ws.whenReady();
@@ -1133,20 +1271,32 @@ describe('role change updates result preview', () => {
     fgRadio.checked = true;
     fgRadio.dispatchEvent(new Event('change', { bubbles: true }));
 
+    await ws.whenCombined();
     const liveRegion = ws._root.querySelector(
       '[aria-live="polite"][aria-atomic="true"]'
     );
-    expect(liveRegion.textContent).toMatch(/preview updated/i);
     // The word a person reads on the control, not the value underneath it.
-    expect(liveRegion.textContent).toMatch(/\bon\b/);
-    expect(liveRegion.textContent).not.toMatch(/foreground/i);
+    expect(liveRegion.textContent).toBe('2 shapes are On.');
 
     ws.destroy();
   });
 
   // On a map the classes decide what prints and the map's own sentences give
   // those counts: "301 on" here once followed "19 of 301 features on".
-  it('says the preview updated for a drawing, and nothing for a map', async () => {
+  it('says how many shapes are On each time a drawing is opened', async () => {
+    const ws = createSvgPrepWorkspace(container);
+    const heard = listenTo(ws);
+    for (const _ of [1, 2]) {
+      ws.open(SIMPLE_SVG, makeAnalysis(2));
+      await ws.whenReady();
+      await ws.whenCombined();
+      ws.close();
+    }
+    expect(heard().filter((said) => /\bOn\./.test(said))).toEqual(['1 shape is On.', '1 shape is On.']);
+    ws.destroy();
+  });
+
+  it('says how many shapes are On for a drawing, and nothing for a map', async () => {
     const heardWith = async (options) => {
       const ws = createSvgPrepWorkspace(container);
       const heard = listenTo(ws);
@@ -1157,8 +1307,8 @@ describe('role change updates result preview', () => {
       ws.destroy();
       return words;
     };
-    expect(await heardWith({})).toMatch(/Preview updated/);
-    expect(await heardWith({ purpose: 'map' })).not.toMatch(/Preview updated/);
+    expect(await heardWith({})).toMatch(/1 shape is On\./);
+    expect(await heardWith({ purpose: 'map' })).not.toMatch(/On\.|Preview updated/);
   });
 });
 
@@ -1867,7 +2017,7 @@ describe('compound-path mode (Include/Exclude)', () => {
     // Compound mode has its own two words: a subpath is included or excluded,
     // and "Hole" would be a lie because subpaths are concatenated, not
     // subtracted. The name reads whichever table is in force.
-    expect(labels[0]).toBe('Shape 1, On');
+    expect(labels[0]).toBe('Shape 1, On. Medium, top left');
 
     ws.destroy();
   });
@@ -2363,15 +2513,37 @@ describe('accessibility — all interactive elements have names', () => {
 });
 
 describe('accessibility — keyboard walkthrough', () => {
-  it('all object list items are keyboard-focusable', () => {
+  it('Tab goes to a shape that is On, and Up and Down reach every shape', () => {
     const ws = createSvgPrepWorkspace(container);
-    ws.open(SIMPLE_SVG, makeAnalysis(3));
+    const svg = readFileSync(resolve('tests/fixtures/svg-edit/bird-drawing.svg'), 'utf8');
+    ws.open(svg, analyzeSvg(svg));
+    const items = [...ws._root.querySelectorAll('.svg-prep-object')];
+    const wayIn = () => items.findIndex((item) => item.tabIndex === 0);
+    // The first row is the page behind the bird, which is Off.
+    expect(wayIn()).toBe(1);
+    items[1].focus();
+    const press = (key) =>
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(items[0]);
+    for (let i = 1; i < items.length; i++) {
+      press('ArrowDown');
+      expect(document.activeElement).toBe(items[i]);
+    }
+    // Choosing a shape, and walking to it on the picture, make it the way in.
+    ws.chooseRow(3);
+    expect(wayIn()).toBe(3);
+    ws.close();
+    ws.open(svg, analyzeSvg(svg));
+    expect([...ws._root.querySelectorAll('.svg-prep-object')].findIndex((item) => item.tabIndex === 0)).toBe(1);
+    ws.destroy();
+  });
 
-    const items = ws._root.querySelectorAll('.svg-prep-object');
-    items.forEach((item) => {
-      expect(item.tabIndex).toBe(0);
-    });
-
+  it('the list is described by how to get about in it, in fewer than 25 words', () => {
+    const ws = createSvgPrepWorkspace(container);
+    const words = ws._root.querySelector(`#${ws._refs.objects.getAttribute('aria-describedby')}`).textContent;
+    expect(words).toMatch(/^Up and Down go from shape to shape\./);
+    expect(words.split(' ').length).toBeLessThan(25);
     ws.destroy();
   });
 
@@ -3292,7 +3464,7 @@ describe('the Layer column', () => {
       const row = ws._refs.objects.querySelector(
         '.svg-prep-object[data-index="0"]'
       );
-      expect(row.getAttribute('aria-label')).toMatch(/, Layer 1, 0\.8 mm up$/);
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 1, 0\.8 mm up\. Large$/);
 
       // A model that does not say its heights: the layer stands alone.
       const plain = createSvgPrepWorkspace(container);
@@ -3461,7 +3633,7 @@ describe('the Layer column', () => {
       const row = ws._refs.objects.querySelector(
         '.svg-prep-object[data-index="1"]'
       );
-      expect(row.getAttribute('aria-label')).toMatch(/, Layer 2$/);
+      expect(row.getAttribute('aria-label')).toMatch(/, Layer 2\. Large$/);
       // The row keeps no On / Cut out / Off buttons beside its menu.
       expect(
         ws._refs.objects.querySelectorAll('input[type="radio"]')
@@ -3878,7 +4050,7 @@ describe('choosing shapes and changing them together', () => {
       ws.destroy();
     });
 
-    it('a change says what changed, then the preview', async () => {
+    it('a change that says how things are is the only message, and the preview is silent', async () => {
       const ws = openThree();
       await ws.whenReady();
       await ws.whenCombined();
@@ -3887,9 +4059,57 @@ describe('choosing shapes and changing them together', () => {
       press(rows(ws)[1], 'Delete');
       await settle();
       await ws.whenCombined();
-      expect(heard()).toHaveLength(2);
-      // One is on, one is off, and the third is cut out: three separate counts.
-      expect(heard()[1]).toBe('Preview updated: 1 on, 1 cut out.');
+      expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
+      expect(applyOn(ws)).toBe(true);
+      ws.destroy();
+    });
+
+    it('a preview with a long wait still says that it is there', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      const heard = listenTo(ws);
+      const asked = performance.now();
+      press(rows(ws)[1], 'Delete');
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(asked + 5000);
+      await settle();
+      await ws.whenCombined();
+      clock.mockRestore();
+      expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.', 'Preview updated.']);
+      ws.destroy();
+    });
+
+    // The radio says "Off" itself, so what follows is the count alone, and
+    // the same count is not said twice.
+    it('a radio is followed by the count, or by the preview when the count is the same', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      const heard = listenTo(ws);
+      const choose = async (i, role) => {
+        const radio = ws._root.querySelector(`[name="svg-prep-role-${i}"][value="${role}"]`);
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        await ws.whenCombined();
+      };
+      await choose(2, 'foreground');
+      await choose(1, 'ignore');
+      await choose(2, 'ignore');
+      expect(heard()).toEqual(['2 shapes are On.', 'Preview updated.', '1 shape is On.']);
+      ws.destroy();
+    });
+
+    it('nothing left On is said once, by the change', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      press(rows(ws)[0], 'a', { ctrlKey: true });
+      const heard = listenTo(ws);
+      press(rows(ws)[0], 'Delete');
+      await settle();
+      await ws.whenCombined();
+      expect(heard()).toEqual(['3 shapes, Off. No shapes are On.']);
       ws.destroy();
     });
 
@@ -3905,7 +4125,7 @@ describe('choosing shapes and changing them together', () => {
       await settle();
       await ws.whenCombined();
       expect(heard().at(-1)).toBe('All 3 shapes selected.');
-      expect(heard().some((t) => t.startsWith('Preview updated'))).toBe(false);
+      expect(heard()).toHaveLength(2);
       expect(applyOn(ws)).toBe(true);
       ws.destroy();
     });
@@ -3944,6 +4164,22 @@ describe('choosing shapes and changing them together', () => {
     ws.destroy();
   });
 
+  it('says one chosen shape by its name, and several by count', () => {
+    const ws = openThree();
+    const heard = listenTo(ws);
+    clickRow(ws, 1);
+    clickRow(ws, 2, { ctrlKey: true });
+    clickRow(ws, 1, { ctrlKey: true });
+    clickRow(ws, 2, { ctrlKey: true });
+    expect(heard()).toEqual([
+      'Circle 2 selected.',
+      '2 of 3 shapes selected.',
+      'Circle 3 selected.',
+      'Nothing selected.',
+    ]);
+    ws.destroy();
+  });
+
   it('a layer chosen on a row of the selection is chosen for the whole selection, and said once', () => {
     const ws = createSvgPrepWorkspace(container);
     const { svgString, analysis } = makeNestedAnalysis(3);
@@ -3953,7 +4189,8 @@ describe('choosing shapes and changing them together', () => {
     const heard = listenTo(ws);
     setLayer(ws, 2, 3);
     expect(ws.getLayerAssignments().layers).toEqual([3, 1, 3]);
-    expect(heard()).toEqual(['2 shapes set to Layer 3.']);
+    expect(heard()).toEqual(['2 shapes, Layer 3. 3 shapes are On.']);
+    expect(ws.undo().now).toBe('2 shapes, Layer 1. 3 shapes are On.');
     ws.destroy();
   });
 
@@ -3970,7 +4207,9 @@ describe('choosing shapes and changing them together', () => {
     expect(roleOf(ws, 2)).not.toBe('ignore');
     // One sentence for the whole action, not one per shape.
     const said = heard();
-    expect(said).toEqual(['2 shapes set to Off.']);
+    expect(said).toEqual(['2 shapes, Off. No shapes are On.']);
+    // One was On and one was Cut out.
+    expect(ws.undo().now).toBe('2 shapes changed. 1 shape is On.');
     // And the press is spent here: the app never sees it.
     expect(e.defaultPrevented).toBe(true);
     ws.destroy();
@@ -3990,7 +4229,7 @@ describe('choosing shapes and changing them together', () => {
     press(rows(ws)[1], 'Delete');
     expect(roleOf(ws, 1)).toBe('ignore');
     expect(roleOf(ws, 0)).not.toBe('ignore');
-    expect(heard()).toEqual([expect.stringMatching(/set to Off\.$/)]);
+    expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
     ws.destroy();
   });
 
@@ -4855,6 +5094,92 @@ describe('the shapes you left out, and a view you can steer', () => {
     ws.destroy();
   });
 
+  describe('the hatch of a shape that is Off, where other shapes lie over it', () => {
+    const PAGE = 'M0,0h200v100h-200z';
+    const DOT = 'M30,15h10v10h-10z';
+    const AWAY = 'M170,70h10v10h-10z';
+    const open = async (paths) => {
+      const ws = createSvgPrepWorkspace(container);
+      ws.open(SVG, analysisOf(paths));
+      await ws.whenReady();
+      return ws;
+    };
+    // The outlines that the hatch of a shape keeps clear of, by the shape's row.
+    const clearOf = (ws) => {
+      const pane = ws._root.querySelector('.svg-prep-result-pane');
+      const off = pane.querySelectorAll('.svg-prep-standin-path--ignore');
+      return Object.fromEntries(
+        [...off].map((p) => {
+          const id = /^url\(#(.+)\)$/.exec(p.getAttribute('mask') || '')?.[1];
+          const masks = id ? pane.querySelectorAll(`mask[id="${id}"]`) : [];
+          expect(masks).toHaveLength(id ? 1 : 0);
+          const paths = id ? [...masks[0].querySelectorAll('path')] : [];
+          return [p.dataset.index, paths.map((q) => q.getAttribute('d')).sort()];
+        })
+      );
+    };
+
+    it('keeps the hatch of the page off the shapes that are On or Cut out', async () => {
+      const ws = await open([PAGE, BAR, SQUARE]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      setRole(ws, 2, 'hole');
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      // The finished picture is another one, built from the same shapes.
+      await ws.whenCombined();
+      expect(ws._root.querySelector('svg.svg-prep-standin')).toBeNull();
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      // A shape that is Off as well wears its own hatch over that of the page.
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [SQUARE], 1: [] });
+      ws.destroy();
+    });
+
+    it('still shows a shape that is Off on top of one that is On', async () => {
+      const ws = await open([BAR, DOT]);
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 1: [] });
+      setRole(ws, 0, 'ignore');
+      setRole(ws, 1, 'foreground');
+      expect(clearOf(ws)).toEqual({ 0: [DOT] });
+      ws.destroy();
+    });
+
+    it('leaves out a shape that does not reach the one that is Off', async () => {
+      const ws = await open([BAR, DOT, AWAY]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [DOT] });
+      ws.destroy();
+    });
+
+    it('goes by the real size of the shapes, wherever the page begins', async () => {
+      const farPage = 'M500,500h200v100h-200z';
+      const wide = 'M505,505L695,505L695,595L505,595Z';
+      const frame = 'M500,500H700V600H500ZM510,510V590H690V510Z';
+      const ws = await open([farPage, wide, frame]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [frame, wide] });
+      ws.destroy();
+    });
+
+    it('paints on when an outline cannot be read to its end', async () => {
+      const ws = await open([PAGE, 'garbage', BAR]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR] });
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR], 1: [] });
+      ws.destroy();
+    });
+
+    it('gives each shape that is Off a clearing of its own', async () => {
+      const ws = await open([PAGE, BAR, DOT, SQUARE]);
+      setRole(ws, 0, 'ignore');
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [SQUARE, DOT], 1: [DOT] });
+      ws.destroy();
+    });
+  });
+
   it('the ignored wall of a Colors drawing is not painted as left out', async () => {
     const ws = createSvgPrepWorkspace(container);
     const analysis = analysisOf([BAR, SQUARE]);
@@ -4984,13 +5309,13 @@ describe('the words On / Cut out / Off, and the layer colors', () => {
       ws._refs.objects
         .querySelector('.svg-prep-object[data-index="0"]')
         .getAttribute('aria-label')
-    ).toMatch(/, On$/);
+    ).toMatch(/, On\. Large$/);
     setRole(ws, 0, 'ignore');
     expect(
       ws._refs.objects
         .querySelector('.svg-prep-object[data-index="0"]')
         .getAttribute('aria-label')
-    ).toMatch(/, Off$/);
+    ).toMatch(/, Off\. Large$/);
     ws.destroy();
   });
 
@@ -5185,7 +5510,7 @@ describe('a role pressed on a chosen row is pressed for the selection', () => {
     expect(checked(0)).toBe('ignore');
     expect(checked(2)).toBe('ignore');
     expect(checked(1)).toBe('foreground');
-    expect(heard().filter((s) => s === '2 shapes set to Off.')).toHaveLength(1);
+    expect(heard()).toEqual(['2 shapes, Off. 1 shape is On.']);
     ws.destroy();
   });
 
@@ -5506,6 +5831,19 @@ describe('Undo and Redo of what a person chose', () => {
     ws.destroy();
   });
 
+  it('says a count of shapes that are On once, also when all of them changed', () => {
+    const ws = openWith(3);
+    choose(ws, 1, 'foreground');
+    ws.setSelectedIndices([0, 1, 2]);
+    choose(ws, 0, 'ignore');
+    expect(ws.undo().now).toBe('3 shapes changed. 2 shapes are On.');
+    choose(ws, 2, 'foreground');
+    choose(ws, 2, 'ignore');
+    expect(ws.undo().now).toBe('3 shapes are On.');
+    expect(ws.redo().now).toBe('3 shapes, Off. No shapes are On.');
+    ws.destroy();
+  });
+
   describe('offsets', () => {
     beforeEach(() => isEnabled.mockReturnValue(true));
     afterEach(() => isEnabled.mockReturnValue(false));
@@ -5529,6 +5867,17 @@ describe('Undo and Redo of what a person chose', () => {
       ws.redo();
       expect(ws.getOffsetOverrides()).toEqual([1.25, 0, 0]);
       expect(box(ws, 0).value).toBe('1.25');
+      ws.destroy();
+    });
+
+    it('says the offset as it is now, one by name and several by count', () => {
+      const ws = openWith(3);
+      type(ws, 0, '1.25');
+      expect(ws.undo().now).toBe('Circle 1, offset 0 mm.');
+      expect(ws.redo().now).toBe('Circle 1, offset 1.25 mm.');
+      type(ws, 1, '2');
+      ws._root.querySelector('[data-action="reset"]').click();
+      expect(ws.undo().now).toBe('2 offsets changed.');
       ws.destroy();
     });
 
@@ -5754,7 +6103,7 @@ describe('a host that follows the shapes', () => {
       expect(said).toEqual([
         ['role', heard()[0]],
         ['select', ''],
-        ['role', '3 shapes set to Cut out.'],
+        ['role', '3 shapes, Cut out. 1 shape is On.'],
       ]);
       expect(heard()).toHaveLength(2);
       ws.destroy();
@@ -5772,8 +6121,8 @@ describe('a host that follows the shapes', () => {
       setLayer(ws, 1, 2);
       ws.setSelectedIndices([0, 1]);
       setChoice(ws, 0, 'hole');
-      expect(said).toEqual(['', '2 shapes set to Cut out.']);
-      expect(heard()).toEqual(['Extra.', '2 shapes set to Cut out. Extra.']);
+      expect(said).toEqual(['', '2 shapes, Cut out. 1 shape is On.']);
+      expect(heard()).toEqual(['Extra.', '2 shapes, Cut out. 1 shape is On. Extra.']);
       ws.destroy();
     });
 
@@ -5940,14 +6289,14 @@ describe('a host that follows the shapes', () => {
   describe('may add a sentence', () => {
     const MORE = { role: 'Extra.', layer: 'Extra.', walk: 'Extra.' };
 
-    it('to a role, in one text', () => {
+    it('to a role, in one text with the count', () => {
       const { ws } = hostOf(MORE);
       const heard = listenTo(ws);
       setRole(ws, 3, 'ignore');
-      expect(heard()).toEqual(['Extra.']);
+      expect(heard()).toEqual(['Extra. 3 shapes are On.']);
       ws.setSelectedIndices([0, 1, 2]);
       setRole(ws, 1, 'ignore');
-      expect(heard()).toEqual(['Extra.', '3 shapes set to Off. Extra.']);
+      expect(heard()).toEqual(['Extra. 3 shapes are On.', '3 shapes, Off. No shapes are On. Extra.']);
       ws.destroy();
     });
 
@@ -5959,7 +6308,13 @@ describe('a host that follows the shapes', () => {
       expect(heard()).toEqual(['Extra.']);
       ws.setSelectedIndices([1, 2]);
       setChoice(ws, 1, 'ignore');
-      expect(heard()).toEqual(['Extra.', '2 shapes set to Off. Extra.']);
+      expect(heard()).toEqual(['Extra.', '2 shapes, Off. 1 shape is On. Extra.']);
+      // A layer that also turns a shape On is counted, one that only moves it is not.
+      ws.setSelectedIndices([]);
+      setLayer(ws, 2, 1);
+      expect(heard().at(-1)).toBe('Extra. 2 shapes are On.');
+      setLayer(ws, 2, 2);
+      expect(heard().at(-1)).toBe('Extra.');
       ws.destroy();
     });
 
@@ -6101,10 +6456,10 @@ describe('a host that follows the shapes', () => {
         [3, 'foreground', 'On'],
       ]);
       for (const { index, name, word } of state.shapes)
-        expect(row(ws, index).getAttribute('aria-label')).toBe(
-          `${name}, ${word}`
+        expect(row(ws, index).getAttribute('aria-label')).toMatch(
+          new RegExp(`^${name}, ${word}\\. Small, `)
         );
-      expect(state.shapes[0].name).toBe('Rectangle 1 (20×20)');
+      expect(state.shapes[0].name).toBe('Rectangle 1');
       expect(state.shapes.map(({ layer }) => layer)).toEqual([1, 1, 1, 1]);
       expect(state).toMatchObject({
         traced: false,
@@ -6256,12 +6611,12 @@ describe('a host that follows the shapes', () => {
       expect(after(() => ws.setRole([1], 'ignore'))).toEqual([['role', [1]]]);
       ws.setRole([0, 2], 'hole');
       expect(heard()).toEqual([
-        'Rectangle 2 (20×20) set to Off.',
-        '2 shapes set to Cut out.',
+        'Rectangle 2, Off. 3 shapes are On.',
+        '2 shapes, Cut out. 1 shape is On.',
       ]);
       expect(ws.undo().label).toBe('2 shapes set to Cut out');
       told.length = 0;
-      expect(ws.undo().label).toBe('Rectangle 2 (20×20) set to Off');
+      expect(ws.undo().label).toBe('Rectangle 2 set to Off');
       expect(shapeOf(ws, 1).role).toBe('foreground');
       expect(told).toContainEqual(['rows', []]);
       ws.destroy();

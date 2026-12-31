@@ -78,12 +78,13 @@ Design menu) it is the whole screen.
 
 | Key | Action |
 |-----|--------|
-| `Tab` / `Shift+Tab` | Move between the toolbar, the picture's controls, the rows and their buttons |
+| `Tab` / `Shift+Tab` | Move between the toolbar, the picture's controls and the shapes list. The list is entered once: at a row, then that row's buttons, then out |
+| `Up` / `Down`, `Home` / `End` | On a row of the shapes list, go to the row before or after it, or to the first or last |
 | `Arrow keys` | Switch between On / Cut out / Off within a row's role group (On / Off where the drawing is one compound path) |
 | `Ctrl+A` (`Cmd+A`) | Choose every shape, with the list focused |
 | `Delete` / `Backspace` | Turn the chosen shapes off |
 | `Ctrl`-click / `Cmd`-click, `Shift`-click | Add a row or a shape to the choice, or take a range |
-| `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes set to Off.") |
+| `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes, Off. 4 shapes are On.") |
 | `+` / `-` | Zoom the picture in and out; **Fit**, **+** and **-** under the picture do the same |
 | `Escape` | Shut the innermost thing that is open: a row's **More** menu, then the crop view, then the editor |
 
@@ -94,17 +95,27 @@ when the view opens and returns to **Crop** when it closes.
 #### Screen Reader Behavior
 
 - The editor is a labeled `region` landmark named "Drawing editor"; the
-  shapes panel's list is named "Shapes" and each row is named by its shape
-  and its role in the word the control uses (for example "Shape 3, On")
+  shapes panel's list is named "Shapes" and each row is named by its shape,
+  its role in the word the control uses, how large it is beside the whole
+  drawing and where (for example "Shape 3, On. Small, top left"). A shape
+  that the drawing itself names keeps that name, without size and place
 - A row's **More** button says which row it belongs to, and Escape shuts the
   menu without leaving the editor
-- Choosing rows is said as a sentence, once per change ("3 of 7 shapes
-  selected.", "All 7 shapes selected.", "Nothing selected."), and **Remove
-  from list** carries the count in its own name
+- `Tab` enters the shapes list at the row you were on last, or the shape you
+  chose or came to on the picture. Before that it is the first shape that is On
+- Choosing rows is said as a sentence, once per change ("Shape 4 selected.",
+  "3 of 7 shapes selected.", "All 7 shapes selected.", "Nothing selected."),
+  and **Remove from list** carries the count in its own name
+- A change says once how things are after it: `Delete` says "Shape 4, Off. 5
+  shapes are On.", and Undo says "Undone. Shape 4, On. 6 shapes are On." A
+  role button says itself, and "5 shapes are On." follows it
+- An arrow key on the picture says the shape it comes to, or "No shape that
+  way."
 - The result combines by itself after a change; the sentence under the
   picture says how many shapes and about how long ("Combining 146 shapes,
-  about 2 seconds. Apply is ready when they are combined."), and "Preview
-  ready." follows once
+  about 2 seconds. Apply is ready when they are combined."). "Preview
+  updated." follows when the wait was longer than 2 seconds, or when the
+  change left the count of shapes as it was
 - Shapes too thin to print are counted in a status region above the list
   ("33 shapes are thinner than 0.5 mm at 12 mm wide and may not print."), and
   each such row is described as "too thin to print" or "too small to trace
@@ -371,8 +382,8 @@ status bar. When a part is open, a jump lands on its first control after its
 own open and close button, so the Customizer starts at its first action.
 
 The D-pad sends the arrow keys to a control that uses them: a slider, a
-list, radio buttons, a menu, tabs, a text field, the code editor or the 3D
-view. On a control that does nothing with arrow keys (a button, a group
+list, a row of the shapes list, radio buttons, a menu, tabs, a text field, the
+code editor or the 3D view. On a control that does nothing with arrow keys (a button, a group
 header, a link or a checkbox), Up and Down step to the previous or next
 control in the same part instead. A control the controller moves to is
 scrolled into view, clear of the Customizer's title.

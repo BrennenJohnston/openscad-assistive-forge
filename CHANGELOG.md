@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- In the drawing editor each shape says how large it is and where, as "Shape 6,
+  On. Small, bottom", in place of the numbers of its file.
+- The drawing editor says a change once, and how things are after it: "Shape 4,
+  Off. 5 shapes are On.", also after Undo. An arrow key on the picture says when
+  there is no shape that way.
+- Tab enters the drawing editor's list of shapes once, at a shape that is On, and
+  Up and Down go from shape to shape. Seven shapes took 21 presses of Tab.
+
 ## [5.14.0] - 2026-12-24
 
 ### Added

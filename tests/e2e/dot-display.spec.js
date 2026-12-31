@@ -86,7 +86,7 @@ async function openDoor(page, address = FLAG) {
   // What it says of a drawing that has just opened. Either can be the last, and the
   // first of them is in the editor's status line before that.
   await said(page, '#srAnnouncer', 'bird-drawing.svg opened for editing, 7 shapes.');
-  await said(page, 'div.sr-only', 'Preview updated: 6 on, 0 cut out.');
+  await said(page, 'div.sr-only', '6 shapes are On.');
 }
 
 /** A setting of the Customizer, with the groups around it open. */
@@ -277,7 +277,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await openDoor(page);
       shapes = await outlines(page, kind, { withPage: true });
       await row(page, PAGE).getByRole('radio', { name: 'Cut out' }).check();
-      await said(page, 'div.sr-only', 'Preview updated: 6 on, 1 cut out.');
+      await said(page, 'div.sr-only', 'Preview updated.');
       expect(asked, 'the code of the display waits until its section opens').toEqual([]);
       await expectHeard(page, () => connect(page, name), [
         `Connecting to the ${name}.`,
@@ -294,7 +294,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await atRest(display, kind);
       await display.forget();
       await expectHeard(page, () => row(page, FEATHER).focus(), []);
-      await expectOnLine(display, kind, 'Path 4, On.');
+      await expectOnLine(display, kind, 'Shape 4, On.');
       await page.waitForTimeout(5000);
       // The line of a Monarch is pins as well, so its picture comes again with that.
       for (const { pins } of await display.pictures()) expect(pins).toEqual(whole);
@@ -303,12 +303,12 @@ for (const kind of [DOT_PAD, MONARCH]) {
 
     await test.step('one button shows that shape by itself, and all of them again', async () => {
       const only = control(page, ONLY);
-      await expectHeard(page, () => only.click(), ['Only Path 4.']);
+      await expectHeard(page, () => only.click(), ['Only Shape 4.']);
       await expect(only).toHaveAttribute('aria-pressed', 'true');
       await expect
         .poll(async () => against(await display.pins(), shapes, [FEATHER]), { timeout: 15000 })
         .toEqual(JUST_THESE);
-      await expectOnLine(display, kind, 'Only Path 4.');
+      await expectOnLine(display, kind, 'Only Shape 4.');
       await expectHeard(page, () => only.click(), ['All 7 shapes.']);
       await expect(only).toHaveAttribute('aria-pressed', 'false');
       await expect.poll(display.pins, { timeout: 15000 }).toEqual(whole);
@@ -317,7 +317,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await test.step('turned Off it goes down and stays down, and Undo brings it back', async () => {
       await row(page, FEATHER).focus();
       await page.keyboard.press('Tab');
-      await expectHeard(page, () => page.keyboard.press('ArrowLeft'), ['Preview updated: 5 on, 1 cut out.']);
+      await expectHeard(page, () => page.keyboard.press('ArrowLeft'), ['5 shapes are On.']);
       await expect
         .poll(async () => against(await display.pins(), shapes, ALL).notUp, { timeout: 15000 })
         .toEqual([FEATHER]);
@@ -325,13 +325,11 @@ for (const kind of [DOT_PAD, MONARCH]) {
       await display.forget();
       await atRest(display, kind);
       for (const { pins } of await display.pictures()) expect(pins).toEqual(without);
-      await expectOnLine(display, kind, 'Path 4, Off.');
-      await expectHeard(page, () => page.keyboard.press('Control+z'), [
-        'Undone: Path 4 set to Off.',
-        'Preview updated: 6 on, 1 cut out.',
-      ]);
+      await expectOnLine(display, kind, 'Shape 4, Off.');
+      const undone = 'Undone. Shape 4, On. 6 shapes are On.';
+      await expectHeard(page, () => page.keyboard.press('Control+z'), [undone]);
       await expect.poll(display.pins, { timeout: 15000 }).toEqual(whole);
-      await expectOnLine(display, kind, 'Undone: Path 4 set to Off.');
+      await expectOnLine(display, kind, undone);
     });
 
     await test.step('a link that breaks is made again, with the same shapes', async () => {
@@ -370,7 +368,7 @@ test('an editor that closes leaves every pin down, and the next drawing comes up
 
   // A walk through the picture goes to the shape that it names.
   await page.locator('.svg-prep-result-pane:visible').focus();
-  await expectHeard(page, () => page.keyboard.press('End'), ['Path 7, On.']);
+  await expectHeard(page, () => page.keyboard.press('End'), ['Shape 7, On. Small, left.']);
   await control(page, ONLY).click();
   await expect.poll(() => upNow([6]), { timeout: 15000 }).toEqual(JUST_THESE);
 
@@ -418,7 +416,7 @@ test('a charm keeps its shapes on the pins while the Customizer changes, and its
     await page.locator('#resetAllBtn').click();
     await page.getByRole('button', { name: 'Reset', exact: true }).last().click();
     await page.setInputFiles('#param-design_file', TWO_PAPERS);
-    await said(page, 'div.sr-only', 'Preview updated: 2 on, 2 cut out.');
+    await said(page, 'div.sr-only', '2 shapes are On.');
     await expect(section(page)).toHaveAttribute('open', '');
     const next = await outlines(page, MONARCH, { withPage: true });
     await expect
@@ -547,9 +545,9 @@ for (const kind of [DOT_PAD, MONARCH]) {
     const only = control(page, ONLY);
     const WHOLE = 'The whole drawing.';
     /** What a key brings is heard, and stands on the line of braille as well. */
-    const press = async (dots, sentences) => {
+    const press = async (dots, sentences, onLine = sentences[0]) => {
       await expectHeard(page, () => display.press(dots), sentences);
-      await expectOnLine(display, kind, sentences[0]);
+      await expectOnLine(display, kind, onLine);
     };
     // One key for each of these on a Dot Pad, by the dots its keys stand for.
     const { NEXT, BEFORE, OFF, ALONE, CLOSER, RIGHT } =
@@ -559,18 +557,19 @@ for (const kind of [DOT_PAD, MONARCH]) {
 
     // Letters are pressed as on a braille keyboard: u 1 3 6, w 2 4 5 6, z 1 3 5 6, and so on.
     // The first press begins at the first row, which is the page behind the bird.
-    await press(NEXT, ['Rectangle 1 (600×450), Off.']);
-    await press(NEXT, ['Path 2, On.']);
-    await press(NEXT, ['Circle 3 (r=16), On.']);
-    await press(BEFORE, ['Path 2, On.']);
-    await press(OFF, ['Path 2 set to Off.', 'Preview updated: 5 on, 0 cut out.']);
+    // The line leaves out how large a shape is and where: the pins have that.
+    await press(NEXT, ['Rectangle 1, Off. Large.'], 'Rectangle 1, Off.');
+    await press(NEXT, ['Shape 2, On. Large.'], 'Shape 2, On.');
+    await press(NEXT, ['Circle 3, On. Small, top.'], 'Circle 3, On.');
+    await press(BEFORE, ['Shape 2, On. Large.'], 'Shape 2, On.');
+    await press(OFF, ['Shape 2, Off. 5 shapes are On.']);
     await expect(row(page, 1).getByRole('radio', { name: 'Off' })).toBeChecked();
-    await press('1356', ['Undone: Path 2 set to Off.', 'Preview updated: 6 on, 0 cut out.']);
+    await press('1356', ['Undone. Shape 2, On. 6 shapes are On.']);
     await expect(row(page, 1).getByRole('radio', { name: 'On', exact: true })).toBeChecked();
-    await press('2456', [`Path 2, On. Height: All shapes. ${WHOLE}`]);
+    await press('2456', [`Shape 2, On. Height: All shapes. ${WHOLE}`]);
     await press('136', ['Solid parts. 6 shapes.']);
     await press('145', ['All shapes. 6 shapes.']);
-    await press(ALONE, ['Only Path 2.']);
+    await press(ALONE, ['Only Shape 2.']);
     await expect(only).toHaveAttribute('aria-pressed', 'true');
     await press(ALONE, ['All 6 shapes.']);
     await expect(only).toHaveAttribute('aria-pressed', 'false');
@@ -588,7 +587,7 @@ for (const kind of [DOT_PAD, MONARCH]) {
     await press('124', [WHOLE]);
 
     // A sentence that is longer than the line goes on, part by part, and then begins again.
-    const here = `Path 2, On. Height: All shapes. ${WHOLE}`;
+    const here = `Shape 2, On. Height: All shapes. ${WHOLE}`;
     await press('2456', [here]);
     await atRest(display, kind, kind.moves + 500);
     await display.forget();
@@ -716,23 +715,23 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   expect(around(ground).filter((pin) => taken.includes(String(pin)))).toEqual([]);
   const tap = (pin) => () => display.finger([pin], 100);
 
-  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
-  await expectOnLine(display, MONARCH, 'Circle 3 (r=16), On.');
+  await expectHeard(page, tap(eye), ['Circle 3, On. Small, top.']);
+  await expectOnLine(display, MONARCH, 'Circle 3, On.');
   const lines = await outlines(page, MONARCH);
   /** By itself, that shape is the only one that a finger can find. */
   const expectAlone = (index) =>
     expect
       .poll(async () => against(await display.pins(), lines, [index]), { timeout: 20000 })
       .toEqual(JUST_THESE);
-  await expectHeard(page, () => control(page, ONLY).click(), ['Only Circle 3 (r=16).']);
+  await expectHeard(page, () => control(page, ONLY).click(), ['Only Circle 3.']);
   await expectAlone(EYE);
   await expectHeard(page, tap(shapes[FEATHER][0]), ['No shape there.']);
 
   // Of the same words a screen reader hears only those that come after an empty line.
-  await expectHeard(page, tap(eye), ['Circle 3 (r=16), On.']);
+  await expectHeard(page, tap(eye), ['Circle 3, On. Small, top.']);
   const texts = await statusTexts(page);
   await tap(eye)();
-  await expect.poll(() => texts.jsonValue(), { timeout: 20000 }).toEqual(['', 'Circle 3 (r=16), On.']);
+  await expect.poll(() => texts.jsonValue(), { timeout: 20000 }).toEqual(['', 'Circle 3, On. Small, top.']);
   await expectHeard(page, () => control(page, ONLY).click(), ['All 6 shapes.']);
   await atRest(display, MONARCH);
 
@@ -746,15 +745,15 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   // The page behind the bird is Off and takes no room. A person who goes to it can feel
   // all of it by itself, and find it with a finger.
   await row(page, PAGE).focus();
-  await expectHeard(page, () => control(page, ONLY).click(), ['Only Rectangle 1 (600×450), Off.']);
+  await expectHeard(page, () => control(page, ONLY).click(), ['Only Rectangle 1, Off.']);
   await control(page, 'Go to the shape').click();
-  await said(page, 'p.drawing-editor-status', 'Moved to show Rectangle 1 (600×450). The whole drawing.');
+  await said(page, 'p.drawing-editor-status', 'Moved to show Rectangle 1. The whole drawing.');
   const far = await outlines(page, MONARCH, { withPage: true });
   await expect
     .poll(async () => against(await display.pins(), far, [PAGE]), { timeout: 20000 })
     .toEqual(JUST_THESE);
   await quiet(page);
-  await expectHeard(page, tap(far[PAGE][0]), ['Rectangle 1 (600×450), Off.']);
+  await expectHeard(page, tap(far[PAGE][0]), ['Rectangle 1, Off. Large.']);
   await expectHeard(page, () => control(page, ONLY).click(), ['All 6 shapes.']);
 
   // With the page behind the bird there is a shape round the eye, and the inner one is meant.
@@ -762,7 +761,7 @@ test('a finger that presses a shape on the pins goes to it, and one that reads g
   await quiet(page);
   await atRest(display, MONARCH);
   const [farEye] = (await outlines(page, MONARCH, { isFilled: true, withPage: true }))[EYE];
-  await expectHeard(page, tap([farEye[0], farEye[1] + 6]), ['Rectangle 1 (600×450), On.']);
+  await expectHeard(page, tap([farEye[0], farEye[1] + 6]), ['Rectangle 1, On. Large.']);
   // The keyboard comes along from the row of the page, and says the name by that.
   await expectHeard(page, tap(farEye), []);
   await expect(row(page, EYE).getByRole('radio', { name: 'On', exact: true })).toBeFocused();

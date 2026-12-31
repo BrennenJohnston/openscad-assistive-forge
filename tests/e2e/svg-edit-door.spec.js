@@ -263,7 +263,7 @@ test.describe('The drawing editor door', () => {
     await expect(rows.first()).toHaveAttribute(
       'aria-label',
       // The name reads the word a sighted person reads, here On.
-      /Shape 1, On/
+      /^Shape 1, On\. (Large|(Medium|Small), [a-z ]+)$/
     )
 
     // With no model behind the editor, Apply and Keep original would have
@@ -277,17 +277,20 @@ test.describe('The drawing editor door', () => {
       label: 'the first shape',
     })
     for (let i = 1; i < rowCount; i++) {
+      // Back to the row, down to the next one, and on to its radio group.
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('ArrowDown')
       await tabUntil(
         page,
         (s) => s?.type === 'radio' && s?.row === String(i),
-        { max: 6, label: `shape ${i + 1}` }
+        { max: 1, label: `shape ${i + 1}` }
       )
       // A radio group moves AND selects on arrow. Compound mode offers two:
       // Include -> Exclude, so one press is the whole distance.
       await page.keyboard.press('ArrowRight')
       await expect(
         page.locator(`.svg-prep-object[data-index="${i}"]`)
-      ).toHaveAttribute('aria-label', /Off$/)
+      ).toHaveAttribute('aria-label', /, Off\. /)
     }
 
     // The combine follows the last change once it settles, and Save
@@ -358,7 +361,7 @@ test.describe('The drawing editor door', () => {
     // Element mode names a row for what the element IS, not by position.
     expect(firstLabel).not.toMatch(/^Shape \d/)
     // The word, not the value: the accessible name says the visible word.
-    expect(firstLabel).toMatch(/(On|Cut out|Off)$/)
+    expect(firstLabel).toMatch(/, (On|Cut out|Off)\. /)
 
     // And it offers the full role choice, which compound mode cannot. Read off
     // the radios themselves: a fallback here would be a test that cannot fail.
@@ -719,6 +722,45 @@ test.describe('The drawing editor door', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('.svg-prep-object')).toHaveCount(300)
     await expect(undo).toBeDisabled()
+  })
+
+  test('Tab enters the shapes list once, at a shape that is On, and goes past it in three presses', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await openApp(page)
+    await openEditorByKeyboard(page, BIRD_SVG)
+    const here = () =>
+      page.evaluate(() => {
+        const el = document.activeElement
+        const row = el.closest('.svg-prep-object')
+        return {
+          row: row ? Number(row.dataset.index) : null,
+          isRow: el === row,
+          ring: el === row ? getComputedStyle(el).outlineStyle : null,
+        }
+      })
+    let state = await here()
+    for (let i = 0; i < 40 && state.row === null; i++) {
+      await page.keyboard.press('Tab')
+      state = await here()
+    }
+    // The first row is the page behind the bird, which is Off.
+    expect(state).toEqual({ row: 1, isRow: true, ring: 'solid' })
+
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    expect(await here()).toEqual({ row: 3, isRow: true, ring: 'solid' })
+    for (const press of [1, 2, 3]) {
+      await page.keyboard.press('Tab')
+      expect((await here()).row, `press ${press}`).toBe(press < 3 ? 3 : null)
+    }
+    // Back again: to the same shape, not to the top of the list.
+    for (const press of [1, 2, 3]) {
+      await page.keyboard.press('Shift+Tab')
+      expect((await here()).row, `back ${press}`).toBe(3)
+    }
+    expect((await here()).isRow).toBe(true)
   })
 
   test('a single row delete is reachable and reversible by keyboard', async ({
@@ -1453,7 +1495,7 @@ test.describe('choosing rows', () => {
     // The editor speaks its first preview in the same region once it is
     // drawn; waiting for it means the sentence read below is the choice's.
     const said = page.locator('.svg-prep-workspace .sr-only[aria-live]').first()
-    await expect(said).toContainText('Preview updated', { timeout: 60000 })
+    await expect(said).toContainText('6 shapes are On.', { timeout: 60000 })
     await row(page, 3).focus()
     await page.keyboard.press('Space')
     await expect(chosen(page)).toHaveCount(1)
@@ -1462,7 +1504,7 @@ test.describe('choosing rows', () => {
     // belongs to options and grid rows, and an option may not hold the radios
     // and the button this row holds. Rather than change what the whole list
     // reads as, the change is announced and counted where the actions are.
-    await expect(said).toContainText(/1 of 7 shapes selected/)
+    await expect(said).toContainText('Shape 4 selected.')
   })
 
   test('a press on a control in the row is not a press on the row', async ({
@@ -1770,11 +1812,13 @@ test.describe('the list can point at the picture', () => {
   })
 
   test('a keyboard gets the same pointing as a mouse', async ({ page }) => {
-    // The list is walked by Tab in this editor, and somebody who never touches
-    // a mouse needs the drawing to answer the same way.
+    // The list is walked by the arrow keys in this editor, and somebody who
+    // never touches a mouse needs the drawing to answer the same way.
     test.setTimeout(180000)
     await openBird(page)
-    await page.locator('.svg-prep-object').nth(2).focus()
+    await page.locator('.svg-prep-object').nth(1).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('.svg-prep-object').nth(2)).toBeFocused()
     const drawn = await marks(page)
     expect(
       drawn.some((area) => area > 0),
@@ -1802,7 +1846,7 @@ test.describe('the shapes row', () => {
   // The row is a color tag, a name, a role control with the words on it,
   // and one More menu holding offset, Layer and Delete. That buys the name
   // its room: at 1280 the name has 210 px, which is the whole of "Rectangle
-  // 1 (600x450)" rather than six characters of it.
+  // 1" rather than six characters of it.
 
   async function openRows(page, width) {
     await page.setViewportSize({ width, height: 900 })
@@ -1845,7 +1889,7 @@ test.describe('the shapes row', () => {
   test('at 1280 the whole row is one line', async ({ page }) => {
     // This is the width the name gain is FOR: the role control went from
     // 199 px to 138 and the offset box and Delete left the line, so
-    // "Rectangle 1 (600x450)" reads as itself rather than as six characters
+    // "Rectangle 1" reads as itself rather than as six characters
     // and an ellipsis.
     test.setTimeout(180000)
     await openRows(page, 1280)
@@ -1878,9 +1922,36 @@ test.describe('the shapes row', () => {
     test.setTimeout(180000)
     await openRows(page, 1280)
     const name = page.locator('.svg-prep-object-name').first()
-    await expect(name).toHaveText('Rectangle 1 (600×450)')
+    await expect(name).toHaveText('Rectangle 1')
     const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
     expect(cut, 'the name is still being cut off').toBe(false)
+  })
+
+  test('on the smallest phone, sideways, no name loses its number', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await openRows(page, 1280)
+    await page.setViewportSize({ width: 667, height: 375 })
+    const names = page.locator('.svg-prep-object-name')
+    await expect(names).toHaveText([
+      'Rectangle 1',
+      'Shape 2',
+      'Circle 3',
+      'Shape 4',
+      'Shape 5',
+      'Shape 6',
+      'Shape 7',
+    ])
+    await expect
+      .poll(() =>
+        names.evaluateAll((all) =>
+          all
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.textContent)
+        )
+      )
+      .toEqual([])
   })
 
   test('the role control says the same three words to everybody', async ({
@@ -1900,9 +1971,12 @@ test.describe('the shapes row', () => {
     // And the row's own accessible name reads the word on screen, so a
     // screen reader and an eye get the same answer to "what is this shape".
     // The rectangle is the bird's paper, and it starts Off.
-    await expect(row).toHaveAttribute('aria-label', /Rectangle 1.*Off/)
+    await expect(row).toHaveAttribute('aria-label', 'Rectangle 1, Off. Large')
     await row.getByRole('radio', { name: 'Cut out' }).check()
-    await expect(row).toHaveAttribute('aria-label', /Rectangle 1.*Cut out/)
+    await expect(row).toHaveAttribute(
+      'aria-label',
+      'Rectangle 1, Cut out. Large'
+    )
   })
 
   test('More holds what left the line, and gives the row back', async ({

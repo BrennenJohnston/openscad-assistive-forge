@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createOneStopList } from '../../src/js/one-stop-list.js';
 import {
   createGamepadNavigator,
   focusOrder,
@@ -507,6 +508,27 @@ describe('the D-pad where arrow keys mean nothing', () => {
     nav.arrow('up');
     expect(keys).toEqual(['ArrowDown', 'ArrowUp']);
     expect(document.activeElement).toBe(target);
+  });
+
+  it('Up and Down go from row to row of the shapes list, and step on from a button in a row', () => {
+    const panel = document.getElementById('paramPanel');
+    panel.insertAdjacentHTML(
+      'afterbegin',
+      `<div id="probe">${'<div class="svg-prep-object"><button>More</button></div>'.repeat(3)}</div>`
+    );
+    const list = document.getElementById('probe');
+    createOneStopList(list, { rowSelector: '.svg-prep-object' }).restart();
+    const rows = [...list.children];
+    rows[0].focus();
+    const nav = createGamepadNavigator();
+    nav.arrow('down');
+    nav.arrow('down');
+    expect(document.activeElement).toBe(rows[2]);
+    nav.arrow('up');
+    expect(document.activeElement).toBe(rows[1]);
+    rows[1].firstElementChild.focus();
+    nav.arrow('up');
+    expect(document.activeElement).toBe(rows[1]);
   });
 
   it('a control the step lands under a sticky header is scrolled clear of it', () => {

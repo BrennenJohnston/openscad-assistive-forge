@@ -896,9 +896,10 @@ export function createFollower({
         // Where a move went is no news to a person who has gone on.
         moved = null;
       }
-      // Several are counted, and one is named as well.
+      // One is named in what is said, and several are counted. With none, the person
+      // is still on a shape.
       if (reason === 'select' && said)
-        unwritten = { said, isNamed: rows.length < 2 };
+        unwritten = { said, isNamed: rows.length === 0 };
       // A person who selects several shapes comes to all of them. Their own may have
       // another number by now, so it is looked up.
       const isSet =

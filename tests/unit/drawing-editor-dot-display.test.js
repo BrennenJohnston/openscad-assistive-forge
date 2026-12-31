@@ -155,7 +155,7 @@ describe('the code of the display', () => {
     expect(status()).toBe('Dot Pad connected.');
   });
 
-  it('takes back a change with the Undo of this editor, which says what it was', async () => {
+  it('takes back a change with the Undo of this editor, which says how things are', async () => {
     await loadPage();
     openOn(make());
     await openSection();
@@ -165,7 +165,7 @@ describe('the code of the display', () => {
     expect(roles()).toEqual(['foreground', 'ignore', 'foreground']);
     undo();
     expect(roles()).toEqual(['foreground', 'foreground', 'foreground']);
-    expect(status()).toMatch(/^Undone: .+ set to Off\.$/);
+    expect(status()).toMatch(/^Undone\. .+, On\. 3 shapes are On\.$/);
     undo();
     expect(status()).toBe('Nothing to undo.');
   });
@@ -416,12 +416,12 @@ describe('the pins have the shapes of an editor', () => {
     const press = (name, more) => surface.querySelectorAll('.svg-prep-object')[1].dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more }));
     const heard = () => panel.heard.splice(0);
     press('Delete');
-    expect(list.textContent).toMatch(/ set to Off\.$/);
+    expect(list.textContent).toMatch(/, Off\. 2 shapes are On\.$/);
     expect(heard()).toEqual([list.textContent]);
     for (const [words, more] of [
-      [/^Undone: .+ set to Off\.$/, {}],
+      [/^Undone\. .+, On\. 3 shapes are On\.$/, {}],
       ['Nothing to undo.', {}],
-      [/^Redone: .+ set to Off\.$/, { shiftKey: true }],
+      [/^Redone\. .+, Off\. 2 shapes are On\.$/, { shiftKey: true }],
       ['Nothing to redo.', { shiftKey: true }],
     ]) {
       press('z', { ctrlKey: true, ...more });
@@ -439,6 +439,15 @@ describe('the pins have the shapes of an editor', () => {
     panel.answer = null;
     walk('End');
     expect(status()).toBe(`${[...surface.querySelectorAll('.svg-prep-object')].at(-1).getAttribute('aria-label')}.`);
+  });
+
+  it.each([true, false])('and says when there is no shape that way, with a display connected: %s', async (there) => {
+    isConnected = there;
+    const pane = surface.querySelector('.svg-prep-result-pane');
+    const walk = (key) => pane.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    walk('Home');
+    for (let i = 0; i < 5; i++) walk('ArrowRight');
+    await vi.waitFor(() => expect(status()).toBe('No shape that way.'));
   });
 });
 

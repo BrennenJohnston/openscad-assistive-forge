@@ -3383,7 +3383,7 @@ describe('the keys of a display', () => {
         ['setRole', [1], CUT, { announce: false }],
       ]);
       expect(at.list.rows.map(({ role }) => role)).toEqual([ON, CUT, ON]);
-      expect(at.said).toEqual(['3 shapes set to On or Cut out, as before.']);
+      expect(at.said).toEqual(['3 shapes, On or Cut out, as before.']);
     });
 
     it('leaves out what is not in the picture, and says it when there is no shape', async () => {
@@ -3762,9 +3762,9 @@ describe('the line of braille', () => {
       const prepare = (list) => list.rows.push({ key: {}, role: ON, layer: 1, pathData: square(1) });
       const at = await atLine({ prepare });
       at.list.rows[1].role = OFF;
-      expect(at.tell('role', [1], 'Square 2 set to Off.')).toBe(WORDS.stillRaised);
+      expect(at.tell('role', [1], 'Square 2, Off. 3 shapes are On.')).toBe(WORDS.stillRaised);
       await run(200);
-      expect(at.line()).toBe(`Square 2 set to Off. ${WORDS.stillRaised}`);
+      expect(at.line()).toBe(`Square 2, Off. 3 shapes are On. ${WORDS.stillRaised}`);
       expect(at.said).toEqual([]);
     });
 
@@ -3784,18 +3784,20 @@ describe('the line of braille', () => {
       expect(at.line()).toBe(`Square 2, ${CUT}.`);
     });
 
-    it('of several shapes that are selected, and of one with its name', async () => {
+    it('of shapes that are selected, where one has its name once', async () => {
       const at = await atLine({ row: 0 });
       const select = async (...rows) => {
         at.list.selected = rows;
-        at.tell('select', rows, `${rows.length} of 3 shapes selected.`);
+        const words = ['Nothing', `Square ${rows[0] + 1}`][rows.length] ?? `${rows.length} of 3 shapes`;
+        at.tell('select', rows, `${words} selected.`);
         await run(200);
         return at.line();
       };
       expect(await select(0, 1)).toBe('2 of 3 shapes selected.');
       at.list.selected = [];
       at.come(2);
-      expect(await select(2)).toBe(`Square 3, ${ON}. 1 of 3 shapes selected.`);
+      expect(await select(2)).toBe('Square 3 selected.');
+      expect(await select()).toBe(`Square 3, ${ON}. Nothing selected.`);
       // One that nobody has asked for is no message.
       at.press('redraw');
       at.tell('select', [2], '');
@@ -3807,9 +3809,9 @@ describe('the line of braille', () => {
       const at = await atLine();
       at.list.rows[1].role = OFF;
       at.tell('rows', []);
-      at.follower.onSaid('Undone: Square 2 set to On.');
+      at.follower.onSaid('Undone. Square 2, Off. 2 shapes are On.');
       await run(1000);
-      expect(at.line()).toBe('Undone: Square 2 set to On.');
+      expect(at.line()).toBe('Undone. Square 2, Off. 2 shapes are On.');
       expect(at.said).toEqual([]);
       // Nothing has come of it, and it is told all the same.
       at.follower.onSaid('Nothing to undo.');
