@@ -4842,6 +4842,92 @@ describe('the shapes you left out, and a view you can steer', () => {
     ws.destroy();
   });
 
+  describe('the hatch of a shape that is Off, where other shapes lie over it', () => {
+    const PAGE = 'M0,0h200v100h-200z';
+    const DOT = 'M30,15h10v10h-10z';
+    const AWAY = 'M170,70h10v10h-10z';
+    const open = async (paths) => {
+      const ws = createSvgPrepWorkspace(container);
+      ws.open(SVG, analysisOf(paths));
+      await ws.whenReady();
+      return ws;
+    };
+    // The outlines that the hatch of a shape keeps clear of, by the shape's row.
+    const clearOf = (ws) => {
+      const pane = ws._root.querySelector('.svg-prep-result-pane');
+      const off = pane.querySelectorAll('.svg-prep-standin-path--ignore');
+      return Object.fromEntries(
+        [...off].map((p) => {
+          const id = /^url\(#(.+)\)$/.exec(p.getAttribute('mask') || '')?.[1];
+          const masks = id ? pane.querySelectorAll(`mask[id="${id}"]`) : [];
+          expect(masks).toHaveLength(id ? 1 : 0);
+          const paths = id ? [...masks[0].querySelectorAll('path')] : [];
+          return [p.dataset.index, paths.map((q) => q.getAttribute('d')).sort()];
+        })
+      );
+    };
+
+    it('keeps the hatch of the page off the shapes that are On or Cut out', async () => {
+      const ws = await open([PAGE, BAR, SQUARE]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      setRole(ws, 2, 'hole');
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      // The finished picture is another one, built from the same shapes.
+      await ws.whenCombined();
+      expect(ws._root.querySelector('svg.svg-prep-standin')).toBeNull();
+      expect(clearOf(ws)).toEqual({ 0: [BAR, SQUARE] });
+      // A shape that is Off as well wears its own hatch over that of the page.
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [SQUARE], 1: [] });
+      ws.destroy();
+    });
+
+    it('still shows a shape that is Off on top of one that is On', async () => {
+      const ws = await open([BAR, DOT]);
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 1: [] });
+      setRole(ws, 0, 'ignore');
+      setRole(ws, 1, 'foreground');
+      expect(clearOf(ws)).toEqual({ 0: [DOT] });
+      ws.destroy();
+    });
+
+    it('leaves out a shape that does not reach the one that is Off', async () => {
+      const ws = await open([BAR, DOT, AWAY]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [DOT] });
+      ws.destroy();
+    });
+
+    it('goes by the real size of the shapes, wherever the page begins', async () => {
+      const farPage = 'M500,500h200v100h-200z';
+      const wide = 'M505,505L695,505L695,595L505,595Z';
+      const frame = 'M500,500H700V600H500ZM510,510V590H690V510Z';
+      const ws = await open([farPage, wide, frame]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [frame, wide] });
+      ws.destroy();
+    });
+
+    it('paints on when an outline cannot be read to its end', async () => {
+      const ws = await open([PAGE, 'garbage', BAR]);
+      setRole(ws, 0, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR] });
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [BAR], 1: [] });
+      ws.destroy();
+    });
+
+    it('gives each shape that is Off a clearing of its own', async () => {
+      const ws = await open([PAGE, BAR, DOT, SQUARE]);
+      setRole(ws, 0, 'ignore');
+      setRole(ws, 1, 'ignore');
+      expect(clearOf(ws)).toEqual({ 0: [SQUARE, DOT], 1: [DOT] });
+      ws.destroy();
+    });
+  });
+
   it('the ignored wall of a Colors drawing is not painted as left out', async () => {
     const ws = createSvgPrepWorkspace(container);
     const analysis = analysisOf([BAR, SQUARE]);
