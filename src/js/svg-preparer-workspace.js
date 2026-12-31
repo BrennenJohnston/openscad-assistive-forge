@@ -1268,6 +1268,9 @@ function markAsPicture(svgEl, label) {
  */
 export const COMBINE_SETTLE_MS = 350;
 
+/** A preview that took longer than this says that it is there. */
+const LONG_WAIT_MS = 2000;
+
 export function createSvgPrepWorkspace(containerEl) {
   const { root, refs } = buildWorkspaceDom();
   containerEl.appendChild(refs.backdrop);
@@ -1283,6 +1286,12 @@ export function createSvgPrepWorkspace(containerEl) {
   let openedAsLeft = null;
   /** The region's write count when the preview now on its way was asked for. */
   let previewAskedAt = 0;
+  // What the finished preview still has to say: nothing when the change that
+  // asked for it said how things are, unless the wait was long.
+  let previewTold = false;
+  let previewAskedTime = 0;
+  // The count of shapes that are On, as it was last said.
+  let saidOnCount = null;
   let roles = [];
   let offsets = [];
   let currentSvgString = null;
@@ -2123,10 +2132,38 @@ export function createSvgPrepWorkspace(containerEl) {
    * that sentence belongs to the ask, and only a later one is newer.
    */
   function notePreviewAsked() {
-    previewAskedAt = liveWritesNow();
+    const asked = liveWritesNow();
+    previewAskedAt = asked;
+    previewAskedTime = performance.now();
+    previewTold = false;
     queueMicrotask(() => {
       previewAskedAt = liveWritesNow();
+      if (previewAskedAt !== asked) previewTold = true;
     });
+  }
+
+  /** How many shapes are On, in the words every change says it in. */
+  function onCountSentence() {
+    const n = roles.filter(
+      (role, i) => role === 'foreground' && liveElements[i].pathData
+    ).length;
+    saidOnCount = n === 1 ? '1 shape is On.' : `${n || 'No'} shapes are On.`;
+    return saidOnCount;
+  }
+
+  /**
+   * What the finished preview says. A change that said how things are has
+   * told it all, and a second message would talk over the reading of the
+   * first; a radio or a menu says only itself, so the count follows here. A
+   * change that leaves the count as it was, and one with a long wait, say
+   * that the preview is there.
+   */
+  function previewLandedSentence() {
+    const before = saidOnCount;
+    const long = performance.now() - previewAskedTime > LONG_WAIT_MS;
+    if (previewTold) return long ? 'Preview updated.' : '';
+    const count = onCountSentence();
+    return count === before ? 'Preview updated.' : count;
   }
 
   /**
@@ -2250,21 +2287,13 @@ export function createSvgPrepWorkspace(containerEl) {
    * @param {object} [options]
    * @param {string|null} [options.previousViewBox] - The zoom to keep when
    *   no picture stands in the pane
-   * @param {Array} [options.elements] - The classified elements the result
-   *   was made from, for the counts said
-   * @param {boolean} [options.isCompound]
-   * @param {boolean} [options.announce] - Say "Preview updated" in the
-   *   workspace's own live region (a reopen says its own sentence instead)
+   * @param {boolean} [options.announce] - Say it in the workspace's own live
+   *   region (a reopen says its own sentence instead)
    * @returns {boolean} Whether a drawing was painted
    */
   function paintCombinedResult(
     resultSvgString,
-    {
-      previousViewBox = null,
-      elements = [],
-      isCompound = false,
-      announce: sayUpdated = false,
-    } = {}
+    { previousViewBox = null, announce: sayUpdated = false } = {}
   ) {
     currentResult = resultSvgString;
     setApplyEnabled(true);
@@ -2315,13 +2344,8 @@ export function createSvgPrepWorkspace(containerEl) {
     // On a map the classes decide what prints, and the map's own sentences
     // give those counts; this picture stands behind its canvas.
     if (sayUpdated && currentCallbacks.purpose !== 'map') {
-      const fgCount = elements.filter(
-        (el) => el.role === 'foreground' && el.pathData
-      ).length;
-      const ignoredCount = elements.filter((el) => el.role === 'ignore').length;
-      liveRegion.textContent = isCompound
-        ? `Preview updated: ${fgCount} ${fgCount === 1 ? 'shape' : 'shapes'} on, ${ignoredCount} off.`
-        : `Preview updated: ${fgCount} on, ${elements.filter((el) => el.role === 'hole' && el.pathData).length} cut out.`;
+      const sentence = previewLandedSentence();
+      if (sentence) liveRegion.textContent = sentence;
     }
     return true;
   }
@@ -2477,7 +2501,9 @@ export function createSvgPrepWorkspace(containerEl) {
         // The pane keeps the drawing rather than emptying: there is no result
         // to show, and showing nothing at all is worse.
         renderStandInResult();
-        liveRegion.textContent = 'No shapes included. The preview is empty.';
+        if (!previewTold) {
+          liveRegion.textContent = 'No shapes included. The preview is empty.';
+        }
         return;
       }
 
@@ -2486,8 +2512,6 @@ export function createSvgPrepWorkspace(containerEl) {
       // picture still changes.
       paintCombinedResult(resultSvgString, {
         previousViewBox,
-        elements: withOffsets,
-        isCompound,
         announce: liveWritesNow() === previewAskedAt,
       });
     } catch (err) {
@@ -2951,7 +2975,8 @@ export function createSvgPrepWorkspace(containerEl) {
       .map((el, i) => ({ key: i, interior: interiorOf(el) }))
       .filter((r) => r.interior);
     const next = nearestInDirection(regions, walkIndex, direction);
-    if (next !== null) walkTo(next);
+    if (next === null) hostHooks.onPictureWalk?.(null);
+    else walkTo(next);
   }
 
   /** The hosted picture's movement, for the editor's one set of buttons. */
@@ -3195,6 +3220,7 @@ export function createSvgPrepWorkspace(containerEl) {
 
   function selectionSentence() {
     if (selected.size === 0) return 'Nothing selected.';
+    if (selected.size === 1) return `${rowName([...selected][0])} selected.`;
     return `${selected.size} of ${liveElements.length} shapes selected.`;
   }
 
@@ -3256,10 +3282,7 @@ export function createSvgPrepWorkspace(containerEl) {
     );
     selectionAnchor = all.size > 0 ? Math.min(...all) : null;
     setSelection(all, {
-      sentence:
-        all.size === 1
-          ? 'All 1 shape selected.'
-          : `All ${all.size} shapes selected.`,
+      sentence: all.size > 1 ? `All ${all.size} shapes selected.` : null,
     });
   }
 
@@ -3442,12 +3465,7 @@ export function createSvgPrepWorkspace(containerEl) {
     }
 
     if (say) {
-      const word = rowWord(rows[0]);
-      const sentence =
-        rows.length === 1
-          ? `${rowName(rows[0])} set to ${word}.`
-          : `${rows.length} shapes set to ${word}.`;
-      liveRegion.textContent = sentence;
+      liveRegion.textContent = rowsNow(rows);
     }
     return rows.length;
   }
@@ -3536,8 +3554,20 @@ export function createSvgPrepWorkspace(containerEl) {
       }
     });
     if (rows.length > 1) {
-      liveRegion.textContent = `${rows.length} shapes set to ${rowWord(idx)}.`;
+      liveRegion.textContent = rowsNow(rows);
     }
+  }
+
+  /** How things are now: "Shape 4, Off. 5 shapes are On." */
+  function rowsNow(rows) {
+    const count = onCountSentence();
+    const n = rows.length;
+    if (n === 1) return `${rowName(rows[0])}, ${rowWord(rows[0])}. ${count}`;
+    const words = [...new Set(rows.map((i) => rowWord(i)))];
+    if (words.length > 1) return `${n} shapes changed. ${count}`;
+    // Every shape that is On was in the change: the count alone says it.
+    const all = `${n} shapes are ${words[0]}.`;
+    return all === count ? count : `${n} shapes, ${words[0]}. ${count}`;
   }
 
   /** A row of the list, by its number. */
@@ -3856,12 +3886,44 @@ export function createSvgPrepWorkspace(containerEl) {
     requestResultPreview();
   }
 
-  /** One step back or forward, past any that ended where it began. */
+  /**
+   * One step back or forward, past any that ended where it began.
+   * @returns {{label: string, now: string}|null} What the step was called,
+   *   and how things are after it
+   */
   function moveInHistory(direction) {
     offsetStep = null;
+    const before = choicesNow();
     let cmd = history[direction]();
     while (cmd?.isNothing()) cmd = history[direction]();
-    return cmd;
+    if (!cmd) return cmd;
+    // The host says this sentence, and it says the count.
+    previewTold = true;
+    return { label: cmd.label, now: changedSince(before) };
+  }
+
+  /**
+   * How things are where they differ from these choices. Undo says this and
+   * not the name of the change: "Undone: Shape 4 set to Off" is heard as
+   * Off, when the shape is On again.
+   */
+  function changedSince(before) {
+    if (before.originalIndex !== originalIndex) {
+      const n = liveElements.length;
+      return `${n} ${n === 1 ? 'shape' : 'shapes'} in the list. ${onCountSentence()}`;
+    }
+    const rowsWhere = (differs) => roles.map((_, i) => i).filter(differs);
+    const set = rowsWhere(
+      (i) => roles[i] !== before.roles[i] || layers[i] !== before.layers[i]
+    );
+    if (set.length > 0) return rowsNow(set);
+    const moved = rowsWhere((i) => offsets[i] !== before.offsets[i]);
+    if (moved.length === 1) {
+      return `${rowName(moved[0])}, offset ${offsetWords(offsets[moved[0]])}.`;
+    }
+    return moved.length > 1
+      ? `${moved.length} offsets changed.`
+      : `Offset is ${offsetWords(modelOffset()?.mm ?? 0)}.`;
   }
 
   /** What a change to these rows is called: the one by name, several by count. */
@@ -4786,6 +4848,7 @@ export function createSvgPrepWorkspace(containerEl) {
     // reopen would cost 14.7 s at 200 shapes, with Apply waiting for all of
     // it.
     openedAsLeft = null;
+    saidOnCount = null;
     if (
       typeof callbacks.initialResult === 'string' &&
       callbacks.initialResult &&
@@ -4797,13 +4860,7 @@ export function createSvgPrepWorkspace(containerEl) {
         roleOverrides[i] = role;
       });
       const classified = classifyElements(liveElements, { roleOverrides });
-      if (
-        paintCombinedResult(callbacks.initialResult, {
-          elements: classified,
-          isCompound: Boolean(analysis.isCompoundPathOnly),
-          announce: false,
-        })
-      ) {
+      if (paintCombinedResult(callbacks.initialResult)) {
         openedAsLeft = {
           on: classified.filter((el) => el.role === 'foreground' && el.pathData)
             .length,
@@ -5086,7 +5143,8 @@ export function createSvgPrepWorkspace(containerEl) {
     getSelectedIndices: () => [...selected],
     /**
      * Take the last change to the shapes back, or bring it again.
-     * @returns {{label: string}|null} What it was; null when there is none
+     * @returns {{label: string, now: string}|null} What it was called and how
+     *   things are after it; null when there is none
      */
     undo: () => moveInHistory('undo'),
     redo: () => moveInHistory('redo'),

@@ -240,12 +240,17 @@ export const EDITOR_STRINGS = Object.freeze({
   /** What is undone or redone. A11Y. */
   undone: (label) => `Undone: ${label}.`,
   redone: (label) => `Redone: ${label}.`,
+  /** The same for the shapes of an ordinary drawing: how things are now. A11Y. */
+  undoneNow: (now) => `Undone. ${now}`,
+  redoneNow: (now) => `Redone. ${now}`,
   nothingToUndo: 'Nothing to undo.',
   nothingToRedo: 'Nothing to redo.',
 
   // ── The canvas ─────────────────────────────────────────────────────────
   /** The canvas's own name and its keyboard help. A11Y. */
   canvasLabel: 'The drawing',
+  /** An arrow key on an ordinary drawing with no shape on that side. A11Y. */
+  noShapeThatWay: 'No shape that way.',
   canvasHelp:
     'Arrow keys move between regions; Enter or Space adds one. Number keys color it. Shift and arrows move the picture.',
   /** The status line as the highlight moves. A11Y (two shapes). */

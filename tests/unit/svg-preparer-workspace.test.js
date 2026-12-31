@@ -523,7 +523,7 @@ describe('createSvgPrepWorkspace', () => {
       ws.destroy();
     });
 
-    it('updates the ARIA live region on role change with preview info', async () => {
+    it('says in the ARIA live region how many shapes are On after a role change', async () => {
       const ws = createSvgPrepWorkspace(container);
       ws.open(SIMPLE_SVG, makeAnalysis(1));
       await ws.whenReady();
@@ -533,11 +533,12 @@ describe('createSvgPrepWorkspace', () => {
       ignoreRadio.checked = true;
       ignoreRadio.dispatchEvent(new Event('change', { bubbles: true }));
 
+      await ws.whenCombined();
       const liveRegion = ws._root.querySelector(
         '[aria-live="polite"][aria-atomic="true"]'
       );
       expect(liveRegion).toBeTruthy();
-      expect(liveRegion.textContent).toMatch(/preview/i);
+      expect(liveRegion.textContent).toBe('No shapes included. The preview is empty.');
 
       ws.destroy();
     });
@@ -1248,7 +1249,7 @@ describe('role change updates result preview', () => {
     ws.destroy();
   });
 
-  it('announces preview state after role change', async () => {
+  it('says how many shapes are On after a role change', async () => {
     const ws = createSvgPrepWorkspace(container);
     ws.open(SIMPLE_SVG, makeAnalysis(2));
     await ws.whenReady();
@@ -1261,20 +1262,32 @@ describe('role change updates result preview', () => {
     fgRadio.checked = true;
     fgRadio.dispatchEvent(new Event('change', { bubbles: true }));
 
+    await ws.whenCombined();
     const liveRegion = ws._root.querySelector(
       '[aria-live="polite"][aria-atomic="true"]'
     );
-    expect(liveRegion.textContent).toMatch(/preview updated/i);
     // The word a person reads on the control, not the value underneath it.
-    expect(liveRegion.textContent).toMatch(/\bon\b/);
-    expect(liveRegion.textContent).not.toMatch(/foreground/i);
+    expect(liveRegion.textContent).toBe('2 shapes are On.');
 
     ws.destroy();
   });
 
   // On a map the classes decide what prints and the map's own sentences give
   // those counts: "301 on" here once followed "19 of 301 features on".
-  it('says the preview updated for a drawing, and nothing for a map', async () => {
+  it('says how many shapes are On each time a drawing is opened', async () => {
+    const ws = createSvgPrepWorkspace(container);
+    const heard = listenTo(ws);
+    for (const _ of [1, 2]) {
+      ws.open(SIMPLE_SVG, makeAnalysis(2));
+      await ws.whenReady();
+      await ws.whenCombined();
+      ws.close();
+    }
+    expect(heard().filter((said) => /\bOn\./.test(said))).toEqual(['1 shape is On.', '1 shape is On.']);
+    ws.destroy();
+  });
+
+  it('says how many shapes are On for a drawing, and nothing for a map', async () => {
     const heardWith = async (options) => {
       const ws = createSvgPrepWorkspace(container);
       const heard = listenTo(ws);
@@ -1285,8 +1298,8 @@ describe('role change updates result preview', () => {
       ws.destroy();
       return words;
     };
-    expect(await heardWith({})).toMatch(/Preview updated/);
-    expect(await heardWith({ purpose: 'map' })).not.toMatch(/Preview updated/);
+    expect(await heardWith({})).toMatch(/1 shape is On\./);
+    expect(await heardWith({ purpose: 'map' })).not.toMatch(/On\.|Preview updated/);
   });
 });
 
@@ -4006,7 +4019,7 @@ describe('choosing shapes and changing them together', () => {
       ws.destroy();
     });
 
-    it('a change says what changed, then the preview', async () => {
+    it('a change that says how things are is the only message, and the preview is silent', async () => {
       const ws = openThree();
       await ws.whenReady();
       await ws.whenCombined();
@@ -4015,9 +4028,57 @@ describe('choosing shapes and changing them together', () => {
       press(rows(ws)[1], 'Delete');
       await settle();
       await ws.whenCombined();
-      expect(heard()).toHaveLength(2);
-      // One is on, one is off, and the third is cut out: three separate counts.
-      expect(heard()[1]).toBe('Preview updated: 1 on, 1 cut out.');
+      expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
+      expect(applyOn(ws)).toBe(true);
+      ws.destroy();
+    });
+
+    it('a preview with a long wait still says that it is there', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      const heard = listenTo(ws);
+      const asked = performance.now();
+      press(rows(ws)[1], 'Delete');
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(asked + 5000);
+      await settle();
+      await ws.whenCombined();
+      clock.mockRestore();
+      expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.', 'Preview updated.']);
+      ws.destroy();
+    });
+
+    // The radio says "Off" itself, so what follows is the count alone, and
+    // the same count is not said twice.
+    it('a radio is followed by the count, or by the preview when the count is the same', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      const heard = listenTo(ws);
+      const choose = async (i, role) => {
+        const radio = ws._root.querySelector(`[name="svg-prep-role-${i}"][value="${role}"]`);
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        await ws.whenCombined();
+      };
+      await choose(2, 'foreground');
+      await choose(1, 'ignore');
+      await choose(2, 'ignore');
+      expect(heard()).toEqual(['2 shapes are On.', 'Preview updated.', '1 shape is On.']);
+      ws.destroy();
+    });
+
+    it('nothing left On is said once, by the change', async () => {
+      const ws = openThree();
+      await ws.whenReady();
+      await ws.whenCombined();
+      press(rows(ws)[0], 'a', { ctrlKey: true });
+      const heard = listenTo(ws);
+      press(rows(ws)[0], 'Delete');
+      await settle();
+      await ws.whenCombined();
+      expect(heard()).toEqual(['3 shapes, Off. No shapes are On.']);
       ws.destroy();
     });
 
@@ -4033,7 +4094,7 @@ describe('choosing shapes and changing them together', () => {
       await settle();
       await ws.whenCombined();
       expect(heard().at(-1)).toBe('All 3 shapes selected.');
-      expect(heard().some((t) => t.startsWith('Preview updated'))).toBe(false);
+      expect(heard()).toHaveLength(2);
       expect(applyOn(ws)).toBe(true);
       ws.destroy();
     });
@@ -4072,6 +4133,22 @@ describe('choosing shapes and changing them together', () => {
     ws.destroy();
   });
 
+  it('says one chosen shape by its name, and several by count', () => {
+    const ws = openThree();
+    const heard = listenTo(ws);
+    clickRow(ws, 1);
+    clickRow(ws, 2, { ctrlKey: true });
+    clickRow(ws, 1, { ctrlKey: true });
+    clickRow(ws, 2, { ctrlKey: true });
+    expect(heard()).toEqual([
+      'Circle 2 selected.',
+      '2 of 3 shapes selected.',
+      'Circle 3 selected.',
+      'Nothing selected.',
+    ]);
+    ws.destroy();
+  });
+
   it('a layer chosen on a row of the selection is chosen for the whole selection, and said once', () => {
     const ws = createSvgPrepWorkspace(container);
     const { svgString, analysis } = makeNestedAnalysis(3);
@@ -4081,7 +4158,8 @@ describe('choosing shapes and changing them together', () => {
     const heard = listenTo(ws);
     setLayer(ws, 2, 3);
     expect(ws.getLayerAssignments().layers).toEqual([3, 1, 3]);
-    expect(heard()).toEqual(['2 shapes set to Layer 3.']);
+    expect(heard()).toEqual(['2 shapes, Layer 3. 3 shapes are On.']);
+    expect(ws.undo().now).toBe('2 shapes, Layer 1. 3 shapes are On.');
     ws.destroy();
   });
 
@@ -4098,7 +4176,9 @@ describe('choosing shapes and changing them together', () => {
     expect(roleOf(ws, 2)).not.toBe('ignore');
     // One sentence for the whole action, not one per shape.
     const said = heard();
-    expect(said).toEqual(['2 shapes set to Off.']);
+    expect(said).toEqual(['2 shapes, Off. No shapes are On.']);
+    // One was On and one was Cut out.
+    expect(ws.undo().now).toBe('2 shapes changed. 1 shape is On.');
     // And the press is spent here: the app never sees it.
     expect(e.defaultPrevented).toBe(true);
     ws.destroy();
@@ -4118,7 +4198,7 @@ describe('choosing shapes and changing them together', () => {
     press(rows(ws)[1], 'Delete');
     expect(roleOf(ws, 1)).toBe('ignore');
     expect(roleOf(ws, 0)).not.toBe('ignore');
-    expect(heard()).toEqual([expect.stringMatching(/set to Off\.$/)]);
+    expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
     ws.destroy();
   });
 
@@ -5399,7 +5479,7 @@ describe('a role pressed on a chosen row is pressed for the selection', () => {
     expect(checked(0)).toBe('ignore');
     expect(checked(2)).toBe('ignore');
     expect(checked(1)).toBe('foreground');
-    expect(heard().filter((s) => s === '2 shapes set to Off.')).toHaveLength(1);
+    expect(heard()).toEqual(['2 shapes, Off. 1 shape is On.']);
     ws.destroy();
   });
 
@@ -5720,6 +5800,19 @@ describe('Undo and Redo of what a person chose', () => {
     ws.destroy();
   });
 
+  it('says a count of shapes that are On once, also when all of them changed', () => {
+    const ws = openWith(3);
+    choose(ws, 1, 'foreground');
+    ws.setSelectedIndices([0, 1, 2]);
+    choose(ws, 0, 'ignore');
+    expect(ws.undo().now).toBe('3 shapes changed. 2 shapes are On.');
+    choose(ws, 2, 'foreground');
+    choose(ws, 2, 'ignore');
+    expect(ws.undo().now).toBe('3 shapes are On.');
+    expect(ws.redo().now).toBe('3 shapes, Off. No shapes are On.');
+    ws.destroy();
+  });
+
   describe('offsets', () => {
     beforeEach(() => isEnabled.mockReturnValue(true));
     afterEach(() => isEnabled.mockReturnValue(false));
@@ -5743,6 +5836,17 @@ describe('Undo and Redo of what a person chose', () => {
       ws.redo();
       expect(ws.getOffsetOverrides()).toEqual([1.25, 0, 0]);
       expect(box(ws, 0).value).toBe('1.25');
+      ws.destroy();
+    });
+
+    it('says the offset as it is now, one by name and several by count', () => {
+      const ws = openWith(3);
+      type(ws, 0, '1.25');
+      expect(ws.undo().now).toBe('Circle 1, offset 0 mm.');
+      expect(ws.redo().now).toBe('Circle 1, offset 1.25 mm.');
+      type(ws, 1, '2');
+      ws._root.querySelector('[data-action="reset"]').click();
+      expect(ws.undo().now).toBe('2 offsets changed.');
       ws.destroy();
     });
 
