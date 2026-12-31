@@ -223,8 +223,8 @@ const ARROW_INPUTS = new Set([
 /**
  * Whether a control uses the arrow keys itself, so the D-pad sends them:
  * sliders and number boxes, lists and radio buttons, menu items and menu
- * buttons, tabs, text fields, the code editor, grids, the dividers and the
- * 3D view. Anything else (a button, a group header, a link, a checkbox)
+ * buttons, tabs, text fields, the code editor, grids, the dividers, the rows
+ * of the drawing editor's shapes list and the 3D view. Anything else (a button, a group header, a link, a checkbox)
  * does nothing with them.
  * @param {Element|null} el
  * @returns {boolean}
@@ -238,7 +238,7 @@ export function takesArrows(el) {
   if (el.isContentEditable) return true;
   if (
     el.matches(
-      '[role="separator"][tabindex], [aria-haspopup]:not([aria-haspopup="false"]), #previewContainer, #previewContainer canvas, [data-forge-camera]'
+      '[role="separator"][tabindex], [aria-haspopup]:not([aria-haspopup="false"]), #previewContainer, #previewContainer canvas, [data-forge-camera], .svg-prep-object'
     )
   ) {
     return true;

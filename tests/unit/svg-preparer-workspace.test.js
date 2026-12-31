@@ -362,16 +362,12 @@ describe('createSvgPrepWorkspace', () => {
       ws.destroy();
     });
 
-    it('each list item has listitem role and tabindex', () => {
+    it('each list item has the listitem role, and one of them is the way in', () => {
       const ws = createSvgPrepWorkspace(container);
-      ws.open(SIMPLE_SVG, makeAnalysis(2));
-
-      const items = ws._root.querySelectorAll('.svg-prep-object');
-      items.forEach((item) => {
-        expect(item.getAttribute('role')).toBe('listitem');
-        expect(item.tabIndex).toBe(0);
-      });
-
+      ws.open(SIMPLE_SVG, makeAnalysis(3));
+      const items = [...ws._root.querySelectorAll('.svg-prep-object')];
+      expect(items.map((item) => item.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem']);
+      expect(items.map((item) => item.tabIndex)).toEqual([0, -1, -1]);
       ws.destroy();
     });
 
@@ -2504,15 +2500,37 @@ describe('accessibility — all interactive elements have names', () => {
 });
 
 describe('accessibility — keyboard walkthrough', () => {
-  it('all object list items are keyboard-focusable', () => {
+  it('Tab goes to a shape that is On, and Up and Down reach every shape', () => {
     const ws = createSvgPrepWorkspace(container);
-    ws.open(SIMPLE_SVG, makeAnalysis(3));
+    const svg = readFileSync(resolve('tests/fixtures/svg-edit/bird-drawing.svg'), 'utf8');
+    ws.open(svg, analyzeSvg(svg));
+    const items = [...ws._root.querySelectorAll('.svg-prep-object')];
+    const wayIn = () => items.findIndex((item) => item.tabIndex === 0);
+    // The first row is the page behind the bird, which is Off.
+    expect(wayIn()).toBe(1);
+    items[1].focus();
+    const press = (key) =>
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(items[0]);
+    for (let i = 1; i < items.length; i++) {
+      press('ArrowDown');
+      expect(document.activeElement).toBe(items[i]);
+    }
+    // Choosing a shape, and walking to it on the picture, make it the way in.
+    ws.chooseRow(3);
+    expect(wayIn()).toBe(3);
+    ws.close();
+    ws.open(svg, analyzeSvg(svg));
+    expect([...ws._root.querySelectorAll('.svg-prep-object')].findIndex((item) => item.tabIndex === 0)).toBe(1);
+    ws.destroy();
+  });
 
-    const items = ws._root.querySelectorAll('.svg-prep-object');
-    items.forEach((item) => {
-      expect(item.tabIndex).toBe(0);
-    });
-
+  it('the list is described by how to get about in it, in fewer than 25 words', () => {
+    const ws = createSvgPrepWorkspace(container);
+    const words = ws._root.querySelector(`#${ws._refs.objects.getAttribute('aria-describedby')}`).textContent;
+    expect(words).toMatch(/^Up and Down go from shape to shape\./);
+    expect(words.split(' ').length).toBeLessThan(25);
     ws.destroy();
   });
 

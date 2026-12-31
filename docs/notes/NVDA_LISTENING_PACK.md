@@ -148,7 +148,7 @@ ask for it.
 ## 8. The shapes list in the drawing editor
 
 Open a charm design, give it a drawing, press **Edit Drawing**. Tab into the
-shapes panel and walk the rows.
+shapes panel and walk the rows with Up and Down.
 
 Three of the four things this section used to warn about are fixed, so
 do not go listening for them. What changed, in case you hear
@@ -181,6 +181,9 @@ knowing it is real is worth more than the whole rest of the section.**
 | What should happen | Heard it? | What NVDA actually said |
 |---|---|---|
 | A row reads as its name, its role, how large it is and where, then a group of three radio buttons named On, Cut out and Off | ☐ | |
+| Tab from the picture's controls lands on a row that is On, and the list says "Shapes" and how to get about in it once; NVDA changes to focus mode by itself | ☐ | |
+| Down and Up read the next and the previous row, once each, and nothing at the ends of the list | ☐ | |
+| From a row, Tab reads its role group, then its More button, then leaves the list; Shift+Tab comes back to the same row | ☐ | |
 | Arrow keys inside the role group move between the three and say which is chosen, without leaving the row | ☐ | |
 | "More" reads with the row it belongs to ("More for Shape 3"), says collapsed or expanded, and opening it puts the offset box, Layer and Delete in reach | ☐ | |
 | Escape shuts an open More menu and leaves the editor open | ☐ | |

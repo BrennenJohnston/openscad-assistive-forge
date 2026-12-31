@@ -166,6 +166,8 @@ describe('Undo and Redo on an ordinary drawing', () => {
     expect(status()).toBe('No shape that way.')
     arrow('ArrowRight')
     expect(status()).toBe('Circle 3, On. Small, right.')
+    // Tab goes on to the row of the shape the walk came to.
+    expect(rows().map((r) => r.tabIndex)).toEqual([-1, -1, 0])
   })
 
   it('with nothing to take back it says so and still never reaches the app', () => {
