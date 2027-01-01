@@ -1067,8 +1067,15 @@ function populateObjectList(
     if (el.warnings && el.warnings.length > 0) {
       const warning = document.createElement('span');
       warning.className = 'svg-prep-object-warning';
-      warning.setAttribute('aria-label', el.warnings.join('; '));
-      warning.textContent = '\u26A0';
+      // The sign to the eye, and its words to a screen reader, which reads no
+      // label on a plain span.
+      const sign = document.createElement('span');
+      sign.setAttribute('aria-hidden', 'true');
+      sign.textContent = '\u26A0';
+      const words = document.createElement('span');
+      words.className = 'sr-only';
+      words.textContent = el.warnings.join('; ');
+      warning.append(sign, words);
       // Beside the NAME, not after the menu button. It is an advisory about
       // this shape, and appended at the end it read as though it belonged to
       // More - which is a control, not a shape.
@@ -3137,14 +3144,13 @@ export function createSvgPrepWorkspace(containerEl) {
     if (mod) return false;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      // The selection if there is one; otherwise the row a person is standing
-      // on, which is what Delete means everywhere else in a list.
-      let rows = [...selected];
-      if (rows.length === 0) {
-        const focused = e.target.closest?.('.svg-prep-object');
-        const idx = focused ? parseInt(focused.dataset.index, 10) : NaN;
-        if (Number.isInteger(idx)) rows = [idx];
-      }
+      // The row a person is standing on, and the whole selection when that row
+      // is part of it, as a role pressed there does. Away from the rows it is
+      // the selection.
+      const focused = e.target.closest?.('.svg-prep-object');
+      const idx = focused ? parseInt(focused.dataset.index, 10) : NaN;
+      const isAlone = Number.isInteger(idx) && !selected.has(idx);
+      const rows = isAlone ? [idx] : [...selected];
       if (rows.length === 0) {
         const sentence = 'Choose a shape first.';
         liveRegion.textContent = sentence;

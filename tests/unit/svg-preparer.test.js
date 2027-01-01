@@ -1458,11 +1458,10 @@ describe('analyzeSvg', () => {
       expect(smile.strokeConverted).toBe(true);
     });
 
-    it('notes the stroked smile path was converted', () => {
+    it('has no warning on the stroked smile path, which was converted', () => {
       const result = analyzeSvg(SMILEY_SVG);
       const smile = result.elements.find((el) => el.strokeConverted);
-      expect(smile.warnings.length).toBeGreaterThan(0);
-      expect(smile.warnings[0]).toContain('converted');
+      expect(smile.warnings).toEqual([]);
     });
 
     it('has a global info about converted stroked paths', () => {

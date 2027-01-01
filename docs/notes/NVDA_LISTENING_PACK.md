@@ -192,7 +192,8 @@ knowing it is real is worth more than the whole rest of the section.**
 | An arrow key on the picture with no shape on that side says "No shape that way." | ☐ | |
 | Ctrl and Shift on the rows sound like the count they produce, and clearing says "Nothing selected." | ☐ | |
 | "Delete selected" carries the count in its own name once rows are chosen | ☐ | |
-| A shape carrying a warning reads the warning beside its name, not after the More button | ☐ | |
+| A shape with a real problem, such as a line that could not be converted, reads the warning's words beside its name when browsing, and no sign; the lines of a drawing that were converted have no warning | ☐ | |
+| With one shape chosen, Down to another and Delete turns off the one you are on, and says its name | ☐ | |
 | Ctrl+A with the list focused says "All 7 shapes selected." once; Delete removes the chosen rows and says how many | ☐ | |
 | The notice above the list reads as a status when it changes: "5 shapes are thinner than 0.5 mm at 12 mm wide and may not print." | ☐ | |
 | A too-thin row's description is read after its name and role: "too thin to print", or "too small to trace clearly", or both; the word "thin" beside the name is NOT read a second time | ☐ | |

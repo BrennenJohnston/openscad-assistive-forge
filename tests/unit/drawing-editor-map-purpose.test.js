@@ -1643,6 +1643,13 @@ describe('choose several', () => {
     expect(ticked()).toEqual([false, false, false]);
     undoButton().click();
     expect(classes()).toEqual(['ignore', 'wall', 'wall']);
+
+    // On a shape that is not ticked it is that shape, and the ticks stay.
+    checks()[1].click();
+    rows()[2].focus();
+    key(rows()[2], 'Delete');
+    expect(classes()).toEqual(['ignore', 'wall', 'ignore']);
+    expect(ticked()).toEqual([false, true, false]);
   });
 
   describe('Ctrl and a press: a group without the button', () => {

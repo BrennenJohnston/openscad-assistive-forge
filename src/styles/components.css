@@ -18567,7 +18567,8 @@ body:not([data-ui-mode='classic']) #prefsColorSchemeGroup {
 
 .drawing-editor-status {
   margin: 0;
-  min-height: 1.4em;
+  /* One line, so the picture stays where it is when there is nothing to say. */
+  min-height: 1.5em;
   /* Kept from shrinking so the sentence is never cut off mid-line; the
      status line block around it carries the same rule in the editor
      column. */

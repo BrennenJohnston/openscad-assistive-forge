@@ -1611,7 +1611,11 @@ export function createDrawingEditor({
         },
         // Delete turns a shape off: a class here, a role on the charm.
         onDeleteKey: purpose === 'map' ? deleteKeyOnRows : null,
-        onHistoryChange: () => updateHistoryButtons(),
+        onHistoryChange: () => {
+          updateHistoryButtons();
+          // What the line says of a shape can be otherwise after a change.
+          if (purpose === 'relief') status.textContent = '';
+        },
         // The arrow keys' walk says where it is, as the canvas's does. The
         // status line only: a polite region reads its own changes.
         onPictureWalk: (row) => {
@@ -3131,7 +3135,8 @@ export function createDrawingEditor({
       rows.map((live) => originals[live]),
       'ignore'
     );
-    if (choosing) workspace.setSelectedIndices([]);
+    const wasChosen = workspace.getSelectedIndices().includes(rows[0]);
+    if (choosing && wasChosen) workspace.setSelectedIndices([]);
   }
 
   chooseBtn.addEventListener('click', () => {
@@ -4271,6 +4276,12 @@ export function createDrawingEditor({
       const key =
         item && refs.objects.contains(item) ? mapKeyOfRow(item) : null;
       if (key) canvas.setHighlight(key, { pulse: true });
+    }
+    if (purpose === 'relief') {
+      const rowOf = (el) => el?.closest?.('.svg-prep-object');
+      const row = rowOf(event.target);
+      // The line is about the shape before, and the row says its own name.
+      if (row && row !== rowOf(event.relatedTarget)) status.textContent = '';
     }
   });
 

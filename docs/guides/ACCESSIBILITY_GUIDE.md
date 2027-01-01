@@ -82,7 +82,7 @@ Design menu) it is the whole screen.
 | `Up` / `Down`, `Home` / `End` | On a row of the shapes list, go to the row before or after it, or to the first or last |
 | `Arrow keys` | Switch between On / Cut out / Off within a row's role group (On / Off where the drawing is one compound path) |
 | `Ctrl+A` (`Cmd+A`) | Choose every shape, with the list focused |
-| `Delete` / `Backspace` | Turn the chosen shapes off |
+| `Delete` / `Backspace` | In the list, turn off the shape you are on, or every chosen shape when it is one of them. On the picture, turn off the chosen shapes |
 | `Ctrl`-click / `Cmd`-click, `Shift`-click | Add a row or a shape to the choice, or take a range |
 | `On` / `Cut out` / `Off` on a chosen row | Sets every chosen shape, and the announcement counts them ("3 shapes, Off. 4 shapes are On.") |
 | `+` / `-` | Zoom the picture in and out; **Fit**, **+** and **-** under the picture do the same |
