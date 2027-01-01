@@ -763,6 +763,43 @@ test.describe('The drawing editor door', () => {
     expect((await here()).isRow).toBe(true)
   })
 
+  test('Delete turns off the shape a person is at, and no old message stays under the toolbar', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    await openApp(page)
+    await openEditorByKeyboard(page, BIRD_SVG)
+    const line = page.locator('.drawing-editor-status')
+    const pane = page.locator('.svg-prep-result-pane:visible')
+    const offRows = () =>
+      page
+        .locator('.svg-prep-object')
+        .evaluateAll((rows) =>
+          rows.flatMap((row, i) => (/, Off\./.test(row.getAttribute('aria-label')) ? [i] : []))
+        )
+    // A harmless conversion has no warning sign of its own.
+    await expect(page.locator('.svg-prep-object-warning')).toHaveCount(0)
+
+    await pane.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(line).toHaveText('Shape 4, On. Small, middle.')
+    const before = await pane.boundingBox()
+    // Enter chooses it and goes to its row, and Down twice to another.
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.svg-prep-object').nth(3)).toBeFocused()
+    await expect(line).toHaveText('')
+    expect(await pane.boundingBox(), 'the picture stays where it is').toEqual(before)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Delete')
+    await expect.poll(offRows).toEqual([0, 5])
+    await expect(line).toHaveText('')
+    await page.keyboard.press('Control+z')
+    await expect(line).toHaveText('Undone. Shape 6, On. 6 shapes are On.')
+    await expect.poll(offRows).toEqual([0])
+  })
+
   test('a single row delete is reachable and reversible by keyboard', async ({
     page,
   }) => {

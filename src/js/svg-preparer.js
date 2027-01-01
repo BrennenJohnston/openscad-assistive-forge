@@ -2090,9 +2090,9 @@ function analyzeParsed(renderElements, defsCount, nestingTree) {
     const fillLower = (el.fill || '').toLowerCase();
     const hasStroke = el.stroke !== '' && el.stroke.toLowerCase() !== 'none';
 
-    if (el.strokeConverted) {
-      elWarnings.push('Stroked path: converted to filled outline');
-    } else if (fillLower === 'none' && hasStroke) {
+    // One that was converted needs nothing from a person: the drawing's own
+    // warnings count those.
+    if (!el.strokeConverted && fillLower === 'none' && hasStroke) {
       elWarnings.push('Stroked path: not supported for boolean operations');
     }
     if (fillLower.startsWith('url(')) {

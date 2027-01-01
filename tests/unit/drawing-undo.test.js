@@ -170,6 +170,30 @@ describe('Undo and Redo on an ordinary drawing', () => {
     expect(rows().map((r) => r.tabIndex)).toEqual([-1, -1, 0])
   })
 
+  it('the line under the toolbar is never about another shape, or about how one was', () => {
+    const walk = (key) =>
+      press(surface.querySelector('.svg-prep-result-pane'), key, { ctrlKey: false })
+    const walked = 'Circle 1, On. Small, left.'
+    walk('Home')
+    expect(status()).toBe(walked)
+    // A button of a row, and then the row's others: the line stays for those.
+    rows()[1].focus()
+    expect(status()).toBe('')
+    press(rows()[1], 'Delete', { ctrlKey: false })
+    press(rows()[1], 'z')
+    const undone = 'Undone. Circle 2, On. 3 shapes are On.'
+    expect(status()).toBe(undone)
+    rows()[1].querySelector('.svg-prep-more-btn').focus()
+    expect(status()).toBe(undone)
+    rows()[2].focus()
+    expect(status()).toBe('')
+    // The shape it names is changed.
+    walk('Home')
+    expect(status()).toBe(walked)
+    choose(0, 'ignore')
+    expect(status()).toBe('')
+  })
+
   it('with nothing to take back it says so and still never reaches the app', () => {
     press(rows()[0], 'z')
     expect(status()).toBe(S.nothingToUndo)

@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab enters the drawing editor's list of shapes once, at a shape that is On, and
   Up and Down go from shape to shape. Seven shapes took 21 presses of Tab.
 
+### Fixed
+
+- In the drawing editor's list, Delete turns off the shape you are on. It turned
+  off the chosen shape even when you were on another.
+- The line under the drawing editor's toolbar no longer keeps a message about
+  another shape, or about how a shape was before a change.
+- In the list of shapes only a real problem has a warning sign, and a screen
+  reader reads what the problem is.
+
 ## [5.14.0] - 2026-12-24
 
 ### Added

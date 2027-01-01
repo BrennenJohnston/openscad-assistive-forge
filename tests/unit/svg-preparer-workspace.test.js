@@ -420,9 +420,12 @@ describe('createSvgPrepWorkspace', () => {
       const items = ws._root.querySelectorAll('.svg-prep-object');
       const warningBadge = items[0].querySelector('.svg-prep-object-warning');
       expect(warningBadge).toBeTruthy();
-      expect(warningBadge.getAttribute('aria-label')).toBe(
-        'Stroked path — not supported'
-      );
+      // The sign is for the eye, and a screen reader has its words.
+      const [sign, words] = warningBadge.children;
+      expect(sign.textContent).toBe('\u26A0');
+      expect(sign.getAttribute('aria-hidden')).toBe('true');
+      expect(words.textContent).toBe('Stroked path — not supported');
+      expect(words.className).toBe('sr-only');
 
       expect(items[1].querySelector('.svg-prep-object-warning')).toBeFalsy();
 
@@ -4218,6 +4221,49 @@ describe('choosing shapes and changing them together', () => {
     expect(roleOf(ws, 0)).not.toBe('ignore');
     expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
     ws.destroy();
+  });
+
+  describe('with a selection, Delete acts on', () => {
+    const offRows = (ws) => [0, 1, 2].filter((i) => roleOf(ws, i) === 'ignore');
+    const go = (ws, i) => rows(ws)[i].focus();
+
+    it('the row a person is standing on, when that is another one', () => {
+      const ws = openThree();
+      clickRow(ws, 0);
+      go(ws, 1);
+      const heard = listenTo(ws);
+      press(rows(ws)[1], 'Delete');
+      expect(offRows(ws)).toEqual([1]);
+      expect(heard()).toEqual(['Circle 2, Off. 1 shape is On.']);
+      expect(ws.getSelectedIndices()).toEqual([0]);
+      ws.destroy();
+    });
+
+    it('that row too from one of its buttons', () => {
+      const ws = openThree();
+      clickRow(ws, 0);
+      press(rows(ws)[2].querySelector('.svg-prep-more-btn'), 'Delete');
+      expect(offRows(ws)).toEqual([2]);
+      ws.destroy();
+    });
+
+    it('the selection, from the picture', () => {
+      const ws = openThree();
+      clickRow(ws, 0);
+      press(ws._refs.resultPane, 'Delete');
+      expect(offRows(ws)).toEqual([0]);
+      ws.destroy();
+    });
+
+    it('that row also when it was just taken out of the selection', () => {
+      const ws = openThree();
+      go(ws, 2);
+      for (const i of [0, 1, 2, 2]) clickRow(ws, i, { ctrlKey: true });
+      press(rows(ws)[2], 'Delete');
+      expect(offRows(ws)).toEqual([2]);
+      expect(ws.getSelectedIndices()).toEqual([0, 1]);
+      ws.destroy();
+    });
   });
 
   it('with nothing selected and nowhere to act, it asks rather than guessing', () => {
